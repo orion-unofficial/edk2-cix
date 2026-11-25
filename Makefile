@@ -319,10 +319,10 @@ help-dev-source:
 	print_help_variable 'EDK2_BASE=<release>' 'EDK2 base used when integrating Radxa vendor sources.'; \
 	print_help_variable 'FROM_EDK2_BASE=<release>' 'Previous EDK2 base used when porting a Radxa or unofficial source tree to a newer EDK2 base.'; \
 	print_help_variable 'ARM_BASE=<release>' 'Arm upstream base used when recording a CIX TF-A or OP-TEE component uplift.'; \
-	print_help_variable 'RADXA_RELEASE=<release>' 'For uplift-edk2-release. Radxa release to carry forward.\nDefault: config/policies.json current_radxa_release.'; \
+	print_help_variable 'RADXA_RELEASE=<release>|all' 'For uplift-edk2-release. Carry one release, all releases in LINE, or all lines.\nDefault: config/policies.json current_radxa_release.'; \
 	print_help_variable 'FROM_RELEASE=<release>' 'For uplift-radxa-release. Previous Radxa release for the adjacent vendor delta.'; \
 	print_help_variable 'TO_RELEASE=<release>' 'For uplift-radxa-release. New Radxa release to integrate.'; \
-	print_help_variable 'LINE=<major.minor>' 'For EDK2 or Radxa uplift, the Unofficial development line to advance; for select-unofficial-line, the validated line to make the default.\nDefault for EDK2 uplift: policy default_line. Default for Radxa uplift: TO_RELEASE major.minor.'; \
+	print_help_variable 'LINE=<major.minor>' 'For EDK2 uplift, restrict selection to a Radxa line. RADXA_RELEASE=all without LINE selects all lines. For Radxa uplift or line selection, name the development line. Default for Radxa uplift: TO_RELEASE major.minor.'; \
 	print_help_variable 'FROM_UNOFFICIAL_REF=<ref>' 'For uplift-radxa-release. Reviewed source that deliberately overrides the previous exact checkpoint, normally to initialise a new line.'; \
 	print_help_variable 'PORT_REF=<ref>' 'For uplift-radxa-release. Resolved Radxa port commit from a conflict handoff.'; \
 	print_help_variable 'UNOFFICIAL_REF_STAGE=auto|source|overlay|final' 'For uplift-radxa-release. Resume stage represented by UNOFFICIAL_REF; auto reads the conflict-stage trailer when available.\nDefault: auto.'; \
@@ -334,7 +334,7 @@ help-dev-source:
 	print_help_variable 'RADXA_REF=<ref>' 'For uplift-edk2-release. Resolved Radxa source-port commit from a conflict handoff.'; \
 	print_help_variable 'UNOFFICIAL_REF=<ref>' 'For EDK2 or Radxa uplift. Resolved Unofficial source-port commit from a conflict handoff.'; \
 	print_help_variable 'WRITE=0|1' 'Permit ref, tag, or policy updates in uplift-edk2-release, uplift-radxa-release, select-unofficial-line, integrate-source-release, import targets, propagation, and tag updates.'; \
-	print_help_variable 'ALLOW_REPLACE=0|1' 'Allow an EDK2/Radxa uplift or source integration to replace an existing manifested source ref deliberately.'; \
+	print_help_variable 'ALLOW_REPLACE=0|1' 'Allow a Radxa uplift or source integration to replace an existing manifested source ref deliberately.'; \
 	print_help_variable 'MATERIALISE=0|1' 'Flatten Radxa vendor refs before recording source/vendor or source/port refs.\nDefault: 1.'; \
 	print_help_variable 'BASE_REF=<ref>' 'Base ref for extract-vendor-delta, or explicit override for import-changes/import-unofficial-commits when automatic inference is ambiguous.'; \
 	print_help_variable 'VENDOR_REF=<ref>' 'Vendor ref for extract-vendor-delta.'; \
@@ -360,8 +360,10 @@ help-dev-source:
 	print_help_variable 'PRESERVE_SYMLINKS=0|1' 'For resolve-conflicts. If the resolved content exactly matches an expanded conflicted symlink target, restore the symlink rather than materialising a regular file.\nDefault: 1.'; \
 	print_help_variable 'ALLOW_CONFLICT_MARKERS=0|1' 'For resolve-conflicts. Permit conflict-marker text in a resolved file.\nDefault: 0.'; \
 	print_help_variable 'ALLOW_SOURCE_REF_FROM=0|1' 'Maintainer escape hatch allowing FROM_REF=source/unofficial/** with an explicit BASE_REF.\nDefault: 0.'; \
-	print_help_variable 'UPDATE_CURRENT=0|1' 'For promote-unofficial-release. Move the selected source/unofficial/<line>/current ref to the promoted source tree.\nDefault: 1.'; \
-	print_help_variable 'UPDATE_POLICY=0|1' 'For promote-unofficial-release. Update config/policies.json current_edk2_release.\nDefault: 1.'; \
+	print_help_variable 'PROMOTE_EXISTING=0|1' 'For EDK2 uplift or promotion. Select an existing reviewed checkpoint without replacing its identity.'; \
+	print_help_variable 'RESUME_RADXA_RELEASE=<release>' 'Bind RADXA_REF or UNOFFICIAL_REF to one release in a bulk EDK2 uplift.'; \
+	print_help_variable 'UPDATE_CURRENT=0|1' 'For EDK2 uplift or promotion. Move the line tip.\nUplift defaults to 1 for a single active release and to 0 for bulk or historical selections.'; \
+	print_help_variable 'UPDATE_POLICY=0|1' 'For EDK2 uplift or promotion. Update the line selection in config/policies.json.\nUplift defaults to 1 for a single active release and to 0 for bulk or historical selections.'; \
 	print_help_variable 'SKIP_RENDER=0|1' 'For EDK2 or Radxa uplift. Skip the rendered source-target refresh.\nDefault: 0.'; \
 	print_help_variable 'VERIFY=0|1' 'For EDK2 or Radxa uplift. Run verify-build-matrix after rendering.\nDefault: 1.'; \
 	print_help_variable 'TARGET_REF=<ref[,ref...]>' 'Optional comma-separated target refs for update-release-tags. Leave unset to check every source/unofficial/edk2-stable* release branch.'; \
@@ -794,7 +796,7 @@ uplift-edk2-release: FORCE = 1
 uplift-edk2-release:
 	@if [ -z "$(EDK2_BASE)" ]; then $(MAKE) --no-print-directory uplift-edk2-release-help; printf '%s\n' 'missing required variable: EDK2_BASE' >&2; exit 2; fi
 	$(call PROGRESS_PROBE,[uplift] Starting EDK2 release uplift)
-	@DEBUG="$(DEBUG)" EDK2_BASE="$(EDK2_BASE)" FROM_EDK2_BASE="$(FROM_EDK2_BASE)" RADXA_RELEASE="$(RADXA_RELEASE)" LINE="$(LINE)" CIX_RELEASE="$(CIX_RELEASE)" EDK2_REF="$(EDK2_REF)" EDK2_PLATFORMS_REF="$(EDK2_PLATFORMS_REF)" EDK2_NON_OSI_REF="$(EDK2_NON_OSI_REF)" COMPATIBILITY_REF="$(COMPATIBILITY_REF)" RADXA_REF="$(RADXA_REF)" UNOFFICIAL_REF="$(UNOFFICIAL_REF)" FROM_REF="$(FROM_REF)" RELEASE="$(RELEASE)" SKIP_RENDER="$(SKIP_RENDER)" VERIFY="$(VERIFY)" WRITE="$(WRITE)" FORCE="$(FORCE)" ALLOW_REPLACE="$(ALLOW_REPLACE)" V="$(V)" $(PYTHON) scripts/uplift_edk2_release.py --v "$(V)"
+	@DEBUG="$(DEBUG)" EDK2_BASE="$(EDK2_BASE)" FROM_EDK2_BASE="$(FROM_EDK2_BASE)" RADXA_RELEASE="$(RADXA_RELEASE)" LINE="$(LINE)" CIX_RELEASE="$(CIX_RELEASE)" EDK2_REF="$(EDK2_REF)" EDK2_PLATFORMS_REF="$(EDK2_PLATFORMS_REF)" EDK2_NON_OSI_REF="$(EDK2_NON_OSI_REF)" COMPATIBILITY_REF="$(COMPATIBILITY_REF)" RADXA_REF="$(RADXA_REF)" UNOFFICIAL_REF="$(UNOFFICIAL_REF)" RESUME_RADXA_RELEASE="$(RESUME_RADXA_RELEASE)" UNOFFICIAL_REF_STAGE="$(or $(UNOFFICIAL_REF_STAGE),auto)" UPDATE_CURRENT="$(UPDATE_CURRENT)" UPDATE_POLICY="$(UPDATE_POLICY)" PROMOTE_EXISTING="$(PROMOTE_EXISTING)" FROM_REF="$(FROM_REF)" RELEASE="$(RELEASE)" SKIP_RENDER="$(SKIP_RENDER)" VERIFY="$(VERIFY)" WRITE="$(WRITE)" FORCE="$(FORCE)" ALLOW_REPLACE="$(ALLOW_REPLACE)" V="$(V)" $(PYTHON) scripts/uplift_edk2_release.py --v "$(V)"
 
 uplift-radxa-release:
 	@if [ -z "$(FROM_RELEASE)" ] || [ -z "$(TO_RELEASE)" ]; then $(MAKE) --no-print-directory uplift-radxa-release-help; printf '%s\n' 'missing required variable(s): FROM_RELEASE TO_RELEASE' >&2; exit 2; fi
@@ -838,9 +840,9 @@ promote-unofficial-compatibility:
 	@DEBUG="$(DEBUG)" EDK2_BASE="$(EDK2_BASE)" FROM_EDK2_BASE="$(FROM_EDK2_BASE)" FROM_REF="$(FROM_REF)" RESOLVED_REF="$(or $(RESOLVED_REF),$(REF))" ALLOW_REPLACE="$(ALLOW_REPLACE)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/promote_unofficial_compatibility.py --v "$(V)"
 
 promote-unofficial-release:
-	@if [ -z "$(EDK2_BASE)" ] || [ -z "$(FROM_EDK2_BASE)" ]; then $(MAKE) --no-print-directory promote-unofficial-release-help; printf '%s\n' 'missing required variable(s): EDK2_BASE FROM_EDK2_BASE' >&2; exit 2; fi
+	@if [ -z "$(EDK2_BASE)" ] || { [ -z "$(FROM_EDK2_BASE)" ] && [ "$(PROMOTE_EXISTING)" != 1 ]; }; then $(MAKE) --no-print-directory promote-unofficial-release-help; printf '%s\n' 'missing required variable(s): EDK2_BASE FROM_EDK2_BASE' >&2; exit 2; fi
 	$(call PROGRESS_PROBE,[promote] Promoting unofficial source to $(EDK2_BASE))
-	@DEBUG="$(DEBUG)" EDK2_BASE="$(EDK2_BASE)" FROM_EDK2_BASE="$(FROM_EDK2_BASE)" RADXA_RELEASE="$(RADXA_RELEASE)" LINE="$(LINE)" CIX_RELEASE="$(CIX_RELEASE)" FROM_REF="$(FROM_REF)" RESOLVED_REF="$(or $(RESOLVED_REF),$(REF))" RESOLVED_REF_STAGE="$(RESOLVED_REF_STAGE)" UPDATE_CURRENT="$(or $(UPDATE_CURRENT),1)" UPDATE_POLICY="$(or $(UPDATE_POLICY),1)" ALLOW_REPLACE="$(ALLOW_REPLACE)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/promote_unofficial_release.py --v "$(V)"
+	@DEBUG="$(DEBUG)" EDK2_BASE="$(EDK2_BASE)" FROM_EDK2_BASE="$(FROM_EDK2_BASE)" RADXA_RELEASE="$(RADXA_RELEASE)" LINE="$(LINE)" CIX_RELEASE="$(CIX_RELEASE)" FROM_REF="$(FROM_REF)" RESOLVED_REF="$(or $(RESOLVED_REF),$(REF))" RESOLVED_REF_STAGE="$(RESOLVED_REF_STAGE)" UPDATE_CURRENT="$(or $(UPDATE_CURRENT),1)" UPDATE_POLICY="$(or $(UPDATE_POLICY),1)" PROMOTE_EXISTING="$(PROMOTE_EXISTING)" ALLOW_REPLACE="$(ALLOW_REPLACE)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/promote_unofficial_release.py --v "$(V)"
 
 update-release-tags:
 	$(call PROGRESS_PROBE,[tags] Checking unofficial release tags)

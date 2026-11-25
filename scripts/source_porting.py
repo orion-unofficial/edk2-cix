@@ -17,6 +17,7 @@ from reconstruction_common import (
     git,
     resolve_ref,
     resolve_ref_or_generated_cache,
+    rev_parse,
     safe_name,
     temp_dir,
     temp_path,
@@ -51,7 +52,18 @@ def commit_tree(repo: Path, tree: str, message: str) -> str:
     return git(repo, "commit-tree", tree, "-m", message).stdout.strip()
 
 
-def materialised_base_commit(repo: Path, base_ref: str, *, label: str, verbose: bool) -> str:
+def materialised_base_commit(
+    repo: Path, base_ref: str, *, label: str, verbose: bool,
+    materialised_bases: dict[str, str] | None = None,
+) -> str:
+    if materialised_bases is None:
+        return flatten_base_commit(repo, base_ref, label=label, verbose=verbose)
+    if base_ref not in materialised_bases:
+        materialised_bases[base_ref] = flatten_base_commit(repo, base_ref, label=label, verbose=verbose)
+    return materialised_bases[base_ref]
+
+
+def flatten_base_commit(repo: Path, base_ref: str, *, label: str, verbose: bool) -> str:
     """Return a commit for an EDK2 base with nested gitlinks flattened."""
 
     base_commit = resolve_ref_or_generated_cache(repo, base_ref)
@@ -146,7 +158,9 @@ def preserve_conflict_worktree(
         tree,
         f"source-port: conflict tree for {label}\n\n"
         f"Source-Port-Input: {source_ref}\n"
+        f"Source-Port-Input-Object: {rev_parse(repo, source_ref)}\n"
         f"Source-Port-New-Base: {new_base_ref}\n"
+        f"Source-Port-New-Base-Tree: {tree_id(repo, resolve_ref_or_generated_cache(repo, new_base_ref))}\n"
         f"Source-Port-Conflict-Stage: {conflict_stage}\n",
     )
     git(repo, "worktree", "add", "--detach", str(worktree), conflict_commit, capture=not verbose)
@@ -177,6 +191,30 @@ def preserve_conflict_worktree(
     ]
     (scratch / "README.md").write_text("\n".join(notes), encoding="utf-8")
     return worktree
+
+
+def require_source_port_handoff(
+    repo: Path, resolved: str, *, label: str, source_ref: str, new_base_ref: str,
+) -> str:
+    """Bind a resolution to the exact inputs and stage of its conflict."""
+    handoff = git(
+        repo, "log", "--first-parent", "-1", "--format=%H%n%B",
+        "--grep=^source-port: conflict tree for ", resolved,
+    ).stdout.splitlines()
+    handoff_oid, lines = (handoff[0], handoff[1:]) if handoff else ("", [])
+    expected = (
+        f"source-port: conflict tree for {label}",
+        f"Source-Port-Input-Object: {rev_parse(repo, source_ref)}",
+        f"Source-Port-New-Base: {new_base_ref}",
+        f"Source-Port-New-Base-Tree: {tree_id(repo, resolve_ref_or_generated_cache(repo, new_base_ref))}",
+    )
+    if (not lines or handoff_oid == resolved or lines[0] != expected[0]
+            or any(item not in lines for item in expected[1:])):
+        raise ReconstructionError(f"{resolved} is not a conflict resolution for {label} with the selected inputs")
+    for stage in ("source", "overlay"):
+        if f"Source-Port-Conflict-Stage: {stage}" in lines:
+            return stage
+    raise ReconstructionError(f"{resolved}: missing conflict stage for {label}")
 
 
 def resolved_source_port_stage(
@@ -596,6 +634,7 @@ def resume_source_delta_tree(
     label: str,
     resume_variable: str,
     verbose: bool,
+    new_base_commit: str = "",
 ) -> str:
     """Complete the stages after a reviewed source-port conflict resolution."""
 
@@ -636,7 +675,7 @@ def resume_source_delta_tree(
             "diff",
             "--name-only",
             "-z",
-            new_base_ref,
+            new_base_commit or new_base_ref,
             tree,
         ).stdout.split("\0")
         if path
@@ -1180,12 +1219,17 @@ def apply_source_delta_to_base(
     normalise_source: bool = False,
     resume_variable: str = "REF",
     verbose: bool,
+    materialised_bases: dict[str, str] | None = None,
 ) -> str:
     """Replay the source_ref delta from old_base_ref onto new_base_ref."""
 
     source_owned_paths = tuple(source_owned_paths)
-    old_base = materialised_base_commit(repo, old_base_ref, label=f"{label}-old-base", verbose=verbose)
-    new_base = materialised_base_commit(repo, new_base_ref, label=f"{label}-new-base", verbose=verbose)
+    old_base = materialised_base_commit(
+        repo, old_base_ref, label=f"{label}-old-base", verbose=verbose, materialised_bases=materialised_bases,
+    )
+    new_base = materialised_base_commit(
+        repo, new_base_ref, label=f"{label}-new-base", verbose=verbose, materialised_bases=materialised_bases,
+    )
     source_commit = resolve_ref(repo, source_ref)
     raw_source_delta_paths = [
         path
