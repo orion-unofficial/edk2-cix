@@ -67,6 +67,9 @@ def flatten_base_commit(repo: Path, base_ref: str, *, label: str, verbose: bool)
     """Return a commit for an EDK2 base with nested gitlinks flattened."""
 
     base_commit = resolve_ref_or_generated_cache(repo, base_ref)
+    tree = git(repo, "ls-tree", "-r", base_commit).stdout
+    if not any(entry.startswith("160000 ") for entry in tree.splitlines()):
+        return base_commit
     with temp_dir(repo, f"materialise-{safe_name(label)}-") as tmp:
         worktree = Path(tmp) / "worktree"
         git(repo, "worktree", "add", "--detach", str(worktree), base_commit, capture=not verbose)
