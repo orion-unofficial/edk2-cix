@@ -1616,6 +1616,17 @@
       "type": "unofficial-edk2-compatibility"
     },
     {
+      "edk2_base": "edk2-stable202611",
+      "from_edk2_base": "edk2-stable202608",
+      "immutable": false,
+      "object_id": "abcf90e22b26305cc8301ad7da1dc30e8c99b3f9",
+      "previous_unofficial_object_id": "28dbeeb3b870daff469fcbd2bb93eb6f3108a6b0",
+      "ref": "source/unofficial/edk2-stable202611",
+      "resolution_object_id": "1f45852a2cd6c02630eea38b9483edf453f1a892",
+      "tree_id": "b20d1245dc024907493ad40b20a5c7e0e34badfc",
+      "type": "unofficial-edk2-compatibility"
+    },
+    {
       "edk2_base": "edk2-stable202608",
       "immutable": true,
       "line": "1.3",
