@@ -148,7 +148,7 @@ class RealAmlCompileTests(unittest.TestCase):
         for ref in bases:
             header = show_file(ROOT, ref, 'DynamicTablesPkg/Include/Library/AmlLib/AmlLib.h', check=False)
             public = bool(re.search(rb'^AmlCodeGenMethod\s*\(', header, re.M))
-            self.assertEqual(public, ref.endswith('202608'), ref)
+            self.assertEqual(public, ref.rsplit('edk2-stable', 1)[-1].split('.', 1)[0] >= '202608', ref)
 
     def test_affected_releases_share_the_exact_reviewed_module(self):
         source = GitTree(ROOT, rev_parse(ROOT, OLD))

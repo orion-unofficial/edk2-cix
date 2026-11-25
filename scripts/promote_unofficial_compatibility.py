@@ -33,6 +33,7 @@ from reconstruction_common import (
     truthy,
     unofficial_release_tag_for_branch,
 )
+from radxa_source_compatibility import adapt_source_libraries
 from source_porting import (
     apply_source_delta_to_base,
     materialised_base_commit,
@@ -238,6 +239,8 @@ def main(argv: list[str] | None = None, *, materialised_bases: dict[str, str] | 
             resume_variable="RESOLVED_REF",
             verbose=verbose,
         )
+
+    candidate = adapt_source_libraries(repo, candidate)
 
     old_target = ref_oid(repo, target_ref) or ZERO_OID
     old_tag = ref_oid(repo, tag, tag=True) or ZERO_OID

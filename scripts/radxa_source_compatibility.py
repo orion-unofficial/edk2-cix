@@ -17,6 +17,12 @@ LEGACY_EXCEPTION = "ArmPkg/Library/ArmExceptionLib/ArmExceptionLib.inf"
 DXE_EXCEPTION = "UefiCpuPkg/Library/CpuExceptionHandlerLib/DxeCpuExceptionHandlerLib.inf"
 SKY1_DESCRIPTOR = "edk2-platforms/Platform/CIX/Sky1/Sky1Common.dsc.inc"
 DESCRIPTORS = ("src/" + SKY1_DESCRIPTOR, "custom/overlay/" + SKY1_DESCRIPTOR)
+TRANSFER_LIST_OLD = "ArmPkg/Library/ArmTransferListLib/ArmTransferListLib.inf"
+TRANSFER_LIST_NEW = "MdePkg/Library/ArmTransferListLib/ArmTransferListLib.inf"
+TRANSFER_LIST_INPUTS = (
+    "MdePkg/Library/ArmTransferListLib/libtl/src/generic/transfer_list.c",
+    "MdePkg/Library/ArmTransferListLib/libtl/include/transfer_list.h",
+)
 DEPENDENCY_BINDINGS = (
     ("GptLib", "MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf",
      "MdeModulePkg/Library/GptLib/GptLib.inf", "NetLib"),
@@ -72,6 +78,31 @@ def add_library_binding(data: bytes, name: str, provider: str, anchor: str) -> b
     return b"".join(line + insertions.get(index, b"") for index, line in enumerate(lines))
 
 
+def update_transfer_list_binding(tree: GitTree, path: str, data: bytes) -> bytes:
+    """Use the MdePkg provider when the ArmPkg implementation was removed."""
+    if "src/edk2/" + TRANSFER_LIST_OLD in tree.entries or TRANSFER_LIST_OLD.encode() not in data:
+        return data
+
+    for required in (TRANSFER_LIST_NEW, *TRANSFER_LIST_INPUTS):
+        if "src/edk2/" + required not in tree.entries:
+            raise ReconstructionError(f"{path}: missing relocated Transfer List input: {required}")
+    provider = tree.blob(tree.resolve("src/edk2/" + TRANSFER_LIST_NEW))
+    if not re.search(rb"(?m)^[ \t]*LIBRARY_CLASS[ \t]*=[ \t]*ArmTransferListLib[ \t]*\r?$", provider):
+        raise ReconstructionError(f"{path}: relocated Transfer List provider does not declare ArmTransferListLib")
+
+    binding = rb"(?m)^([ \t]*ArmTransferListLib[ \t]*\|[ \t]*)"
+    if re.search(binding + re.escape(TRANSFER_LIST_NEW.encode()), data):
+        raise ReconstructionError(f"{path}: both Transfer List providers are selected")
+    rewritten, count = re.subn(
+        binding + re.escape(TRANSFER_LIST_OLD.encode()) + rb"([ \t]*(?:#[^\r\n]*)?\r?$)",
+        lambda match: match[1] + TRANSFER_LIST_NEW.encode() + match[2],
+        data,
+    )
+    if count != 1 or TRANSFER_LIST_OLD.encode() in rewritten:
+        raise ReconstructionError(f"{path}: unexpected old Transfer List binding")
+    return rewritten
+
+
 def source_library_updates(tree: GitTree) -> dict[str, bytes]:
     """Adapt known dependencies together, gated on the selected consumer INFs."""
     updates = exception_library_updates(tree)
@@ -81,7 +112,7 @@ def source_library_updates(tree: GitTree) -> dict[str, bytes]:
         if path not in tree.entries:
             continue
         resolved = tree.resolve(path)
-        data = updates.get(resolved, tree.blob(resolved))
+        data = update_transfer_list_binding(tree, resolved, updates.get(resolved, tree.blob(resolved)))
         for name, consumer, provider, anchor in DEPENDENCY_BINDINGS:
             if not re.search(rb"(?m)^[ \t]*" + re.escape(consumer.encode()) + rb"(?:[ \t{\r]|$)", data):
                 continue
@@ -318,6 +349,12 @@ def adapt_source_libraries(repo: Path, candidate: str) -> str:
                "Source-Compatibility-Upstream: 5c6e9d475fe2943f2844ca879785c198588a30d0\n"
                "Source-Compatibility-Upstream: 3b61f4d266ba8e8a4c320a06295637b01f098c2b\n"
                "Source-Compatibility-Upstream: 95a7323e86126560e0a37b3801bc6c12a8428cda\n")
+    if any(
+        path in DESCRIPTORS and TRANSFER_LIST_OLD.encode() in tree.blob(path)
+        and TRANSFER_LIST_NEW.encode() in data
+        for path, data in updates.items()
+    ):
+        message += "Source-Compatibility-Upstream: 4a3d7ecc88d (ArmTransferListLib moved to MdePkg)\n"
     if any(path.startswith(AML_OVERLAY) for path in updates):
         source = "src/" + AML_MODULE + "CodeGen/AmlCodeGen.c"
         message += (f"Source-Compatibility-AML-Header: {AML_PUBLIC_HEADER}={tree.entries[tree.resolve(AML_PUBLIC_HEADER)].oid}\n"

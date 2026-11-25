@@ -44,6 +44,7 @@ from reconstruction_common import (
     write_json,
 )
 from source_policy import enforce_source_tree_policy
+from radxa_source_compatibility import adapt_source_libraries
 from source_porting import (
     align_release_metadata,
     apply_source_delta_to_base,
@@ -398,6 +399,7 @@ def port_unofficial(
         to_release=radxa_release,
         verbose=verbose,
     )
+    candidate = adapt_source_libraries(repo, candidate)
     enforce_source_tree_policy(
         repo,
         ref=candidate,

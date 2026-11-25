@@ -37,6 +37,7 @@ from reconstruction_common import (
     version_key,
 )
 from render_release_branch import gitlinks, materialise_submodules
+from radxa_source_compatibility import adapt_source_libraries
 from source_porting import (
     apply_source_delta_to_base,
     materialised_base_commit,
@@ -888,6 +889,8 @@ def main(argv: list[str] | None = None, *, materialised_bases: dict[str, str] | 
                     )
                 else:
                     materialised_source = source
+                if generated_port:
+                    materialised_source = adapt_source_libraries(repo, materialised_source)
                 if truthy(args.materialise) and not generated_port:
                     materialised_source = materialise_vendor_ref(repo, source, args.release, verbose)
                 if ref_exists(repo, target) and not allow_replace:

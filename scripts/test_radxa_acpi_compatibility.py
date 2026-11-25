@@ -104,7 +104,7 @@ class RealAcpiProducerTests(unittest.TestCase):
             with self.subTest(ref=ref):
                 header = show_file(ROOT, ref, 'EmbeddedPkg/Include/Library/AcpiLib.h').decode()
                 old = bool(re.search(r'^#define ARM_GAS32\(', header, re.M))
-                self.assertEqual(old, not ref.endswith('202608'))
+                self.assertEqual(old, ref.rsplit('edk2-stable', 1)[-1].split('.', 1)[0] < '202608')
                 if not old:
                     header = show_file(ROOT, ref, 'MdeModulePkg/Include/AcpiHelperMacros.h').decode()
                     self.assertRegex(header, r'#define ACPI_GAS32\(')
