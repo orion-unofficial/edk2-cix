@@ -131,7 +131,6 @@ def test_import_checks_committed_lfs_bytes() -> None:
         shutil.rmtree(repo)
 
 
-
 def test_fetched_lfs_pointer_never_reaches_source_ref() -> None:
     origin = make_repo()
     repo = make_repo()
@@ -158,7 +157,6 @@ def test_fetched_lfs_pointer_never_reaches_source_ref() -> None:
     finally:
         shutil.rmtree(repo)
         shutil.rmtree(origin)
-
 
 
 def main() -> None:
