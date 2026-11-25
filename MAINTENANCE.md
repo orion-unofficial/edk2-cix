@@ -628,6 +628,20 @@ creates a new baseline only when workflow content changed. This keeps vendor CI
 changes visible without inheriting vendor workflows that assume the old
 submodule-based `main` branch layout.
 
+Review adjacent vendor build inputs separately against the two immutable
+vendor refs. This includes the build entry points, dependency declarations,
+and Git LFS metadata outside the workflow directory.
+
+```bash
+git diff --name-status <previous-vendor-ref> <new-vendor-ref> -- \
+  Makefile src/Makefile .github/common .github/local .devcontainer \
+  debian/control debian/rules devenv.yaml devenv.nix devenv.lock \
+  ':(glob)**/.gitattributes' ':(glob)**/.lfsconfig'
+```
+
+Source integration rejects unresolved Git LFS pointer blobs in the Git tree.
+The rendered and minimised repositories use the admitted payload bytes.
+
 ### Radxa firmware release uplift
 
 Every Radxa release, including the release currently used by a development
@@ -700,8 +714,11 @@ make uplift-radxa-release \
   WRITE=1
 ```
 
-Subsequent `1.3.x` uplifts use the previous exact `1.3.x` checkpoint
-automatically. `MAKE_DEFAULT=1` may select the updated line immediately, but
+Subsequent `1.3.x` uplifts use the effective maintained predecessor automatically.
+The matching active line and selected corrections take precedence over the exact
+checkpoint. Pass `CHECKPOINT_ONLY=1` to carry the release onto an additional
+EDK2 base without moving the active line. The native vendor EDK2 202208 base
+uses the new raw vendor ref directly. `MAKE_DEFAULT=1` may select the updated line immediately, but
 the safer staged workflow is to qualify both boards first and then run:
 
 ```bash
@@ -775,7 +792,7 @@ is safer in notes, scripts, and reruns. Keep `LINE` explicit as well when more
 than one line is maintained.
 
 Repeat the dry-run/review/write sequence for every actively maintained line.
-The current policy maintains only line `1.3`/Radxa `1.3.2`; line `1.2`/Radxa
+The current policy maintains only line `1.3`/Radxa `1.3.3`; line `1.2`/Radxa
 `1.2.4` remains available through its retained immutable refs but is not moved
 by routine uplifts.
 
@@ -1168,7 +1185,7 @@ entry points live there with the implementation they exercise:
   tests and lint, EDK2 202208 and the current maintained EDK2 against Radxa 1.2.4
   and the current maintained Radxa release through public `make build` for
   O6/O6N with fixes and experimental menus off/on (32 builds), the current-source
-  matrix, and exact stock Radxa 1.2.1, 1.2.2, 1.2.3, 1.2.4, 1.3.0, 1.3.1 and 1.3.2
+  matrix, and exact stock Radxa 1.2.1, 1.2.2, 1.2.3, 1.2.4, 1.3.0, 1.3.1, 1.3.2 and 1.3.3
   replays on both boards (14 builds). Documentation/licensing-only changes
   stop after classification.
 - `Supported firmware release matrix` derives its targets from the public
@@ -1183,7 +1200,7 @@ entry points live there with the implementation they exercise:
   dispatched O6/O6N, fixes-off/on Trixie matrix.
 - `Deterministic replay` provides the reusable and manually dispatched O6/O6N
   replay of a selected stock Radxa release from its historical EDK2 `202208`
-  vendor base. Manual dispatch defaults to 1.3.2; the qualification caller
+  vendor base. Manual dispatch defaults to 1.3.3; the qualification caller
   enumerates every `stock_radxa_releases` entry in the qualification policy.
 - `Upstream versions` is the only scheduled Actions workflow. It also runs when
   relevant configuration or tooling changes.

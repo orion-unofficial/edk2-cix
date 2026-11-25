@@ -280,7 +280,7 @@ this behavior. A newly introduced failure remains an MVP blocker.
 
 ### Building the shared O6 integration
 
-Select the current Radxa 1.3.2 source target explicitly:
+Select the retained Radxa 1.3.2 source target explicitly:
 
 ```sh
 make buildbox-firmware-build \

@@ -171,6 +171,37 @@ def test_policy_overlay_batch_restores_files_directories_and_deletions() -> None
         shutil.rmtree(repo)
 
 
+def test_adjacent_uplift_preserves_source_owned_modes_and_bytes() -> None:
+    repo = make_repo()
+    try:
+        path = "scripts/helper.py"
+        old = create_branch(repo, "old-vendor", {"src/board.c": "old\n"}, "old vendor")
+        new = create_branch(repo, "new-vendor", {"src/board.c": "new\n"}, "new vendor")
+        create_branch(repo, "unofficial", {"src/board.c": "old\n"}, "unofficial")
+        helper = repo / path
+        helper.parent.mkdir()
+        helper.write_bytes(b"# helper is called via python\r\n")
+        helper.chmod(0o755)
+        source = commit_all(repo, "maintained build helper")
+        candidate = apply_source_delta_to_base(
+            repo,
+            old_base_ref=old,
+            source_ref=source,
+            new_base_ref=new,
+            message="adjacent uplift",
+            label="owned-files",
+            source_owned_paths=("scripts",),
+            normalise_source=True,
+            verbose=False,
+        )
+        require(git(repo, "ls-tree", source, path).stdout == git(repo, "ls-tree", candidate, path).stdout,
+                "uplift rewrote the maintained helper")
+        require(git(repo, "show", f"{candidate}:src/board.c").stdout == "new\n",
+                "uplift dropped the new vendor source")
+    finally:
+        shutil.rmtree(repo)
+
+
 def test_selected_source_paths_are_normalised_without_a_checkout() -> None:
     repo = make_repo()
     try:
@@ -228,6 +259,13 @@ def test_update_policy_migrates_legacy_current_to_line_records() -> None:
             "config/policies.json",
             json.dumps(
                 {
+                    "immutability": {
+                        "mutable_unofficial_ref": "source/unofficial/current",
+                        "mutable_unofficial_patterns": [
+                            "source/unofficial/current",
+                            "source/unofficial/cix/1.2/op-tee/3.17.0",
+                        ],
+                    },
                     "unofficial_source_policy": {
                         "current_cix_release": "1.2",
                         "current_edk2_release": "202605",
@@ -258,9 +296,15 @@ def test_update_policy_migrates_legacy_current_to_line_records() -> None:
             make_default=True,
         )
 
-        policy = json.loads((repo / "config/policies.json").read_text(encoding="utf-8"))[
-            "unofficial_source_policy"
-        ]
+        document = json.loads((repo / "config/policies.json").read_text(encoding="utf-8"))
+        policy = document["unofficial_source_policy"]
+        require(
+            document["immutability"]["mutable_unofficial_patterns"] == [
+                "source/unofficial/*/current",
+                "source/unofficial/cix/1.2/op-tee/3.17.0",
+            ],
+            "line migration changed the independently maintained component policy",
+        )
         require(policy["default_line"] == "1.3", "requested default line was not selected")
         require(
             policy["lines"]["1.2"]["current_radxa_release"] == "1.2.4",

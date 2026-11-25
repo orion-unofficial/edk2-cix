@@ -1488,7 +1488,14 @@ def normalise_unofficial_immutability_policy(data: dict[str, Any]) -> None:
     if not isinstance(immutability, dict):
         return
     immutability.pop("mutable_unofficial_ref", None)
-    immutability["mutable_unofficial_patterns"] = ["source/unofficial/*/current"]
+    patterns = immutability.get("mutable_unofficial_patterns", [])
+    if not isinstance(patterns, list):
+        patterns = []
+    current = "source/unofficial/*/current"
+    immutability["mutable_unofficial_patterns"] = [
+        current,
+        *(pattern for pattern in patterns if pattern not in (current, "source/unofficial/current")),
+    ]
     raw_rules = immutability.get("rules")
     if not isinstance(raw_rules, list):
         return
