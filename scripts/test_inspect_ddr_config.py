@@ -1,0 +1,190 @@
+"""Offline DDR decoder regressions, with optional retained vendor artifacts."""
+
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
+import os
+from pathlib import Path
+import struct
+from tempfile import TemporaryDirectory
+import unittest
+
+import inspect_ddr_config as ddr
+from reconstruction_common import ReconstructionError
+
+
+def block(signature, payload):
+    data = bytearray(struct.pack("<4sIHBBHH", signature, 0, 16 + len(payload), 0, 0, 0xffff, 0))
+    data += payload
+    data[10] = (0xff - sum(data)) & 0xff
+    return data.ljust((len(data) + 15) & ~15, b"\x00")
+
+
+def cdc_fixture():
+    quick = bytearray(32)
+    header = bytearray(64)
+    bset = block(b"BSET", bytes([0xff] * 29))
+    feat = block(b"FEAT", bytes(28))
+    conf = block(b"CONF", struct.pack("<H6B", 3200, 0xf, 1, 16, 16, 2, 0))
+    feat_hash = 5381
+    for byte in feat:
+        feat_hash = (feat_hash * 33 + byte) & 0xffffffff
+    struct.pack_into("<I", quick, 12, feat_hash)
+    directory = struct.pack("<8H", 0x1007, 0x50, 0x1002, 0x80, 0x1001, 0xb0, 0x1001, 0xd0)
+    size = 64 + len(directory) + len(bset) + len(feat) + 2 * len(conf)
+    struct.pack_into("<4sIHHHBBBBH", header, 0, b"CDCB", 0, 2, 0, 64, 4, 0, 64, 0, size)
+    header[0x11] = (0xff - sum(header)) & 0xff
+    return quick + header + directory + bset + feat + conf + conf
+
+
+class DecoderTests(unittest.TestCase):
+    def test_cdcb_profiles_and_corruption(self):
+        data = cdc_fixture()
+        report = ddr.memory_config(data)
+        self.assertEqual(report["bset"]["overrides"]["MemIEcc"], 0xff)
+        self.assertEqual(report["bset"]["unknown_policy_encodings"], {})
+        self.assertEqual(report["features"][0]["defaults"]["MemIEcc"], 0)
+        self.assertEqual(len(report["profiles"]), 2)
+
+        for offset, error in ((0x31, "header checksum"), (0x9b, "block checksum"),
+                              (0x0c, "FEAT hash"), (0x66, "overlapping")):
+            corrupt = bytearray(data)
+            corrupt[offset] ^= 0x01
+            if offset == 0x66:
+                struct.pack_into("<H", corrupt, offset, 0x50)
+            with self.subTest(offset=offset), self.assertRaisesRegex(ValueError, error):
+                ddr.memory_config(corrupt)
+        with self.assertRaisesRegex(ValueError, "bounds"):
+            ddr.memory_config(data[:-1])
+
+    def test_known_policy_encodings(self):
+        values = {"MemIEcc": 2, "MemRdLEcc": 0xff, "MemWrLEcc": 1, "MbistMode": 4}
+        self.assertEqual(ddr.policy_encoding_issues(values, True), {"MemIEcc": 2})
+        self.assertEqual(ddr.policy_encoding_issues(values, False), {"MemIEcc": 2, "MemRdLEcc": 0xff})
+
+    def test_flash_directory_and_overlap(self):
+        cfg = cdc_fixture()
+        header = 0x100000
+        data = bytearray(header + 0x2000)
+        struct.pack_into("<4sIII", data, header, b"\xaa\x55\xaa\x55", 1, 2, 0)
+        struct.pack_into("<8I", data, header + 16, 1, 0, 128, 0, 3, header + 0x1000, len(cfg), 0)
+        data[header + 0x1000:header + 0x1000 + len(cfg)] = cfg
+        self.assertEqual(ddr.flash_report(data)["flash"]["entries"][3]["offset"], header + 0x1000)
+        for offset, message in ((header, "overlaps a directory"), (0, "overlaps BL1")):
+            struct.pack_into("<I", data, header + 36, offset)
+            with self.subTest(offset=offset), self.assertRaisesRegex((ValueError, ReconstructionError), message):
+                ddr.flash_report(data)
+
+    def test_both_setup_layouts_and_priority_gates(self):
+        for layout, size, frequency, link, inline in (
+            ("radxa-1.2", 0xea, 0x81, 0x8d, 0x9e), ("radxa-1.3", 0xee, 0x82, 0x8e, 0x9f),
+        ):
+            data = bytearray(size)
+            struct.pack_into("<H", data, frequency, 3200)
+            data[link:link + 2] = bytes([0xff, 1])
+            data[inline] = 1
+            values = ddr.setup_variable(data, layout)["requests"]
+            self.assertEqual([values[key] for key in ("MemFreq", "MemWrLEcc", "MemRdLEcc", "MemIEcc")],
+                             [3200, 0xff, 1, 1])
+            bset = dict.fromkeys(ddr.BSET_FIELDS + ["MemFreq"], 0xff)
+            self.assertNotIn("MemRPriorityP0", ddr.setup_differences(values, bset))
+            self.assertIn("MemIEcc", ddr.setup_differences(values, bset))
+            bset["BdwP0"] = 7
+            self.assertNotIn("BdwP0", ddr.setup_differences(values, bset))
+            values["PortPriority"] = 1
+            self.assertEqual(ddr.setup_differences(values, bset)["BdwP0"]["expected_bset"], 0xff)
+            with self.assertRaisesRegex(ValueError, "raw"):
+                ddr.setup_variable(b"\x03\x00\x00\x00" + data, layout)
+
+    def test_cdob_and_mte_masking(self):
+        d = struct.pack("<4sHHBBBBIIH2s", b"CDOB", 1, 0, 1, 0xf, 2, 5, 32768, 32768, 3200, b"\0\0")
+        r = ddr.cdob_record(d)
+        self.assertEqual(r["aggregate_ecc_type"], 5)
+        self.assertEqual(r["orion_dram_ranges"], [[0x80000000, 0x800000000], [0x8000000000, 0x8080000000]])
+        self.assertEqual(ddr.map_model(32, False, False)["linear_dma_ceiling"], 0x87fffffff)
+        self.assertEqual(ddr.map_model(32, True, False)["ranges"], [[0x80000000, 0x780000000]])
+        self.assertEqual(ddr.map_model(32, True, True)["available_mib"], 27712)
+        self.assertEqual(ddr.map_model(32, False, True)["available_mib"], 29696)
+        self.assertEqual(ddr.map_model(64, True, True)["available_mib"],
+                         ddr.map_model(64, False, True)["available_mib"])
+        with self.assertRaisesRegex(ValueError, "24-byte"):
+            ddr.cdob_record(d[:-1])
+
+    def test_snapshot_decodes_only_controller_rows(self):
+        data = [
+            "channel[0]: num=4, 0000000000001234",
+            "\toffset[0]: 0x410, type[0]: 0x0, val[0]: 0x3000000",
+            "\toffset[1]: 0x410, type[1]: 0x1, val[1]: 0x0",
+            "\toffset[2]: 0x268, type[2]: 0x0, val[2]: 0x100",
+            "\toffset[3]: 0x26c, type[3]: 0x0, val[3]: 0x1000000",
+            "channel[1]: num=0, 0000000000005678",
+        ]
+        snapshot = ddr.parse_snapshot(data)
+        fields = ddr.controller_candidates(snapshot, 0)
+        self.assertEqual(fields[0], {"inline_mode": 3, "read_link_fsp1": 1, "write_link_fsp1": 0,
+                                     "read_link_fsp2": 0, "write_link_fsp2": 1})
+        self.assertIsNone(fields[1]["inline_mode"])
+        with self.assertRaisesRegex(ValueError, "short DDR snapshot"):
+            ddr.parse_snapshot(data[:4] + data[5:])
+        with self.assertRaisesRegex(ValueError, "ambiguous DDR snapshot"):
+            ddr.controller_candidates({0: snapshot[0] + snapshot[0]}, 0)
+
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "snapshot.txt"
+            path.write_text("\n".join(data))
+            with redirect_stdout(io.StringIO()) as output:
+                self.assertEqual(ddr.main(["--snapshot", str(path)]), 0)
+            self.assertNotIn("candidate_controller_fields", json.loads(output.getvalue()))
+            with redirect_stderr(io.StringIO()) as error:
+                self.assertEqual(ddr.main(["--snapshot", str(path), "--snapshot-controller-type", "0"]), 1)
+            self.assertIn("recognised SE identity", error.getvalue())
+
+    def test_binary_snapshot_bounds(self):
+        data = struct.pack("<8I", 2, 1, 0, 0x410, 0, 0x3000000, 0, 3)
+        rows = ddr.parse_binary_snapshot(data)
+        self.assertEqual(rows, {0: [{"offset": 0x410, "type": 0, "value": 0x3000000}], 3: []})
+        with self.assertRaisesRegex(ValueError, "truncated DDR snapshot channel"):
+            ddr.parse_binary_snapshot(data[:-1])
+        with self.assertRaisesRegex(ValueError, "trailing data"):
+            ddr.parse_binary_snapshot(data + b"\0")
+
+
+class RetainedArtifactTests(unittest.TestCase):
+    def check_artifact(self, env, flash_sha, se, offset, version, bset_offset):
+        path = os.environ.get(env)
+        if not path:
+            self.skipTest(f"set {env} to the retained flash image")
+        report = ddr.flash_report(ddr.read_image(Path(path)))
+        self.assertEqual(report["flash"]["sha256"], flash_sha)
+        self.assertEqual(report["bl1"]["se_generation"], se)
+        self.assertEqual(report["flash"]["entries"][3]["offset"], offset)
+        cfg = report["memory_config"]
+        self.assertEqual(cfg["version"], version)
+        self.assertEqual(cfg["bset"]["offset"], bset_offset)
+        for field in ("MemIEcc", "MemWrLEcc", "MemRdLEcc", "MbistEn"):
+            self.assertEqual(cfg["bset"]["overrides"][field], 0xff)
+            self.assertEqual([feat["defaults"][field] for feat in cfg["features"]], [0])
+
+    def test_radxa_o6(self):
+        self.check_artifact("ORION_DDR_TEST_O6", "5bd91b76c4aa685983fb83486512ba7b91a3f945a72982cf93b108ed747d083e",
+                            "radxa-later", 0x400000, "2.0", 0xc0)
+
+    def test_radxa_o6n(self):
+        self.check_artifact("ORION_DDR_TEST_O6N", "45403d12015f3b9c194a0b989bb5517fa84f0749ed92e66aed0fccc8adda7c5b",
+                            "radxa-later", 0x400000, "2.0", 0xc0)
+
+    def test_unofficial_legacy_se(self):
+        self.check_artifact("ORION_DDR_TEST_UNOFFICIAL", "1c3a1d747ed471933762387d31289b7d68b1881fc8a5efe89f5065325d3619bd",
+                            "radxa-legacy-cix-2026q1-metacomputing", 0x400000, "2.0", 0xc0)
+
+    def test_metacomputing(self):
+        self.check_artifact("ORION_DDR_TEST_META", "22b1fd5ade0702ce341da3bec61d6c32dea0f121ca8c06759c0e649361195337",
+                            "radxa-legacy-cix-2026q1-metacomputing", 0x3f8000, "2.0", 0xb0)
+
+    def test_msr1(self):
+        self.check_artifact("ORION_DDR_TEST_MSR1", "b17ae10576a09ef012181126ba85796ae5b6c10da6e9428f1e37fcb9300aec6a",
+                            "minisforum-ms-r1-20260429", 0x3f8000, "1.6", 0xa0)
+
+
+if __name__ == "__main__":
+    unittest.main()
