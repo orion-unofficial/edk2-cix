@@ -7,6 +7,7 @@ import argparse
 import json
 import os
 import sys
+from uuid import uuid4
 from pathlib import Path
 
 from reconstruction_common import (
@@ -37,7 +38,7 @@ from reconstruction_common import (
 )
 from render_release_branch import gitlinks, materialise_submodules
 from source_porting import apply_source_delta_to_base
-from source_policy import enforce_source_tree_policy
+from source_policy import enforce_no_lfs_pointers, enforce_source_tree_policy
 from import_workflow import ensure_target_not_checked_out_dirty
 
 
@@ -232,37 +233,36 @@ def cix_record_remote(repo: Path, record: dict[str, str]) -> str:
 
 
 def fetch_to_ref(repo: Path, remote: str, source: str, target: str, verbose: bool, allow_replace: bool) -> None:
-    if ref_exists(repo, target) and not allow_replace:
+    target_ref = f"refs/heads/{target}"
+    old = exact_commit_id(repo, target_ref)
+    if old and not allow_replace:
         if verbose:
             print(f"{target} already exists; leaving it unchanged")
         return
-    if ref_exists(repo, source):
-        if verbose:
-            print(f"using local object {source} -> {target}")
-        if ref_exists(repo, target):
-            git(repo, "branch", "-f", target, source, capture=not verbose)
-        else:
-            git(repo, "branch", target, source, capture=not verbose)
+
+    if f"branch {target_ref}" in git(repo, "worktree", "list", "--porcelain").stdout.splitlines():
+        raise ReconstructionError(f"cannot integrate into a checked-out branch: {target}")
+
+    def admit(candidate: str) -> None:
+        enforce_no_lfs_pointers(repo, candidate, target)
+        git(repo, "update-ref", target_ref, candidate, old or "0" * 40, capture=not verbose)
+
+    local = resolve_ref(repo, source, check=False)
+    candidate = exact_commit_id(repo, local) if local else None
+    if candidate:
+        admit(candidate)
         return
-    if verbose:
-        print(f"fetch {remote} {source} -> {target}")
-    prefix = "+" if allow_replace else ""
-    result = git(repo, "fetch", "--no-tags", remote, f"{prefix}{source}:refs/heads/{target}", check=False, capture=not verbose)
-    if result.returncode == 0:
-        return
-    if ref_exists(repo, source):
-        if verbose:
-            print(f"external fetch failed, but {source} is now available locally; using it", file=sys.stderr)
-        if ref_exists(repo, target):
-            git(repo, "branch", "-f", target, source, capture=not verbose)
-        else:
-            git(repo, "branch", target, source, capture=not verbose)
-        return
-    detail = (result.stderr or result.stdout or "unknown fetch failure").strip()
-    raise ReconstructionError(
-        f"could not fetch {source} from {remote} for {target}; "
-        f"the requested object is not available locally: {detail}"
-    )
+    staging_ref = f"refs/edk2-cix/integration/{uuid4().hex}"
+    try:
+        result = git(repo, "fetch", "--no-tags", "--no-write-fetch-head", "--refmap=", remote,
+                     f"{source}:{staging_ref}", check=False, capture=not verbose)
+        candidate = exact_commit_id(repo, staging_ref if result.returncode == 0 else source)
+        if not candidate:
+            detail = (result.stderr or result.stdout or "unknown fetch failure").strip()
+            raise ReconstructionError(f"could not fetch {source} from {remote} for {target}: {detail}")
+        admit(candidate)
+    finally:
+        git(repo, "update-ref", "-d", staging_ref)
 
 
 def manifest_path_for(target: str) -> str:
@@ -689,6 +689,7 @@ def integrate_checkpoint_correction(repo: Path, args: argparse.Namespace) -> Non
         raise ReconstructionError("checkpoint maintenance requires ALLOW_REPLACE=1")
     if git(repo, "merge-base", "--is-ancestor", old, candidate, check=False).returncode:
         raise ReconstructionError("checkpoint correction must preserve the old checkpoint as an ancestor")
+    enforce_no_lfs_pointers(repo, candidate, target)
     if component == "standalone-mm":
         git(repo, "cat-file", "-e", f"{candidate}:CixStandaloneMmPkg/CixStandaloneMm.dsc")
     elif component == "op-tee":
@@ -860,6 +861,7 @@ def main() -> None:
                     materialised_source = materialise_vendor_ref(repo, source, args.release, verbose)
                 if ref_exists(repo, target) and not allow_replace:
                     raise ReconstructionError(f"target immutable ref already exists: {target}")
+                enforce_no_lfs_pointers(repo, materialised_source, target)
                 snapshot = commit_radxa_source_snapshot(
                     repo,
                     materialised_source,
@@ -877,6 +879,7 @@ def main() -> None:
                     raise ReconstructionError(f"CIX component uplift base ref is unavailable locally: {base_ref}")
                 if ref_exists(repo, target) and not allow_replace:
                     raise ReconstructionError(f"target immutable ref already exists: {target}")
+                enforce_no_lfs_pointers(repo, source, target)
                 if allow_replace:
                     git(repo, "branch", "-f", target, source, capture=not verbose)
                 else:
