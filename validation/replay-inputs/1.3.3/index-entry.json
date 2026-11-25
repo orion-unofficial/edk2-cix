@@ -1,0 +1,52 @@
+{
+  "boards": {
+    "O6": {
+      "certificates": {
+        "nt-fw-cert.bin": {
+          "sha256": "843ce77140a2036baa7e1003f1a8d0ca19f83d0c9d514b38c7fc20fcef7ac5dd",
+          "size": 1345
+        },
+        "nt-fw-key-cert.bin": {
+          "sha256": "16d712e7d9a798d23bfb4e34082277fa9a538e83294d3d64dacb265510b2386a",
+          "size": 1643
+        },
+        "trusted-key-cert.bin": {
+          "sha256": "2a25ee2b9dfc8d44eacc904dcf8bad07ebc40e73d026e9974c321282d80cd5c1",
+          "size": 1594
+        }
+      },
+      "manifest": "1.3.3/O6/manifest.json"
+    },
+    "O6N": {
+      "certificates": {
+        "nt-fw-cert.bin": {
+          "sha256": "03176ac7ea272530db8df0fe9c57a8f65ec734be55aeb60dc6c22f364c733943",
+          "size": 1345
+        },
+        "nt-fw-key-cert.bin": {
+          "sha256": "2361118fa6477d6433ce7961c16a59f488fa23ce7cb8b4a789079d412fc4045e",
+          "size": 1643
+        },
+        "trusted-key-cert.bin": {
+          "sha256": "2a25ee2b9dfc8d44eacc904dcf8bad07ebc40e73d026e9974c321282d80cd5c1",
+          "size": 1594
+        }
+      },
+      "manifest": "1.3.3/O6N/manifest.json"
+    }
+  },
+  "package": {
+    "sha256": "81b5e0c309c249d9912a67814d33da64c4c35803d54d89265dace7d7a46ce817",
+    "size": 5915864,
+    "url": "https://github.com/radxa-pkg/edk2-cix/releases/download/1.3.3/edk2-cix_1.3.3_all.deb"
+  },
+  "profile": "upstream-1.3.3-bookworm",
+  "vendor_source": {
+    "object_id": "df2db60fc66f163c6be16299e6d0cfe7cda6c463",
+    "ref": "source/vendor/radxa/1.3.3/edk2-stable202208",
+    "source_target": "edk2-202208/radxa-1.3.3",
+    "tree_id": "332a2acd478e448df03d9e3f813890eade625711",
+    "upstream_ref": "a76e336d08e7971a705749c1cb0e24ab91d18586"
+  },
+  "version": "1.3.3"
+}
