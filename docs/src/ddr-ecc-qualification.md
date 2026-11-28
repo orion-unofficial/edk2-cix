@@ -110,6 +110,15 @@ Run only with separate hardware approval. Work on a spare board and
 use external recovery or a proven board recovery path. Keep unrelated
 firmware variables, OS data and boot media out of the experiment.
 
+A 64 GiB Minisforum MS-R1 owner reports silent corruption with ECC off
+on both factory firmware and `MGP1WSB_20260429`. The reported failure
+matrix includes a generic ARM64 kernel and a separate MTE-disabled run.
+With Inline ECC enabled on `MGP1WSB_20260429`, the owner observed
+synchronous external aborts at 5500, 4800 and 3200 MT/s. That behaviour
+is consistent with detection of an uncorrectable error. The correction
+algorithm, successful single-bit correction and the cause of the aborts
+remain unverified. [CIX BIOS issue #5](https://github.com/cixtech/bios/issues/5)
+
 1. **Pin the image and recovery.** Start with the exact Radxa 1.3.2
    RELEASE full image for the board. Later compare matched Unofficial 1.3.2
    RELEASE inputs on that board, first using vendor trusted firmware and
@@ -197,10 +206,10 @@ evidence. Stock DCT0–3 already describe AP GSIVs 239/242/245/248 and
 the TRM's 0x10000 per-aperture description. Hand off both facts when
 validating resource use. [CIX vendor caller](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_dst/dst_ddr_exception.c)
 
-If CIX can supply effective state, a single versioned record could serve
-UEFI and Linux. Use size and validity fields, per-channel and per-rank
-topology, effective Inline and separate read/write Link states, active
-FSP, the evidence for DRAM-side state, and a capture generation or phase.
-Agree how DFS and resume affect validity. Include a reference to the
-existing CDOB capacity and EFI ranges. Consult the kernel workstream
-before choosing a transport or adding any ACPI binding.
+For initial native EDAC, the minimum firmware-related input is effective
+Inline ECC state for each active controller, expressed as enabled,
+disabled or unknown. Establish the correction-mode semantics and when the
+state is valid after initialization and resume. The existing candidate
+`DDRC + 0x410[25:24]` may provide that input once its interpretation
+and safe access are confirmed. Address decoding, rank attribution, syndrome
+and effective Link ECC state can be investigated separately.
