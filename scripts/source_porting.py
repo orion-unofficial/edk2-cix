@@ -19,6 +19,7 @@ from reconstruction_common import (
     resolve_ref_or_generated_cache,
     rev_parse,
     safe_name,
+    show_file,
     temp_dir,
     temp_path,
     tree_id,
@@ -200,6 +201,7 @@ def require_source_port_handoff(
     repo: Path, resolved: str, *, label: str, source_ref: str, new_base_ref: str,
 ) -> str:
     """Bind a resolution to the exact inputs and stage of its conflict."""
+    resolved = rev_parse(repo, resolved)
     handoff = git(
         repo, "log", "--first-parent", "-1", "--format=%H%n%B",
         "--grep=^source-port: conflict tree for ", resolved,
@@ -418,6 +420,8 @@ def normalise_overlay_tree(
 ) -> tuple[str, set[str], str]:
     """Apply source-path lifecycle and content rebases to a merged tree."""
 
+    from radxa_source_compatibility import reviewed_202611_resolution
+
     source = resolve_ref(repo, source_ref)
     paths = sorted(overlay_entries(repo, source))
     if not paths:
@@ -588,6 +592,16 @@ def normalise_overlay_tree(
                     check=False,
                 )
                 target_path = worktree / projection.target_overlay_path
+                if merge.returncode > 0 and entry.mode == previous_source.mode == new_source.mode == "100644":
+                    reviewed = reviewed_202611_resolution(
+                        repo, projection.target_overlay_path,
+                        (previous_source.object_id, new_source.object_id, entry.object_id),
+                    )
+                    if reviewed:
+                        target_path.write_bytes(show_file(repo, reviewed, projection.target_overlay_path))
+                        target_path.chmod(0o644)
+                        git(worktree, "add", "--", projection.target_overlay_path)
+                        continue
                 if 0 <= merge.returncode <= 127:
                     if merge.stdout == new_normalised:
                         write_mirror_symlink(worktree, projection.target_overlay_path)
@@ -1091,6 +1105,8 @@ def merge_source_tree(
     resume_variable: str,
     verbose: bool,
 ) -> str:
+    from radxa_source_compatibility import reviewed_202611_resolution
+
     result = subprocess.run(
         [
             "git",
@@ -1145,6 +1161,21 @@ def merge_source_tree(
                     "base and new-base entries are identical",
                     file=sys.stderr,
                 )
+        for path in tuple(conflicts):
+            stages = []
+            for line in result.stdout.splitlines():
+                record, separator, name = line.partition("\t")
+                parts = record.split()
+                if separator and name == path and len(parts) == 3 and parts[0] == "100644":
+                    stages.append((parts[2], parts[1]))
+            inputs = tuple(oid for _, oid in sorted(stages))
+            reviewed = reviewed_202611_resolution(repo, path, inputs)
+            if reviewed:
+                tree = overlay_paths_from_source(
+                    repo, tree=tree, source_ref=reviewed, paths=[path], label=label, verbose=verbose,
+                )
+                conflicts.remove(path)
+                print(f"Reused reviewed EDK2 202611 merge for {path}", flush=True)
         if conflicts:
             worktree = preserve_conflict_worktree(
                 repo,

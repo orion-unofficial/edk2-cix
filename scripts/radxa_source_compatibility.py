@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from reconstruction_common import ReconstructionError, git, temp_dir
+from reconstruction_common import ReconstructionError, git, ref_exists, temp_dir
 from validate_radxa13_source import GitTree
 from source_lifecycle import mirror_symlink_target
 
@@ -29,6 +29,39 @@ DEPENDENCY_BINDINGS = (
     ("ArmSmcccSocIdLib", "ArmPkg/Universal/Smbios/ProcessorSubClassDxe/ProcessorSubClassDxe.inf",
      "ArmPkg/Library/ArmSmcccSocIdLib/ArmSmcccSocIdLib.inf", "ArmSmcLib"),
 )
+
+
+# Exact inputs to the common 202611 compatibility resolutions. The selected
+# Radxa ports and overlays can reuse the result only with all three preimages.
+PORT_202611_RESOLUTIONS = {
+    ("src/edk2/MdeModulePkg/Library/BootMaintenanceManagerUiLib/"
+     "BootMaintenanceManagerCustomizedUiSupport.c"): (
+        "30f6b40fd31bc14ed961b6b3b4ebbcf3f6edee3f",
+        "7b51523e8a275c8701b0dce2c26cff0e3cc0beb2",
+        "62c99f9064603553e0285494a21f550cd74ee86c",
+        "fec6b59c337fb47bed261966f181d55927ae3766",
+    ),
+    ("custom/overlay/edk2/SecurityPkg/Library/SecureBootVariableProvisionLib/"
+     "SecureBootVariableProvisionLib.c"): (
+        "7f9fdd22d7fe2c12a0c31ed4c71fc42e6a049be4",
+        "a3fb50051c9ff3ddf57544ffc4370a031df95bb0",
+        "d136e1c5edd5721fbc0a06a5ce3094ac4687416f",
+        "6541c6426d11ced26a8097b5f1703ce1c8a85b61",
+    ),
+}
+
+
+def reviewed_202611_resolution(repo: Path, path: str, inputs: tuple[str, ...]) -> str | None:
+    expected = PORT_202611_RESOLUTIONS.get(path)
+    if not expected or inputs != expected[:3]:
+        return None
+    ref = "source/unofficial/edk2-stable202611"
+    if not ref_exists(repo, ref):
+        return None
+    entry = git(repo, "ls-tree", ref, "--", path).stdout
+    if entry != f"100644 blob {expected[3]}\t{path}\n":
+        return None
+    return ref
 
 
 def inf_library_classes(data: bytes) -> set[str]:
