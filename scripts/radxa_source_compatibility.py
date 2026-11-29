@@ -136,11 +136,52 @@ def update_transfer_list_binding(tree: GitTree, path: str, data: bytes) -> bytes
     return rewritten
 
 
+RADXA_LOGO_INF = "src/edk2-platforms/Platform/Radxa/Drivers/Logo/LogoDxe.inf"
+
+
+def logo_module_updates(tree: GitTree) -> dict[str, bytes]:
+    """Pair Radxa's embedded bitmap with the selected upstream LogoDxe code."""
+    if RADXA_LOGO_INF not in tree.entries:
+        return {}
+    path = tree.resolve(RADXA_LOGO_INF)
+    data = tree.blob(path)
+    if b"MdeModulePkg/Logo/Logo.c" not in data:
+        return {}
+    logo = "src/edk2/MdeModulePkg/Logo/"
+    if b"PcdGetPtr (PcdLogoFileGuid)" not in tree.blob(logo + "Logo.c"):
+        return {}
+    for name in ("Logo.h", "LogoImageId.c"):
+        if logo + name not in tree.entries:
+            raise ReconstructionError(f"missing selected upstream logo input: {name}")
+    if b"gEfiMdeModulePkgTokenSpaceGuid.PcdLogoFileGuid" in data:
+        return {}
+    anchors = (
+        (b"  MdeModulePkg/Logo/Logo.c", (
+            b"  MdeModulePkg/Logo/Logo.c",
+            b"  MdeModulePkg/Logo/Logo.h",
+            b"  MdeModulePkg/Logo/LogoImageId.c",
+        )),
+        (b"  DebugLib", (
+            b"  DebugLib", b"  BmpSupportLib", b"  DxeServicesLib",
+            b"  MemoryAllocationLib", b"  PcdLib", b"", b"[Pcd]",
+            b"  gEfiMdeModulePkgTokenSpaceGuid.PcdLogoFileGuid ## CONSUMES",
+        )),
+    )
+    newline = b"\r\n" if b"\r\n" in data else b"\n"
+    for line, replacement in anchors:
+        before = newline + line + newline
+        if data.count(before) != 1:
+            raise ReconstructionError(f"{path}: unexpected logo descriptor anchor {line!r}")
+        data = data.replace(before, newline + newline.join(replacement) + newline, 1)
+    return {path: data}
+
+
 def source_library_updates(tree: GitTree) -> dict[str, bytes]:
     """Adapt known dependencies together, gated on the selected consumer INFs."""
     updates = exception_library_updates(tree)
     updates.update(acpi_helper_updates(tree))
     updates.update(aml_library_updates(tree))
+    updates.update(logo_module_updates(tree))
     for path in DESCRIPTORS:
         if path not in tree.entries:
             continue
@@ -388,6 +429,8 @@ def adapt_source_libraries(repo: Path, candidate: str) -> str:
         for path, data in updates.items()
     ):
         message += "Source-Compatibility-Upstream: 4a3d7ecc88d (ArmTransferListLib moved to MdePkg)\n"
+    if RADXA_LOGO_INF in updates:
+        message += "Source-Compatibility-Upstream: d1c50b3609e (LogoDxe FV fallback dependencies)\n"
     if any(path.startswith(AML_OVERLAY) for path in updates):
         source = "src/" + AML_MODULE + "CodeGen/AmlCodeGen.c"
         message += (f"Source-Compatibility-AML-Header: {AML_PUBLIC_HEADER}={tree.entries[tree.resolve(AML_PUBLIC_HEADER)].oid}\n"
