@@ -22,8 +22,11 @@ from reconstruction_common import (  # noqa: E402
     clear_metadata_caches,
     default_release,
     matrix_release_branches,
+    release_branch_parts,
     release_entry,
+    source_target_name,
 )
+from firmware_ci_matrix import firmware_matrix  # noqa: E402
 from integrate_source_release import (  # noqa: E402
     cix_component_records,
     cix_record_remote,
@@ -40,7 +43,12 @@ from source_porting import (  # noqa: E402
     normalise_overlay_tree,
     unchanged_ours_conflicts,
 )
-from render_release_branch import coupled_persistent_refs, materialise_submodules, render_from_plan  # noqa: E402
+from render_release_branch import (  # noqa: E402
+    coupled_persistent_refs,
+    materialise_submodules,
+    render_from_plan,
+    validate_release_metadata,
+)
 from verify_build_matrix import require_unofficial_source_policy  # noqa: E402
 
 
@@ -188,6 +196,49 @@ def test_custom_targets_allow_historical_radxa_releases_on_later_edk2() -> None:
             "custom historical target should use the selected unofficial EDK2 tree",
         )
     finally:
+        shutil.rmtree(repo)
+
+
+def test_point_tag_keeps_exact_identity_through_render_and_ci_matrix() -> None:
+    repo = make_repo()
+    try:
+        for version in ("202508", "202508.01"):
+            base = "edk2-stable" + version
+            create_branch(repo, f"source/base/edk2/{base}", {"base.txt": version + "\n"}, f"EDK2 {version}")
+            create_branch(repo, f"source/unofficial/{base}", {"base.txt": version + "\n"}, f"compatibility {version}")
+            create_branch(repo, f"source/port/radxa/1.2.1/{base}", {
+                "debian/changelog": "edk2-cix (1.2.1) unstable; urgency=medium\n",
+                "VERSION": "1.2.1\n",
+            }, f"Radxa {version}")
+            create_branch(repo, f"source/unofficial/1.2.1/{base}", {
+                "src/edk2/point.txt": version + "\n",
+                "VERSION": "1.2.1\n",
+            }, f"Unofficial Radxa {version}")
+        git(repo, "switch", "build")
+
+        target = "edk2-202508.01/radxa-1.2.1/unofficial"
+        branch, entry = release_entry(repo, target, require=True)
+        require(source_target_name(branch) == target, "short target lost the point suffix")
+        require(release_branch_parts(branch)["release"] == "202508.01", "parsed target lost the point suffix")
+        require(entry["edk2_release"] == "edk2-stable202508.01", "entry selected the parent EDK2 base")
+        require(entry["source_ref"] == "source/unofficial/1.2.1/edk2-stable202508.01",
+                "entry selected the parent Unofficial checkpoint")
+        require(release_entry(repo, f"refs/heads/{branch}", require=True) == (branch, entry),
+                "full branch name did not select the point-tag entry")
+
+        rendered = render_from_plan(repo, branch, entry, verbose=False)
+        validate_release_metadata(repo, rendered, entry, branch)
+        require(git(repo, "show", f"{rendered}:src/edk2/point.txt").stdout == "202508.01\n",
+                "rendered files came from the parent EDK2 base")
+        matrix = firmware_matrix(
+            [target, "edk2-202508/radxa-1.2.1/unofficial"], ["1.2.1"], ["202508.01"], ["O6", "O6N"]
+        )["include"]
+        require(len(matrix) == 8 and all(row["release"] == target for row in matrix),
+                "workflow matrix did not retain the exact point-tag target")
+        require(all(row["key"].startswith("edk2-202508.01_") for row in matrix),
+                "workflow build key lost the point suffix")
+    finally:
+        clear_metadata_caches()
         shutil.rmtree(repo)
 
 
@@ -1431,6 +1482,7 @@ def test_integrate_source_release_recognises_remote_tracking_target() -> None:
 
 def main() -> None:
     test_custom_targets_allow_historical_radxa_releases_on_later_edk2()
+    test_point_tag_keeps_exact_identity_through_render_and_ci_matrix()
     test_default_source_target_follows_unofficial_source_policy()
     test_unofficial_cache_aliases_are_coupled_for_persistent_refresh()
     test_unofficial_source_policy_requires_selected_exact_checkpoint()
