@@ -23,6 +23,7 @@ from reconstruction_common import (
     temp_dir,
     temp_path,
     tree_id,
+    truthy,
 )
 from render_release_branch import materialise_submodules
 from source_lifecycle import (
@@ -136,6 +137,28 @@ def unchanged_ours_conflicts(merge_output: str) -> set[str]:
     }
 
 
+def checkout_conflict_paths(worktree: Path, commit: str, paths: list[str]) -> None:
+    """Keep the full conflicted tree in the index and check out its reviewed paths."""
+    git(worktree, "read-tree", commit)
+    tracked = git(worktree, "ls-files", "-z", "--").stdout.split("\0")
+    selected = []
+    skipped = []
+    for path in filter(None, tracked):
+        (selected if path_is_under(path, paths) else skipped).append(path)
+    if skipped:
+        result = subprocess.run(
+            ["git", "-C", str(worktree), "update-index", "--skip-worktree", "-z", "--stdin"],
+            input="\0".join(skipped) + "\0",
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if result.returncode:
+            raise ReconstructionError(f"cannot mark paths outside the conflict: {result.stderr.strip()}")
+    for batch in path_batches(selected):
+        git(worktree, "checkout-index", "--", *batch)
+
+
 def preserve_conflict_worktree(
     repo: Path,
     *,
@@ -166,7 +189,11 @@ def preserve_conflict_worktree(
         f"Source-Port-New-Base-Tree: {tree_id(repo, resolve_ref_or_generated_cache(repo, new_base_ref))}\n"
         f"Source-Port-Conflict-Stage: {conflict_stage}\n",
     )
-    git(repo, "worktree", "add", "--detach", str(worktree), conflict_commit, capture=not verbose)
+    sparse = truthy(os.environ.get("EDK2_CIX_SOURCE_PORT_SPARSE_HANDOFF", "0"))
+    checkout = ("--no-checkout",) if sparse else ()
+    git(repo, "worktree", "add", "--detach", *checkout, str(worktree), conflict_commit, capture=not verbose)
+    if sparse:
+        checkout_conflict_paths(worktree, conflict_commit, paths)
     resume_lines = [
         f"    {resume_variable}=$(git -C {worktree} rev-parse HEAD)",
     ]
@@ -176,6 +203,10 @@ def preserve_conflict_worktree(
         f"# Source Port Conflict: {label}",
         "",
         "Git could not merge the old source tree onto the new base automatically.",
+        *(
+            ["Only the conflicted paths are checked out. Read other files with `git show HEAD:<path>`."]
+            if sparse else []
+        ),
         "Resolve the conflict markers in the worktree, commit the result, then rerun the original integration command with:",
         "",
         *resume_lines,

@@ -35,6 +35,7 @@ from integrate_source_release import (  # noqa: E402
 )
 from source_porting import (  # noqa: E402
     apply_source_delta_to_base,
+    checkout_conflict_paths,
     flatten_base_commit,
     normalise_overlay_tree,
     unchanged_ours_conflicts,
@@ -597,6 +598,28 @@ def test_only_identical_base_and_ours_stages_are_safe_false_renames() -> None:
         unchanged_ours_conflicts(output) == {"unrelated/testdata.bin"},
         "false-rename filter accepted a genuine three-way conflict",
     )
+
+
+def test_sparse_conflict_checkout_keeps_unselected_paths_in_the_resolution() -> None:
+    with tempfile.TemporaryDirectory(prefix="edk2-cix-sparse-conflict-test.") as scratch:
+        repo = Path(scratch)
+        git(repo, "init", "-b", "build")
+        git(repo, "config", "user.name", "Source Port Test")
+        git(repo, "config", "user.email", "source-port-test")
+        write_file(repo, "src/conflict.txt", "<<<<<<< conflict\n")
+        write_file(repo, "src/unaffected.txt", "preserve\n")
+        commit_all(repo, "conflict tree")
+        worktree = repo / "sparse"
+        git(repo, "worktree", "add", "--detach", "--no-checkout", str(worktree), "HEAD")
+        checkout_conflict_paths(worktree, "HEAD", ["src/conflict.txt"])
+        require(not (worktree / "src/unaffected.txt").exists(), "unselected file was checked out")
+        require((worktree / "src/conflict.txt").is_file(), "conflict path was omitted")
+        require(not git(worktree, "status", "--porcelain").stdout, "sparse conflict tree reports unrelated changes")
+        write_file(worktree, "src/conflict.txt", "resolved\n")
+        git(worktree, "add", "-A")
+        git(worktree, "commit", "-m", "resolve conflict")
+        require(git(worktree, "diff", "--name-only", "HEAD^").stdout == "src/conflict.txt\n",
+                "sparse resolution changed an unselected path")
 
 
 def test_source_delta_porting_preserves_conflict_worktree_for_manual_resume() -> None:
@@ -1416,6 +1439,7 @@ def main() -> None:
     test_source_delta_porting_replays_only_project_delta()
     test_source_delta_porting_canonicalises_merge_preimages()
     test_source_delta_porting_ignores_deletes_already_absent_upstream()
+    test_sparse_conflict_checkout_keeps_unselected_paths_in_the_resolution()
     test_source_delta_porting_preserves_conflict_worktree_for_manual_resume()
     test_source_delta_porting_resolves_policy_owned_paths_from_source()
     test_source_delta_porting_drops_mirror_for_deleted_source_path()
