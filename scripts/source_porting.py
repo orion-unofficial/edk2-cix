@@ -450,7 +450,7 @@ def normalise_overlay_tree(
 ) -> tuple[str, set[str], str]:
     """Apply source-path lifecycle and content rebases to a merged tree."""
 
-    from radxa_source_compatibility import reviewed_202611_resolution
+    from radxa_source_compatibility import reviewed_port_resolution
 
     source = resolve_ref(repo, source_ref)
     paths = sorted(overlay_entries(repo, source))
@@ -630,7 +630,7 @@ def normalise_overlay_tree(
                 )
                 target_path = worktree / projection.target_overlay_path
                 if merge.returncode > 0 and entry.mode == previous_source.mode == new_source.mode == "100644":
-                    reviewed = reviewed_202611_resolution(
+                    reviewed = reviewed_port_resolution(
                         repo, projection.target_overlay_path,
                         (previous_source.object_id, new_source.object_id, entry.object_id),
                     )
@@ -1142,7 +1142,7 @@ def merge_source_tree(
     resume_variable: str,
     verbose: bool,
 ) -> str:
-    from radxa_source_compatibility import reviewed_202611_resolution
+    from radxa_source_compatibility import reviewed_port_resolution
 
     result = subprocess.run(
         [
@@ -1206,13 +1206,13 @@ def merge_source_tree(
                 if separator and name == path and len(parts) == 3 and parts[0] == "100644":
                     stages.append((parts[2], parts[1]))
             inputs = tuple(oid for _, oid in sorted(stages))
-            reviewed = reviewed_202611_resolution(repo, path, inputs)
+            reviewed = reviewed_port_resolution(repo, path, inputs)
             if reviewed:
                 tree = overlay_paths_from_source(
                     repo, tree=tree, source_ref=reviewed, paths=[path], label=label, verbose=verbose,
                 )
                 conflicts.remove(path)
-                print(f"Reused reviewed EDK2 202611 merge for {path}", flush=True)
+                print(f"Reused reviewed source-port merge for {path}", flush=True)
         if conflicts:
             worktree = preserve_conflict_worktree(
                 repo,

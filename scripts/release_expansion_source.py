@@ -220,7 +220,7 @@ def resolve_dsdt_worktree(repo: Path, state: Path, edk2: str, radxa: str,
     body = notes.read_text()
     paths = [line[4:] for line in body.splitlines() if line.startswith("  - ")]
     if paths != [DSDT_CPU_PATH] or "Conflict stage: overlay\n" not in body:
-        raise ReconstructionError("DSDT resolver requires one overlay-stage DSDT conflict") from error
+        raise error
     if Path(git(worktree, "rev-parse", "--show-toplevel").stdout.strip()) != worktree:
         raise ReconstructionError("DSDT conflict path is not its Git worktree") from error
     # Imported CRLF blobs can appear modified after checkout even when their
@@ -365,6 +365,7 @@ def prepare(repo: Path, edk2: str, radxa: str, journal: Path,
         if radxa in DUAL_BOARD_RELEASES:
             oid = adapt_source_libraries(repo, oid)
             enforce_no_lfs_pointers(repo, oid, port)
+            port_provenance["ported_from_object_id"] = rev_parse(repo, port_provenance["ported_from"])
         enforce_source_tree_policy(repo, ref=oid)
         register_new(repo, journal, port, oid, {
             "type": "ported-vendor-source", "vendor": "radxa", "radxa_release": radxa,
@@ -443,10 +444,16 @@ def prepare(repo: Path, edk2: str, radxa: str, journal: Path,
     enforce_source_tree_policy(repo, ref=source)
     validate_structural_source(repo, source, edk2, radxa)
     if not ref_exists(repo, exact):
+        provenance = {}
+        if radxa in DUAL_BOARD_RELEASES:
+            provenance = {
+                "previous_unofficial_object_id": rev_parse(repo, old_source),
+                "previous_radxa_source_object_id": rev_parse(repo, old_port),
+            }
         register_new(repo, journal, exact, rev_parse(repo, source), {
             "type": "unofficial-release-checkpoint", "line": radxa.rsplit(".", 1)[0],
             "radxa_release": radxa, "edk2_base": base, "radxa_source_ref": port,
-            "previous_unofficial_ref": old_source,
+            "previous_unofficial_ref": old_source, **provenance,
         })
     entry = synthesise_release_entry(repo, release_to_branch(target(edk2, radxa)))
     validate_inputs(repo, entry)

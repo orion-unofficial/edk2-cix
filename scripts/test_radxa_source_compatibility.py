@@ -10,7 +10,7 @@ from subprocess import CompletedProcess
 from radxa_source_compatibility import (
     DEPENDENCY_BINDINGS, DESCRIPTORS, DXE_EXCEPTION, LEGACY_EXCEPTION, adapt_source_libraries,
     inf_library_classes, TRANSFER_LIST_INPUTS, TRANSFER_LIST_NEW, TRANSFER_LIST_OLD,
-    PORT_202611_RESOLUTIONS, reviewed_202611_resolution, validate_source_libraries,
+    PORT_RESOLUTIONS, reviewed_port_resolution, validate_source_libraries,
 )
 from reconstruction_common import ReconstructionError, git
 from validate_radxa13_source import GitTree
@@ -73,13 +73,13 @@ class ExceptionLibraryTests(unittest.TestCase):
 
     def test_reviewed_merge_requires_all_three_inputs_and_the_exact_result(self):
         with patch("radxa_source_compatibility.ref_exists", return_value=True):
-            for path, (ref, *inputs, result) in PORT_202611_RESOLUTIONS.items():
+            for (path, inputs), (ref, result) in PORT_RESOLUTIONS.items():
                 with self.subTest(path=path), patch("radxa_source_compatibility.git") as lookup:
                     lookup.return_value = CompletedProcess([], 0, f"100644 blob {result}\t{path}\n", "")
-                    self.assertEqual(reviewed_202611_resolution(self.repo, path, tuple(inputs)), ref)
-                    self.assertIsNone(reviewed_202611_resolution(self.repo, path, (inputs[1], inputs[0], inputs[2])))
+                    self.assertEqual(reviewed_port_resolution(self.repo, path, inputs), ref)
+                    self.assertIsNone(reviewed_port_resolution(self.repo, path, (inputs[1], inputs[0], inputs[2])))
                     lookup.return_value = CompletedProcess([], 0, f"100644 blob {inputs[0]}\t{path}\n", "")
-                    self.assertIsNone(reviewed_202611_resolution(self.repo, path, tuple(inputs)))
+                    self.assertIsNone(reviewed_port_resolution(self.repo, path, inputs))
 
     def transfer_list_fixture(self, *, missing_input=False, duplicate=False):
         self.fixture(historical=True, mirror=True)
