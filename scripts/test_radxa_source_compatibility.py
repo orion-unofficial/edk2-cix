@@ -2,12 +2,14 @@
 """Regression coverage for the AArch64 exception-library source adaptation."""
 
 from pathlib import Path
+import hashlib
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 from subprocess import CompletedProcess
 
 from radxa_source_compatibility import (
+    ARM_LIB_NEW, ARM_LIB_OLD, GCC_TOOL_DEFINITIONS, gcc_toolchain_updates, update_arm_lib_binding,
     DEPENDENCY_BINDINGS, DESCRIPTORS, DXE_EXCEPTION, LEGACY_EXCEPTION, adapt_source_libraries,
     inf_library_classes, TRANSFER_LIST_INPUTS, TRANSFER_LIST_NEW, TRANSFER_LIST_OLD,
     LTO_MAKEFILE, LTO_NEW_PATH, LTO_OLD_PATH, PORT_RESOLUTIONS,
@@ -100,6 +102,40 @@ class ExceptionLibraryTests(unittest.TestCase):
         blobs[LTO_MAKEFILE] = makefile.replace(b"DEBUG_GCC5", b"UNKNOWN_GCC5")
         with self.assertRaisesRegex(ReconstructionError, "one DEBUG and one RELEASE"):
             lto_linker_updates(tree)
+
+    def test_gcc_transition_requires_reviewed_recipe_lines(self):
+        recipe = b"\tbuild -a AARCH64 -t GCC5"
+        tree = Mock(spec=GitTree)
+        tree.entries = {path: Mock(mode="100644") for path in (LTO_MAKEFILE, GCC_TOOL_DEFINITIONS)}
+        tools = b"*_GCC_AARCH64_CC_PATH = ENV(GCC_AARCH64_PREFIX)gcc\r\n"
+        blobs = {LTO_MAKEFILE: b"# unrelated recipe edit\n" + recipe + b"\n",
+                 GCC_TOOL_DEFINITIONS: tools}
+        tree.blob.side_effect = blobs.__getitem__
+        reviewed = {LTO_MAKEFILE: {hashlib.sha256(recipe).hexdigest()}}
+        with patch("radxa_source_compatibility.GCC_BUILD_MAKEFILES", reviewed):
+            self.assertEqual(gcc_toolchain_updates(tree, {}), {
+                LTO_MAKEFILE: blobs[LTO_MAKEFILE].replace(b"GCC5", b"GCC"),
+            })
+            blobs[LTO_MAKEFILE] += b"\tbuild -a AARCH64 -t GCC5\n"
+            with self.assertRaisesRegex(ReconstructionError, "unexpected GCC5 recipe preimage"):
+                gcc_toolchain_updates(tree, {})
+            blobs[GCC_TOOL_DEFINITIONS] += b"*_GCC5_AARCH64_CC_PATH = gcc\n"
+            self.assertEqual(gcc_toolchain_updates(tree, {}), {})
+
+    def test_arm_library_relocation_requires_one_aarch64_binding(self):
+        new = "src/edk2/" + ARM_LIB_NEW
+        tree = Mock(spec=GitTree)
+        tree.entries = {new: Mock(mode="100644")}
+        tree.resolve.return_value = new
+        tree.blob.return_value = b"  LIBRARY_CLASS = ArmLib\r\n[Sources.AARCH64]\r\n"
+        binding = f"  ArmLib|{ARM_LIB_OLD} # retain\r\n".encode()
+        self.assertEqual(update_arm_lib_binding(tree, DESCRIPTORS[0], binding),
+                         binding.replace(ARM_LIB_OLD.encode(), ARM_LIB_NEW.encode()))
+        with self.assertRaisesRegex(ReconstructionError, "unexpected obsolete ArmBaseLib"):
+            update_arm_lib_binding(tree, DESCRIPTORS[0], binding * 2)
+        tree.blob.return_value = b"  LIBRARY_CLASS = ArmLib\r\n[Sources.X64]\r\n"
+        with self.assertRaisesRegex(ReconstructionError, "missing relocated AArch64 ArmLib"):
+            update_arm_lib_binding(tree, DESCRIPTORS[0], binding)
 
     def transfer_list_fixture(self, *, missing_input=False, duplicate=False):
         self.fixture(historical=True, mirror=True)

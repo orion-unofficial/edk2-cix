@@ -93,6 +93,19 @@ make integrate-source-release \
 Without `WRITE=1`, this is a dry run. Non-descendants and checked-out checkpoint
 branches are rejected. The original object remains an ancestor and is recorded
 as `maintenance_base_object_id`; this command does not move a development line.
+
+Use the same guarded correction for an already recorded project-generated
+Radxa port. The command takes the materialised descendant directly.
+
+```bash
+make integrate-source-release \
+  TYPE=vendor VENDOR=radxa RADXA_SOURCE=port RELEASE=1.3.2 EDK2_BASE=edk2-stable202605 \
+  REF=<reviewed-descendant> MATERIALISE=0 ALLOW_REPLACE=1 WRITE=1
+```
+
+The port correction preserves the original port and its derivation fields.
+Correct and verify the matching Unofficial checkpoint separately.
+
 Refresh affected generated caches and manifests, run the qualification gates,
 and publish matching source refs with the build metadata using the coordinated
 publication workflow in `MAINTENANCE.md`.

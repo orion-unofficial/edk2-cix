@@ -90,6 +90,8 @@ Only this command is allowed to create or advance immutable source refs.
 TYPE=unofficial records a reviewed maintenance correction to an existing
 Unofficial release checkpoint. It requires ALLOW_REPLACE=1 and a descendant
 commit, preserves the old checkpoint in history, and never moves a line tip.
+TYPE=vendor VENDOR=radxa RADXA_SOURCE=port can correct an existing project
+port with REF=<descendant> MATERIALISE=0 ALLOW_REPLACE=1 and no FROM_EDK2_BASE.
 With COMPONENT=standalone-mm or COMPONENT=op-tee it advances the explicitly mutable component in
 refs-cix.json instead; firmware checkpoints are unchanged.
 RELEASE may be omitted for StandaloneMM. OP-TEE maintenance requires VENDOR=cix,
@@ -677,12 +679,18 @@ def validate(args: argparse.Namespace) -> list[str]:
     return missing
 
 
-def integrate_checkpoint_correction(repo: Path, args: argparse.Namespace) -> None:
+def integrate_checkpoint_correction(repo: Path, args: argparse.Namespace, *, radxa_port: bool = False) -> None:
     """Advance a reviewed checkpoint or mutable component, preserving history."""
     component = getattr(args, "component", "")
     if component and component not in {"standalone-mm", "op-tee"}:
         raise ReconstructionError("unsupported Unofficial maintenance component: " + component)
-    if component == "op-tee":
+    if radxa_port:
+        if not args.ref or args.materialise != "0" or args.from_edk2_base:
+            raise ReconstructionError(
+                "Radxa port correction requires REF=<descendant> MATERIALISE=0 and no FROM_EDK2_BASE"
+            )
+        target, _ = radxa_target_ref(repo, args.release, normalise_edk2_base(args.edk2_base), "port")
+    elif component == "op-tee":
         if args.vendor != "cix" or not (args.release and args.arm_base and args.ref):
             raise ReconstructionError("OP-TEE maintenance requires VENDOR=cix, RELEASE, ARM_BASE and REF")
         target = f"source/unofficial/cix/{args.release.removeprefix('v')}/op-tee/{args.arm_base}"
@@ -690,24 +698,45 @@ def integrate_checkpoint_correction(repo: Path, args: argparse.Namespace) -> Non
         target = f"source/unofficial/stmm/{normalise_edk2_base(args.edk2_base)}"
     else:
         target = f"source/unofficial/{args.release}/{normalise_edk2_base(args.edk2_base)}"
-    path = repo / "config" / ("refs-cix.json" if component else "refs-unofficial.json")
+    manifest = RADXA_REFS_MANIFEST if radxa_port else "refs-cix.json" if component else "refs-unofficial.json"
+    path = repo / "config" / manifest
     original = path.read_text()
     data = json.loads(original)
-    record = next((item for item in data.get("refs", []) if item.get("ref") == target), None)
-    if component:
-        matches = [item for item in data.get("refs", []) if item.get("ref") == target]
-        if (len(matches) != 1 or record.get("type") != "unofficial-component" or
+    matches = [item for item in data.get("refs", []) if item.get("ref") == target]
+    if len(matches) != 1:
+        raise ReconstructionError(f"expected exactly one recorded checkpoint: {target}")
+    record = matches[0]
+    if radxa_port:
+        effective = manifest_record_for_target(repo, target)
+        expected = {
+            "type": "ported-vendor-source", "immutable": True, "vendor": "radxa",
+            "radxa_release": args.release, "edk2_base": normalise_edk2_base(args.edk2_base),
+            "base_ref": cache_base_ref(args.edk2_base), "format": "materialised source tree",
+        }
+        if (effective is None or any(effective.get(key) != value for key, value in expected.items())
+                or any(key in record and record[key] != value for key, value in expected.items())):
+            raise ReconstructionError(f"incorrect Radxa port provenance: {target}")
+        ported_from = record.get("ported_from")
+        ported_from_object = record.get("ported_from_object_id")
+        if ported_from_object and (
+            not ported_from or not RADXA_SOURCE_RE.fullmatch(ported_from)
+            or git(repo, "merge-base", "--is-ancestor", ported_from_object, ported_from,
+                   check=False).returncode
+        ):
+            raise ReconstructionError(f"incorrect Radxa port predecessor provenance: {target}")
+    elif component:
+        if (record.get("type") != "unofficial-component" or
                 record.get("component") != component or record.get("immutable") is not False):
             raise ReconstructionError(f"not an explicitly mutable Unofficial component: {target}")
-    elif not record or record.get("type") != "unofficial-release-checkpoint":
+    elif record.get("type") != "unofficial-release-checkpoint":
         raise ReconstructionError(f"not a recorded Unofficial release checkpoint: {target}")
     local_old = exact_commit_id(repo, f"refs/heads/{target}") or "0" * 40
     old = rev_parse(repo, target)
     candidate = rev_parse(repo, args.ref)
     if old != record.get("object_id"):
         raise ReconstructionError(f"checkpoint differs from its recorded object: {target}")
-    if component and tree_id(repo, old) != record.get("tree_id"):
-        raise ReconstructionError(f"component differs from its recorded tree: {target}")
+    if (component or radxa_port) and tree_id(repo, old) != record.get("tree_id"):
+        raise ReconstructionError(f"checkpoint differs from its recorded tree: {target}")
     if old == candidate:
         print(f"{target} already records {candidate}")
         return
@@ -721,6 +750,10 @@ def integrate_checkpoint_correction(repo: Path, args: argparse.Namespace) -> Non
     elif component == "op-tee":
         git(repo, "cat-file", "-e", f"{candidate}:core/arch/arm/kernel/stmm_sp.c")
     else:
+        if radxa_port and any(
+            entry.startswith("160000 ") for entry in git(repo, "ls-tree", "-rz", candidate).stdout.split("\0")
+        ):
+            raise ReconstructionError(f"Radxa port correction must be fully materialised: {target}")
         enforce_source_tree_policy(repo, ref=candidate, label=target)
     ensure_target_not_checked_out_dirty(repo, target)
     print(f"checkpoint correction: {target}: {old} -> {candidate}")
@@ -809,6 +842,13 @@ def main(argv: list[str] | None = None, *, materialised_bases: dict[str, str] | 
     else:
         edk2_base = normalise_edk2_base(args.edk2_base)
         target, record_type = radxa_target_ref(repo, args.release, edk2_base, args.radxa_source)
+        if allow_replace and record_type == "ported-vendor-source" and (
+            ref_exists(repo, target) or manifest_record_for_target(repo, target) is not None
+        ):
+            if args.radxa_source != "port":
+                raise ReconstructionError("existing Radxa port correction requires RADXA_SOURCE=port")
+            integrate_checkpoint_correction(repo, args, radxa_port=True)
+            return
         porting = record_type == "ported-vendor-source" and bool(args.from_edk2_base)
         if porting:
             source = radxa_source_ref_for_base(repo, args.release, args.from_edk2_base)
