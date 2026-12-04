@@ -105,7 +105,8 @@ class Radxa13FdfTests(unittest.TestCase):
         changes = {}
         self.assertTrue(supported_family(ROOT, "202208", "1.3.2"))
         self.assertTrue(supported_family(ROOT, "202608", "1.3.2"))
-        self.assertFalse(supported_family(ROOT, "202605", "1.3.2"))
+        self.assertTrue(supported_family(ROOT, "202605", "1.3.2"))
+        self.assertFalse(supported_family(ROOT, "209901", "1.3.2"))
         for fdf in (BOARD_FDF, O6N_FDF):
             with self.subTest(fdf=fdf):
                 source = "src/" + fdf
