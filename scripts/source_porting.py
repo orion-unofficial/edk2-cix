@@ -34,7 +34,7 @@ from source_lifecycle import (
     project_overlay_tree,
     write_mirror_symlink,
 )
-from source_policy import NORMAL_FILE_MODES, overlay_source_path
+from source_policy import NORMAL_FILE_MODES, OVERLAY_PREFIX, overlay_source_path
 from source_normalisation import (
     NormalisationResult,
     attribute_inconsistent_paths,
@@ -434,8 +434,15 @@ def normalise_overlay_tree(
     )
     with temp_dir(repo, f"lifecycle-{safe_name(label)}-") as tmp:
         worktree = Path(tmp) / "worktree"
-        git(repo, "worktree", "add", "--detach", str(worktree), candidate, capture=not verbose)
+        git(repo, "worktree", "add", "--detach", "--no-checkout",
+            str(worktree), candidate, capture=not verbose)
         try:
+            # Lifecycle checks read source paths from Git. Populate the full
+            # index, but materialise only the overlay files we may edit.
+            git(worktree, "read-tree", candidate)
+            overlay_root = OVERLAY_PREFIX.rstrip("/")
+            if git(worktree, "ls-tree", candidate, "--", overlay_root).stdout:
+                git(worktree, "restore", "--worktree", f"--source={candidate}", "--", overlay_root)
             projections = project_overlay_tree(repo, source, candidate, paths)
             normalise_overlay_lifecycle(
                 worktree,
@@ -947,7 +954,7 @@ def normalise_source_tree(
     """Canonicalise selected editable-source paths without changing raw vendor refs."""
 
     selected_paths = list(dict.fromkeys(path for path in paths if path))
-    if selected_paths and not include_worktree_drift:
+    if not include_worktree_drift:
         return normalise_tree_paths(repo, tree=tree, paths=selected_paths)
 
     candidate = commit_tree(
