@@ -192,6 +192,9 @@
                 numeric varid = PlatformSetupVar.BdwP0,
                     prompt  = STRING_TOKEN(STR_VALUE),
                     help    = STRING_TOKEN(STR_MEM_BDW_VALID_RANGE),
+#ifdef ENABLE_FIRMWARE_FIXES
+                    flags = RESET_REQUIRED,
+#endif
                     minimum = 0,
                     maximum = 100,
                     default = FixedPcdGet8 (PcdMemBdwP0),
@@ -219,6 +222,9 @@
                 numeric varid = PlatformSetupVar.BdwP1,
                     prompt  = STRING_TOKEN(STR_VALUE),
                     help    = STRING_TOKEN(STR_MEM_BDW_VALID_RANGE),
+#ifdef ENABLE_FIRMWARE_FIXES
+                    flags = RESET_REQUIRED,
+#endif
                     minimum = 0,
                     maximum = 100,
                     default = FixedPcdGet8 (PcdMemBdwP1),
@@ -248,6 +254,9 @@
                 numeric varid = PlatformSetupVar.MemRPriorityP0,
                     prompt  = STRING_TOKEN(STR_VALUE),
                     help    = STRING_TOKEN(STR_MEM_RWPRIORITY_VALID_RANGE),
+#ifdef ENABLE_FIRMWARE_FIXES
+                    flags = RESET_REQUIRED,
+#endif
                     minimum = 0,
                     maximum = 7,
                     default = FixedPcdGet8 (PcdMemRPriorityP0),
@@ -266,6 +275,9 @@
                 numeric varid = PlatformSetupVar.MemWPriorityP0,
                     prompt  = STRING_TOKEN(STR_VALUE),
                     help    = STRING_TOKEN(STR_MEM_RWPRIORITY_VALID_RANGE),
+#ifdef ENABLE_FIRMWARE_FIXES
+                    flags = RESET_REQUIRED,
+#endif
                     minimum = 0,
                     maximum = 7,
                     default = FixedPcdGet8 (PcdMemWPriorityP0),
@@ -284,6 +296,9 @@
                 numeric varid = PlatformSetupVar.MemRPriorityP1,
                     prompt  = STRING_TOKEN(STR_VALUE),
                     help    = STRING_TOKEN(STR_MEM_RWPRIORITY_VALID_RANGE),
+#ifdef ENABLE_FIRMWARE_FIXES
+                    flags = RESET_REQUIRED,
+#endif
                     minimum = 0,
                     maximum = 7,
                     default = FixedPcdGet8 (PcdMemRPriorityP1),
@@ -302,6 +317,9 @@
                 numeric varid = PlatformSetupVar.MemWPriorityP1,
                     prompt  = STRING_TOKEN(STR_VALUE),
                     help    = STRING_TOKEN(STR_MEM_RWPRIORITY_VALID_RANGE),
+#ifdef ENABLE_FIRMWARE_FIXES
+                    flags = RESET_REQUIRED,
+#endif
                     minimum = 0,
                     maximum = 7,
                     default = FixedPcdGet8 (PcdMemWPriorityP1),
