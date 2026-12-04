@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Regression coverage for the AArch64 exception-library source adaptation."""
 
-from pathlib import Path
 import hashlib
+from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import Mock, patch
 from subprocess import CompletedProcess
 
 from radxa_source_compatibility import (
-    ARM_LIB_NEW, ARM_LIB_OLD, GCC_TOOL_DEFINITIONS, gcc_toolchain_updates, update_arm_lib_binding,
+    ARM_LIB_NEW, ARM_LIB_OLD, GCC_TOOL_DEFINITIONS, STMM_GCC_PREFIX_FALLBACK,
+    gcc_toolchain_updates, update_arm_lib_binding,
     DEPENDENCY_BINDINGS, DESCRIPTORS, DXE_EXCEPTION, LEGACY_EXCEPTION, adapt_source_libraries,
     inf_library_classes, TRANSFER_LIST_INPUTS, TRANSFER_LIST_NEW, TRANSFER_LIST_OLD,
     LTO_MAKEFILE, LTO_NEW_PATH, LTO_OLD_PATH, PORT_RESOLUTIONS,
@@ -116,6 +117,12 @@ class ExceptionLibraryTests(unittest.TestCase):
             self.assertEqual(gcc_toolchain_updates(tree, {}), {
                 LTO_MAKEFILE: blobs[LTO_MAKEFILE].replace(b"GCC5", b"GCC"),
             })
+            blobs[LTO_MAKEFILE] += b"\tbuild -a AARCH64 -t GCC5\n"
+            with self.assertRaisesRegex(ReconstructionError, "unexpected GCC5 recipe preimage"):
+                gcc_toolchain_updates(tree, {})
+            blobs[LTO_MAKEFILE] = (b"\tbuild -a AARCH64 -t GCC\n"
+                                  b"CIX_RELEASE_STMM_ARGS = --cross-compile " + STMM_GCC_PREFIX_FALLBACK + b"\n")
+            self.assertEqual(gcc_toolchain_updates(tree, {}), {})
             blobs[LTO_MAKEFILE] += b"\tbuild -a AARCH64 -t GCC5\n"
             with self.assertRaisesRegex(ReconstructionError, "unexpected GCC5 recipe preimage"):
                 gcc_toolchain_updates(tree, {})

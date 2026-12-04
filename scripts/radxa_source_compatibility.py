@@ -20,6 +20,7 @@ DESCRIPTORS = ("src/" + SKY1_DESCRIPTOR, "custom/overlay/" + SKY1_DESCRIPTOR)
 ARM_LIB_OLD = "ArmPkg/Library/ArmLib/ArmBaseLib.inf"
 ARM_LIB_NEW = "MdePkg/Library/ArmLib/ArmBaseLib.inf"
 GCC_TOOL_DEFINITIONS = "src/edk2/BaseTools/Conf/tools_def.template"
+STMM_GCC_PREFIX_FALLBACK = b"$(GCC_AARCH64_REAL_PREFIX)$(GCC5_AARCH64_REAL_PREFIX)"
 GCC_BUILD_MAKEFILES = {
     # Radxa vendor recipe and the maintained recipe from the 202602 lineage.
     # Fingerprint only the affected lines, allowing unrelated recipe edits.
@@ -182,6 +183,7 @@ def update_transfer_list_binding(tree: GitTree, path: str, data: bytes) -> bytes
 
 
 def update_arm_lib_binding(tree: GitTree, path: str, data: bytes) -> bytes:
+    """Retarget a single Sky1 ArmLib binding after the provider moves."""
     if "src/edk2/" + ARM_LIB_OLD in tree.entries or ARM_LIB_OLD.encode() not in data:
         return data
     replacement = "src/edk2/" + ARM_LIB_NEW
@@ -203,6 +205,7 @@ def update_arm_lib_binding(tree: GitTree, path: str, data: bytes) -> bytes:
 
 
 def gcc_toolchain_updates(tree: GitTree, updates: dict[str, bytes]) -> dict[str, bytes]:
+    """Migrate reviewed firmware recipes when the selected EDK2 drops GCC5."""
     if GCC_TOOL_DEFINITIONS not in tree.entries:
         return {}
     tools = tree.blob(GCC_TOOL_DEFINITIONS)
@@ -214,6 +217,12 @@ def gcc_toolchain_updates(tree: GitTree, updates: dict[str, bytes]) -> dict[str,
             continue
         original = tree.blob(path)
         if b"GCC5" not in original:
+            continue
+        if (path == LTO_MAKEFILE and original.count(b"GCC5") == 1
+                and STMM_GCC_PREFIX_FALLBACK in original
+                and re.search(rb"(?m)^\t[^\r\n]*\bbuild -a AARCH64 -t GCC(?:[ \t]|\r?$)", original)):
+            # The independently pinned StandaloneMM build accepts either
+            # prefix variable even when the main firmware selects GCC.
             continue
         if not re.search(rb"(?m)^\*_GCC_AARCH64_CC_PATH[ \t]*=[ \t]*ENV\(GCC_AARCH64_PREFIX\)gcc[ \t]*\r?$", tools):
             raise ReconstructionError(f"{path}: missing replacement AArch64 GCC toolchain")
