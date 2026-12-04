@@ -213,6 +213,7 @@ def source_library_updates(tree: GitTree) -> dict[str, bytes]:
     updates.update(acpi_helper_updates(tree))
     updates.update(aml_library_updates(tree))
     updates.update(logo_module_updates(tree))
+    updates.update(lto_linker_updates(tree))
     for path in DESCRIPTORS:
         if path not in tree.entries:
             continue
@@ -238,6 +239,35 @@ def source_library_updates(tree: GitTree) -> dict[str, bytes]:
                 raise ReconstructionError(f"unexpected Sky1 descriptor mode: {resolved}")
             updates[resolved] = data
     return updates
+
+
+LTO_MAKEFILE = "src/Makefile"
+LTO_OLD_PATH = "ArmPkg/Library/GccLto"
+LTO_NEW_PATH = "BaseTools/Bin/GccLto"
+
+
+def lto_linker_updates(tree: GitTree) -> dict[str, bytes]:
+    """Carry the two custom linker flags across the EDK2 archive relocation."""
+    if LTO_MAKEFILE not in tree.entries or f"src/edk2/{LTO_OLD_PATH}/liblto-aarch64.a" in tree.entries:
+        return {}
+    data = tree.blob(LTO_MAKEFILE)
+    old = b"-L\\$$(WORKSPACE)/" + LTO_OLD_PATH.encode() + b" -llto-aarch64"
+    if old not in data:
+        return {}
+    archive = f"src/edk2/{LTO_NEW_PATH}/liblto-aarch64.a"
+    library = tree.blob(archive) if archive in tree.entries else b""
+    if not library.startswith(b"\x7fELF\x02\x01") or library[16:20] != b"\x01\x00\xb7\x00":
+        raise ReconstructionError("missing replacement AArch64 LTO library")
+    start = re.search(rb'\tif \[\[ "\$\(ARTEFACT_MODE\)" == "custom" \]\]; then \\\r?\n\t\tlto_flag=', data)
+    end = data.find(b'\tif [[ "$${#tool_def_overrides[@]}"', start.end()) if start else -1
+    if not start or end < 0 or tree.entries[LTO_MAKEFILE].mode != "100644" or data.count(old) != 2:
+        raise ReconstructionError("unexpected custom AArch64 LTO recipe preimage")
+    recipe = data[start.start():end]
+    flags = re.findall(rb'(?m)^\t\t\t" *(DEBUG|RELEASE)_GCC5_AARCH64_DLINK_FLAGS = [^\r\n]*'
+                       + re.escape(old), recipe)
+    if sorted(flags) != [b"DEBUG", b"RELEASE"]:
+        raise ReconstructionError("expected one DEBUG and one RELEASE custom AArch64 LTO binding")
+    return {LTO_MAKEFILE: data.replace(old, old.replace(LTO_OLD_PATH.encode(), LTO_NEW_PATH.encode()))}
 
 
 ACPI_TABLE_DIRECTORY = "custom/overlay/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/"
@@ -462,6 +492,8 @@ def adapt_source_libraries(repo: Path, candidate: str) -> str:
         message += "Source-Compatibility-Upstream: 4a3d7ecc88d (ArmTransferListLib moved to MdePkg)\n"
     if RADXA_LOGO_INF in updates:
         message += "Source-Compatibility-Upstream: d1c50b3609e (LogoDxe FV fallback dependencies)\n"
+    if LTO_MAKEFILE in updates:
+        message += "Source-Compatibility-Upstream: 990bc4e5627 (GccLto archive relocation to BaseTools)\n"
     if any(path.startswith(AML_OVERLAY) for path in updates):
         source = "src/" + AML_MODULE + "CodeGen/AmlCodeGen.c"
         message += (f"Source-Compatibility-AML-Header: {AML_PUBLIC_HEADER}={tree.entries[tree.resolve(AML_PUBLIC_HEADER)].oid}\n"
