@@ -3,6 +3,11 @@ name: Supported firmware release matrix
 on:
   workflow_call:
   workflow_dispatch:
+    inputs:
+      edk2_release:
+        description: One EDK2 version across all Radxa releases (empty selects the primary matrix)
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -13,6 +18,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       builds: ${{ steps.matrix.outputs.builds }}
+      controls: ${{ steps.matrix.outputs.controls }}
     steps:
       - name: Checkout build branch
         uses: actions/checkout@v7
@@ -22,12 +28,33 @@ jobs:
         run: |
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
+                "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
+            make prepare-ci-source-refs WRITE=1
+          fi
       - name: Derive primary qualification matrix
         id: matrix
+        env:
+          EDK2_SHARD: ${{ inputs.edk2_release }}
         shell: bash
         run: |
           set -euo pipefail
-          builds="$(python3 scripts/firmware_ci_matrix.py)"
+          args=()
+          if [[ -n "${EDK2_SHARD}" ]]; then
+            args+=(--edk2-release "${EDK2_SHARD}")
+          fi
+          builds="$(python3 scripts/firmware_ci_matrix.py "${args[@]}")"
+          controls="$(PYTHONPATH=scripts python3 - <<'PY'
+          import json
+          import os
+          from firmware_ci_matrix import ROOT, qualification_releases
+          releases, _ = qualification_releases(json.loads((ROOT / 'config/policies.json').read_text()))
+          shard = os.environ['EDK2_SHARD']
+          print(json.dumps([track for track, release in (('baseline', releases[0]), ('latest', releases[-1]))
+                            if not shard or shard == release]))
+          PY
+          )"
+          echo "controls=${controls}" >>"${GITHUB_OUTPUT}"
           echo "builds=${builds}" >>"${GITHUB_OUTPUT}"
 
   firmware:
@@ -50,6 +77,10 @@ jobs:
         run: |
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
+                "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
+            make prepare-ci-source-refs WRITE=1
+          fi
       - name: Set up QEMU for buildbox Docker platforms
         if: ${{ env.ACT != 'true' }}
         uses: docker/setup-qemu-action@v4
@@ -76,11 +107,9 @@ jobs:
             DEBUG_VERBOSE=false \
             CIX_RELEASE= \
             2>&1 | tee .cache/edk2-cix/qualification/build.log
-          python3 - <<'PY'
-          from pathlib import Path
-          images = list(Path('dist/build').rglob('cix_flash_all.bin'))
-          assert images and all(p.stat().st_size > 0 for p in images), 'No packaged full flash image'
-          PY
+          python3 scripts/validate_firmware_ci_artifact.py --output dist/build \
+            --release "${RELEASE}" --board "${FIRMWARE_BOARD}" --fixes "${ENABLE_FIRMWARE_FIXES}" \
+            --experimental "${ENABLE_EXPERIMENTAL_UEFI_SETTINGS}" | tee .cache/edk2-cix/qualification/firmware.json
       - name: Upload build evidence
         if: ${{ always() && env.ACT != 'true' }}
         uses: actions/upload-artifact@v7
@@ -88,21 +117,24 @@ jobs:
           name: firmware-${{ matrix.key }}
           retention-days: 7
           include-hidden-files: true
-          if-no-files-found: warn
+          if-no-files-found: error
           path: |
             .cache/edk2-cix/qualification/
             dist/**/cix_flash_all.bin
             dist/**/BuildOptions
             dist/**/bootloader1-validation.json
+            dist/**/firmware-chain-validation.json
 
   cix-signed-1-2-4:
+    needs: matrix
+    if: ${{ needs.matrix.outputs.controls != '[]' }}
     name: CIX-signed ${{ matrix.track }} EDK2 / Radxa 1.2.4 / O6
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        track: [baseline, latest]
+        track: ${{ fromJSON(needs.matrix.outputs.controls) }}
     steps:
       - name: Checkout build branch
         uses: actions/checkout@v7
@@ -112,6 +144,10 @@ jobs:
         run: |
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
+                "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
+            make prepare-ci-source-refs WRITE=1
+          fi
       - name: Set up QEMU for buildbox Docker platforms
         if: ${{ env.ACT != 'true' }}
         uses: docker/setup-qemu-action@v4
@@ -147,21 +183,9 @@ jobs:
             DEBUG_VERBOSE=false \
             CIX_RELEASE=1.2 \
             2>&1 | tee .cache/edk2-cix/qualification/cix-signed-1.2.4.log
-          python3 - "${release}" <<'PY'
-          import hashlib
-          import json
-          from pathlib import Path
-          import sys
-          root = Path('dist/build') / sys.argv[1] / 'custom+fixes/O6'
-          images = list(root.glob('RELEASE_GCC*/cix_flash_all.bin'))
-          if len(images) != 1:
-              raise RuntimeError(f'Expected one packaged image under {root}, found {len(images)}')
-          image = images[0]
-          report = image.with_name('firmware-chain-validation.json')
-          assert image.stat().st_size == 0x800000, image
-          assert json.loads(report.read_text())['status'] == 'verified', report
-          print(f'{hashlib.sha256(image.read_bytes()).hexdigest()}  {image}')
-          PY
+          python3 scripts/validate_firmware_ci_artifact.py --output dist/build \
+            --release "${release}" --board O6 --fixes true --experimental false --cix-signed \
+            | tee .cache/edk2-cix/qualification/firmware.json
       - name: Upload CIX-signed 1.2.4 build evidence
         if: ${{ always() && env.ACT != 'true' }}
         uses: actions/upload-artifact@v7
@@ -169,9 +193,9 @@ jobs:
           name: cix-signed-radxa-1.2.4-o6-${{ matrix.track }}
           retention-days: 7
           include-hidden-files: true
-          if-no-files-found: warn
+          if-no-files-found: error
           path: |
-            .cache/edk2-cix/qualification/cix-signed-1.2.4.log
+            .cache/edk2-cix/qualification/
             dist/**/cix_flash_all.bin
             dist/**/BuildOptions
             dist/**/bootloader1-validation.json

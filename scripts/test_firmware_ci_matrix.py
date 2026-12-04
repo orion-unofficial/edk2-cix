@@ -7,7 +7,7 @@ import json
 import unittest
 
 from firmware_ci_matrix import (
-    ROOT, firmware_matrix, qualification_releases, stock_matrix, validate_stock_entry,
+    ROOT, campaign_shard, firmware_matrix, qualification_releases, stock_matrix, validate_stock_entry,
 )
 from reconstruction_common import (
     ReconstructionError, matrix_release_branches, release_entries, show_file, source_target_name,
@@ -30,6 +30,23 @@ class FirmwareCIMatrixTests(unittest.TestCase):
             self.assertEqual({(row['firmware_fixes'], row['experimental'])
                               for row in rows if row['release'] == target},
                              {(False, False), (False, True), (True, False), (True, True)})
+
+    def test_campaign_shards_cover_point_tags_and_primary_configuration_boundaries(self):
+        policy = self.policy()
+        radxa = policy['firmware_qualification_policy']['stock_radxa_releases']
+        supported = ['202208', '202508.01', '202608', '202611']
+        targets = [f'edk2-{e}/radxa-{r}/unofficial' for e in supported for r in radxa]
+        for e in supported:
+            rows = campaign_shard(targets, policy, supported, e)['include']
+            self.assertEqual(len(rows), 16 if e == '202508.01' else 28)
+            self.assertEqual({(r['release'], r['board']) for r in rows},
+                             {(t, b) for t in targets if t.startswith(f'edk2-{e}/')
+                              for b in ('O6', 'O6N')})
+            self.assertEqual(len(rows), len({r['key'] for r in rows}))
+        with self.assertRaisesRegex(ValueError, 'unknown EDK2'):
+            campaign_shard(targets, policy, supported, '209999')
+        with self.assertRaisesRegex(ValueError, 'missing primary'):
+            campaign_shard(targets[:-1], policy, supported, supported[-1])
 
     def test_missing_tuple_cannot_be_replaced_by_another_edk2(self):
         with self.assertRaisesRegex(ValueError, 'edk2-202208/radxa-1.3.1'):

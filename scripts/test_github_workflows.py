@@ -47,14 +47,14 @@ class GitHubWorkflowTests(unittest.TestCase):
     def test_supported_workflow_builds_a_source_signed_1_2_4_image(self) -> None:
         workflow = (REPO_ROOT / ".github/workflows/supported-firmware.yaml").read_text()
         job = workflow.split("\n  cix-signed-1-2-4:\n", 1)[1]
-        self.assertIn("track: [baseline, latest]", job)
+        self.assertIn("track: ${{ fromJSON(needs.matrix.outputs.controls) }}", job)
         self.assertIn("['baseline_edk2_release']", job)
         self.assertIn("['current_edk2_release']", job)
         self.assertIn('release="edk2-${edk2_release}/radxa-1.2.4/unofficial"', job)
         self.assertIn("CIX_RELEASE=1.2", job)
-        self.assertIn("root.glob('RELEASE_GCC*/cix_flash_all.bin')", job)
-        self.assertIn('assert image.stat().st_size == 0x800000', job)
-        self.assertIn("['status'] == 'verified'", job)
+        self.assertIn("scripts/validate_firmware_ci_artifact.py", job)
+        self.assertIn('--board O6 --fixes true --experimental false --cix-signed', job)
+        self.assertEqual(workflow.count("if-no-files-found: error"), 2)
 
     def test_build_ci_fetches_complete_history_for_minimised_export(self) -> None:
         text = (REPO_ROOT / ".github" / "workflows" / "build-branch-ci.yaml").read_text(

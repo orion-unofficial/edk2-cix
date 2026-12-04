@@ -1,0 +1,228 @@
+#!/usr/bin/env python3
+"""Bind the selected CI firmware image to its build and vendor evidence."""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import hashlib
+import json
+from pathlib import Path
+import re
+import struct
+
+from firmware_chain import ChainError, parse_fip
+from reconstruction_common import ReconstructionError, main_wrapper, ref_manifest_records
+from validate_bootloader1 import FLASH_HEADERS, STOCK, check_payload, extract_bl1, git_bytes, load_catalog
+
+
+ROOT = Path(__file__).resolve().parents[1]
+FLASH_SIZE = 8 * 1024 * 1024
+MAX_REPORT_SIZE = 1024 * 1024
+FULL_IMAGE = "cix_flash_all.bin"
+VERSION_MAGIC = b"$UEFI_FIRMWARE$\x00\x01"
+RELEASE = re.compile(r"edk2-(\d{6}(?:\.\d+)?)/radxa-(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?)/unofficial")
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ReconstructionError(message)
+
+
+def evidence_path(output: Path, name: str, *, required: bool = True) -> Path | None:
+    found = list(output.rglob(name))
+    if not found and not required:
+        return None
+    require(len(found) == 1, f"expected exactly one {name}, found {len(found)}")
+    path = found[0]
+    require(path.is_file() and path == path.resolve(), f"not a regular, non-symlinked evidence file: {path}")
+    return path
+
+
+def read_text(path: Path) -> str:
+    require(0 < path.stat().st_size <= MAX_REPORT_SIZE, f"{path.name}: invalid evidence size")
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeError as exc:
+        raise ReconstructionError(f"{path.name}: invalid UTF-8 evidence") from exc
+
+
+def unique_keys(pairs):
+    result = dict(pairs)
+    require(len(pairs) == len(result), "duplicate keys in firmware evidence")
+    return result
+
+
+def read_report(path: Path) -> dict:
+    try:
+        report = json.loads(read_text(path), object_pairs_hook=unique_keys)
+    except ValueError as exc:
+        raise ReconstructionError(f"{path.name}: invalid JSON evidence") from exc
+    require(isinstance(report, dict), f"{path.name}: expected a JSON object")
+    return report
+
+
+def one_record(records, description: str) -> dict:
+    require(isinstance(records, list) and len(records) == 1 and isinstance(records[0], dict),
+            f"expected exactly one {description} record")
+    return records[0]
+
+
+def selected_bl1(repo: Path, release: str, cix_signed: bool) -> bytes:
+    if cix_signed:
+        selected_ref = "source/vendor/cix/1.2/bootloader1"
+        manifest = "refs-cix.json"
+    else:
+        selected_ref = f"source/vendor/radxa/{release}/edk2-stable202208"
+        manifest = "refs-radxa.json"
+    pins = [pin for pin in ref_manifest_records(repo, manifest) if pin["ref"] == selected_ref]
+    pin = one_record(pins, f"pinned BL1 source for {selected_ref}")
+    require(bool(re.fullmatch(r"[a-f0-9]{40}", pin.get("object_id", ""))),
+            f"invalid pinned BL1 source commit for {selected_ref}")
+    return git_bytes(repo, pin["object_id"], pin["file"] if cix_signed else STOCK)
+
+
+def expected_version(release: str, fixes: bool, experimental: bool, cix_signed: bool) -> str:
+    suffix = (["+cix"] if cix_signed else []) + (["+fixes"] if fixes else [])
+    if experimental:
+        suffix.append("+experimental")
+    return release + ("".join(suffix) or "+custom")
+
+
+def validate_build_options(path: Path, board: str, version: str, fixes: bool, experimental: bool) -> None:
+    fields = [line.partition(": ") for line in read_text(path).splitlines()]
+    platform = f"src/edk2-platforms/Platform/Radxa/Orion/{board}/{board}"
+    for name, expected in (("Active Platform", platform + ".dsc"), ("Flash Image Definition", platform + ".fdf")):
+        require([value for key, _, value in fields if key == name] == [expected],
+                f"BuildOptions mismatch: {name}, expected {expected}")
+    definitions = [value for key, _, value in fields if key == "gCommandLineDefines"]
+    require(len(definitions) == 1, "expected exactly one BuildOptions command-line defines field")
+    try:
+        parsed = ast.parse(definitions[0], mode="eval").body
+        require(isinstance(parsed, ast.Dict), "BuildOptions command-line defines must be a dictionary")
+        defines = unique_keys([(ast.literal_eval(key), ast.literal_eval(value))
+                               for key, value in zip(parsed.keys, parsed.values, strict=True)])
+    except (SyntaxError, TypeError, ValueError) as exc:
+        raise ReconstructionError("BuildOptions has invalid command-line defines") from exc
+    for key, expected in {
+        "ARCH": "AARCH64",
+        "DEBUG_VERBOSE": "FALSE",
+        "ENABLE_FIRMWARE_FIXES": "TRUE" if fixes else "FALSE",
+        "ENABLE_EXPERIMENTAL_UEFI_SETTINGS": "TRUE" if experimental else "FALSE",
+        "UEFI_FW_VERSION": version,
+    }.items():
+        require(defines.get(key) == expected,
+                f"BuildOptions mismatch: {key}={defines.get(key)!r}, expected {expected!r}")
+
+
+def validate_image_version(image: bytes, version: str) -> None:
+    # extract_bl1 has already validated uniqueness and bounds of this table.
+    header, = (offset for offset in FLASH_HEADERS if image[offset:offset + 4] == b"\xaa\x55\xaa\x55")
+    count = struct.unpack_from("<I", image, header + 8)[0]
+    entries = struct.iter_unpack("<4I", image[header + 16:header + 16 * (count + 1)])
+    slots = [(offset, size) for kind, offset, size, _ in entries if kind == 7]
+    require(len(slots) == 1, "expected exactly one BL33 FIP in the full flash image")
+    offset, size = slots[0]
+    try:
+        bl33 = parse_fip(image[offset:offset + size]).get("nt-fw", b"")
+    except ChainError as exc:
+        raise ReconstructionError(f"invalid BL33 FIP: {exc}") from exc
+    # FW_VER_HEADER contains the 16-byte signature, revision and 64-byte version.
+    require(bl33.count(VERSION_MAGIC) == 1, "expected exactly one stored UEFI version header in BL33")
+    start = bl33.index(VERSION_MAGIC) + len(VERSION_MAGIC)
+    require(bl33[start:start + 64] == version.encode("ascii").ljust(64, b"\x00"),
+            f"full flash image UEFI version does not match {version}")
+
+
+def validate_bl1_report(report: dict, payload: bytes, catalog: dict, source: bytes, suffix: tuple[str, ...]) -> str:
+    record = check_payload(payload, FULL_IMAGE, catalog)
+    digest, size = record["sha256"], record["size"]
+    require(payload == source, "image BL1 differs from the selected pinned vendor payload")
+    require(report.get("check") == "vendor-bl1-whole-file-integrity"
+            and report.get("acceptance_basis") == "approved-vendor-hash-and-signature",
+            "BL1 report must establish vendor hash and signature verification")
+    require(report.get("expected_sha256") == [digest], "BL1 report selected a different vendor payload")
+    image = one_record(report.get("images"), "BL1 image")
+    require((image.get("sha256"), image.get("size")) == (digest, size)
+            and Path(str(image.get("image", ""))).parts[-len(suffix):] == suffix,
+            "BL1 report does not bind the selected firmware image")
+    approved = one_record(report.get("approved_payloads"), "BL1 approval")
+    require((approved.get("sha256"), approved.get("size"), approved.get("provenance"))
+            == (digest, size, catalog[digest]["provenance"]), "BL1 report approval differs from the catalogue")
+    signature = report.get("vendor_signatures")
+    require(isinstance(signature, dict) and signature.get("status") == "verified",
+            "BL1 vendor signature report is missing or unverified")
+    signed = one_record(signature.get("payloads"), "signed BL1")
+    log = signed.get("verifier_output")
+    require(signed.get("sha256") == digest and isinstance(log, str)
+            and "Verify signature OK" in log and "Compare hash data of image" in log,
+            "BL1 vendor signature evidence is for a different or unverified payload")
+    return digest
+
+
+def validate_chain_report(report: dict, image_digest: str, bl1_digest: str,
+                          cix_signed: bool, suffix: tuple[str, ...]) -> None:
+    require(report.get("check") == "vendor-anchored-firmware-chain" and report.get("status") == "verified",
+            "firmware chain report did not verify the image")
+    reference = report.get("reference")
+    selected = "output_bl1_sha256" if cix_signed else "bl1_sha256"
+    require(isinstance(reference, dict) and reference.get(selected) == bl1_digest,
+            "firmware chain report is for a different BL1 payload")
+    images = report.get("images")
+    require(isinstance(images, list) and all(isinstance(record, dict) for record in images),
+            "invalid firmware chain image records")
+    full = one_record([record for record in images if Path(str(record.get("path", ""))).name == FULL_IMAGE],
+                      "full flash chain")
+    require(full.get("image_sha256") == image_digest and Path(str(full["path"])).parts[-len(suffix):] == suffix,
+            "firmware chain report does not verify this full flash image")
+
+
+def validate(output: Path, release: str, board: str, fixes: bool, experimental: bool,
+             cix_signed: bool = False, *, repo: Path = ROOT) -> dict:
+    match = RELEASE.fullmatch(release)
+    require(match is not None, f"expected a canonical Unofficial release target, got {release!r}")
+    require(board in {"O6", "O6N"}, f"unsupported board: {board}")
+    version = expected_version(match[2], fixes, experimental, cix_signed)
+    output = output.resolve()
+    image = evidence_path(output, FULL_IMAGE)
+    options = evidence_path(output, "BuildOptions")
+    bl1_report = evidence_path(output, "bootloader1-validation.json")
+    chain = evidence_path(output, "firmware-chain-validation.json", required=cix_signed)
+    mode = "custom+fixes" if fixes else "custom"
+    expected_parent = output / release / mode / board
+    leaf = image.parent.name
+    require(image.parent.parent == expected_parent and bool(re.fullmatch(r"RELEASE_[A-Z0-9]+", leaf)),
+            f"full flash image is outside the selected release, mode or board: {image}")
+    require(all(item.parent == image.parent for item in (options, bl1_report, chain) if item is not None),
+            "firmware build and validation evidence must be siblings of the full flash image")
+    require(image.stat().st_size == FLASH_SIZE, "full flash image is not exactly 8 MiB")
+    image_bytes = image.read_bytes()
+    require(len(image_bytes) == FLASH_SIZE, "full flash image size changed while reading")
+    validate_build_options(options, board, version, fixes, experimental)
+    signature_path = ("src", "Build", board, leaf, FULL_IMAGE)
+    catalog = load_catalog()
+    bl1_digest = validate_bl1_report(read_report(bl1_report), extract_bl1(image_bytes, str(image)),
+                                    catalog, selected_bl1(repo, match[2], cix_signed), signature_path)
+    validate_image_version(image_bytes, version)
+    image_digest = hashlib.sha256(image_bytes).hexdigest()
+    if chain is not None:
+        validate_chain_report(read_report(chain), image_digest, bl1_digest, cix_signed, signature_path)
+    return {"image": str(image.relative_to(output)), "sha256": image_digest, "size": len(image_bytes),
+            "version": version, "bl1_sha256": bl1_digest, "firmware_chain_verified": chain is not None}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--release", required=True)
+    parser.add_argument("--board", choices=("O6", "O6N"), required=True)
+    parser.add_argument("--fixes", choices=("true", "false"), required=True)
+    parser.add_argument("--experimental", choices=("true", "false"), required=True)
+    parser.add_argument("--cix-signed", action="store_true")
+    args = parser.parse_args()
+    print(json.dumps(validate(args.output, args.release, args.board, args.fixes == "true",
+                              args.experimental == "true", args.cix_signed), sort_keys=True))
+
+
+if __name__ == "__main__":
+    main_wrapper(main)
