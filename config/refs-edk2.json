@@ -277,6 +277,24 @@
     {
       "components": {
         "edk2": {
+          "object_id": "3d244c3b364bd4e21261380662186d064659161c",
+          "tree_id": "93f82d9a7905615dd65f7a116f14c4d23d186521"
+        },
+        "edk2-non-osi": {
+          "object_id": "94d048981116e2e3eda52dad1a89958ee404098d",
+          "tree_id": "abc0cfd0e35e686b8f1d88167ea2f35d8cf41f32"
+        },
+        "edk2-platforms": {
+          "object_id": "996c79ee0ed5236a0449b20f2bec4162ab4185fd",
+          "tree_id": "a76a145a8cabea7bbeff6a9ed3477065154f0788"
+        }
+      },
+      "edk2_ref": "edk2-stable202508.01",
+      "selected_at_or_before": "2025-09-29T18:01:31+02:00"
+    },
+    {
+      "components": {
+        "edk2": {
           "object_id": "46548b1adac82211d8d11da12dd914f41e7aa775",
           "tree_id": "04b895bfa8277f0f34b883ae3a33b490241d095d"
         },
