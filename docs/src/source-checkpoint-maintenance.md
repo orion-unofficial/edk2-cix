@@ -186,15 +186,24 @@ remain reachable before removing refs. Publish with the default dry run of
 firmware runtime behavior still requires hardware qualification.
 
 Publication to `https://github.com/orion-unofficial/edk2-cix.git` or
-`https://orion-unofficial@github.com/orion-unofficial/edk2-cix.git` checks both
-author and committer emails on every commit newly introduced to the destination,
+`https://orion-unofficial@github.com/orion-unofficial/edk2-cix.git` checks the attribution
+of commits newly introduced to the destination,
 including commits behind pending source branches and tags. The check uses the
 effective push URLs, including explicit push URLs and Git URL rewrites. Commits
 reachable only through staged qualification branches are still checked. Other
 previously published history is excluded. The check fetches missing advertised
 objects without creating local or tracking refs.
+For pending immutable TianoCore EDK2 base inputs, the publisher also verifies
+the commit and tree in `config/refs-edk2.json` against the public stable tag
+(peeled for annotated tags). For `edk2-platforms` and `edk2-non-osi`, it
+repeats the recorded master selection at the matching tag's committer time.
+These queries use the canonical TianoCore HTTPS repositories. A missing ref,
+redirected Git URL or inconsistent pin aborts the transaction. Commits
+reachable from the verified input keep their original attribution. Reconstructed
+vendor and local integration commits still undergo the ordinary identity check.
+
 Shallow clones must fetch complete history before using the check.
-Both emails must be `orion-unofficial@protonmail.com`,
+For commits subject to the attribution check, both emails must be `orion-unofficial@protonmail.com`,
 `orion-unofficial@users.noreply.github.com`, or
 `275841278+orion-unofficial@users.noreply.github.com` (the account's numeric ID).
 Display names and current

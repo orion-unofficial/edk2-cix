@@ -145,9 +145,11 @@ explicit migration. The publisher never deletes source refs. It can also resume
 safely if an older, non-atomic publication left
 the build metadata on the remote before its source refs.
 
-For either Orion GitHub HTTPS URL, both dry-run and write mode reject newly
-published commits whose author or committer email does not belong to the
-`orion-unofficial` identity. `FORCE=1` skips this identity check only. See the
+For either Orion GitHub HTTPS URL, both dry-run and write mode verify newly
+published commit attribution. Authenticated TianoCore release inputs keep their
+upstream identities. Other newly introduced commits require the
+`orion-unofficial` author and committer emails. `FORCE=1` skips this identity
+check only. See the
 [accepted identities and comparison rules](docs/src/source-checkpoint-maintenance.md)
 before using that override.
 

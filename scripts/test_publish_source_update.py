@@ -6,6 +6,7 @@ from __future__ import annotations
 from contextlib import redirect_stdout
 from io import StringIO
 import json
+import os
 import tempfile
 import subprocess
 import unittest
@@ -469,6 +470,130 @@ class PublicationIdentityTests(unittest.TestCase):
         git(self.repo, "push", "-q", "origin", f"{staged}:refs/heads/qualification/test/inputs")
         with self.assertRaisesRegex(ReconstructionError, "publication identity/user error"):
             self.check(staged)
+
+    def upstream_inputs(self) -> tuple[list[dict], list[str]]:
+        release = "edk2-stable202608"
+        tag = f"refs/tags/{release}"
+        template = str(self.root / "{}.git")
+        canonical = patch("publish_source_update.TIANOCORE_URL", template)
+        canonical.start()
+        self.addCleanup(canonical.stop)
+        records, specs, remotes = [], [], {}
+        for component in ("edk2", "edk2-platforms"):
+            ref = f"source/base/{component}/{release}"
+            url = template.format(component)
+            git(self.root, "init", "--bare", "-q", url)
+            git(self.repo, "switch", "-q", "-c", ref, self.old)
+            with patch.dict(os.environ, GIT_COMMITTER_DATE="2025-01-01T00:00:00Z"):
+                self.commit(f"{component} upstream parent", author="upstream@example.invalid")
+                oid = self.commit(f"{component} selected revision", committer="upstream@example.invalid")
+            record = {"ref": ref, "component": component, "immutable": True, "type": "base",
+                      "tree_id": git(self.repo, "rev-parse", "HEAD^{tree}").stdout.strip(), "object_id": oid}
+            if component == "edk2":
+                git(self.repo, "tag", "-a", release, "-m", "release")
+                git(self.repo, "push", "-q", url, tag)
+                record["upstream_ref"] = oid  # Also supported by the integration tool.
+                cutoff = git(self.repo, "show", "-s", "--format=%cI", oid).stdout.strip()
+            else:
+                # This later master commit must stay outside the trusted closure.
+                run(["git", "commit", "--allow-empty", "-m", "later upstream work"], self.repo,
+                    env={"GIT_COMMITTER_DATE": "2025-02-01T00:00:00Z",
+                         "GIT_COMMITTER_EMAIL": "upstream@example.invalid"})
+                git(self.repo, "push", "-q", url, "HEAD:refs/heads/master")
+                record.update(upstream_ref="refs/heads/master", selected_at_or_before=cutoff.replace("Z", "+00:00"))
+            records.append(record)
+            specs.append(f"{oid}:refs/heads/{ref}")
+            remotes[component] = {"url": url, "component": component, "type": "upstream"}
+        git(self.repo, "switch", "-q", "build")
+        write_file(self.repo, "config/refs-edk2.json", json.dumps({"refs": records}))
+        write_file(self.repo, "config/remotes.json", json.dumps({"remotes": remotes}))
+        return records, specs
+
+    def test_tag_and_historical_companion_preserve_original_authors(self) -> None:
+        records, specs = self.upstream_inputs()
+        before = git(self.repo, "show-ref").stdout
+        for selected in (specs, specs[1:]):
+            with self.subTest(selected=selected):
+                check_publication_identity(self.repo, "origin", selected, "0")
+        self.assertEqual(git(self.repo, "show-ref").stdout, before)
+        tag, companion = (r["object_id"] for r in records)
+        git(self.repo, "merge", "--no-ff", tag, "-m", "integrate genuine upstream")
+        bad = self.commit("local descendant", committer="other@example.invalid")
+        late = git(self.repo, "rev-parse", records[1]["ref"]).stdout.strip()
+        for tip in (bad, late):
+            with self.subTest(tip=tip), self.assertRaisesRegex(ReconstructionError, tip):
+                check_publication_identity(self.repo, "origin", specs + [f"{tip}:refs/heads/build"], "0")
+        with self.assertRaisesRegex(ReconstructionError, companion):
+            self.check(companion)  # A local pin alone grants no exemption.
+
+    def test_guarded_dry_run_infers_verified_inputs_and_preserves_destination(self) -> None:
+        records, specs = self.upstream_inputs()
+        companion = records[1]
+        git(self.repo, "branch", "-f", companion["ref"], companion["object_id"])
+        build = commit_all(self.repo, "pin genuine upstream inputs")
+        before = git(self.repo, "ls-remote", "origin").stdout
+        output = StringIO()
+        with redirect_stdout(output), patch("publish_source_update.repo_root", return_value=self.repo), patch(
+            "sys.argv", ["publisher", "--write", "0", "--force", "0"]
+        ):
+            main()
+        result = output.getvalue()
+        self.assertIn("validated dry-run publication for build plus 2 source ref(s)", result)
+        self.assertIn(f"--force-with-lease=refs/heads/build:{self.old}", result)
+        self.assertIn(f"{build}:refs/heads/build", result)
+        for record, spec in zip(records, specs):
+            self.assertIn(f"--force-with-lease=refs/heads/{record['ref']}: ", result)
+            self.assertIn(spec, result)
+        self.assertEqual(git(self.repo, "ls-remote", "origin").stdout, before)
+
+    def test_merged_foreign_side_parent_is_checked_with_genuine_inputs(self) -> None:
+        records, specs = self.upstream_inputs()
+        foreign = self.commit("local side branch", author="other@example.invalid")
+        git(self.repo, "merge", "--no-ff", records[0]["object_id"], "-m", "integrate tag")
+        with self.assertRaisesRegex(ReconstructionError, foreign):
+            check_publication_identity(self.repo, "origin", specs + ["HEAD:refs/heads/build"], "0")
+
+    def test_upstream_manifest_and_transaction_must_match_public_source(self) -> None:
+        records, specs = self.upstream_inputs()
+        foreign = self.commit("local candidate", author="other@example.invalid")
+        for index, updates, reason in (
+            (0, {"object_id": foreign, "upstream_ref": foreign}, "upstream pin"),
+            (1, {"object_id": foreign}, "upstream selection"),
+            (1, {"tree_id": "0" * 40}, "tree mismatch"),
+            (1, {"immutable": False}, "immutable upstream pin"),
+            (1, {"selected_at_or_before": "2010-01-01T00:00:00Z"}, "master selection"),
+        ):
+            altered = [dict(r) for r in records]
+            altered[index].update(updates)
+            write_file(self.repo, "config/refs-edk2.json", json.dumps({"refs": altered}))
+            selected = [f"{r['object_id']}:refs/heads/{r['ref']}" for r in altered]
+            with self.subTest(updates=updates), self.assertRaisesRegex(ReconstructionError, reason):
+                check_publication_identity(self.repo, "origin", selected, "0")
+        write_file(self.repo, "config/refs-edk2.json", json.dumps({"refs": records[:1]}))
+        records[1]["manifest"] = "config/refs-edk2.json"
+        write_file(self.repo, "config/refs-cix.json", json.dumps({"refs": records[1:]}))
+        with self.assertRaisesRegex(ReconstructionError, "expected one TianoCore release pin"):
+            check_publication_identity(self.repo, "origin", specs, "0")
+
+    def test_changed_remote_rewrite_and_missing_upstream_tag_fail_closed(self) -> None:
+        _, specs = self.upstream_inputs()
+        path = self.repo / "config/remotes.json"
+        good = path.read_text()
+        wrong = json.loads(good)
+        wrong["remotes"]["edk2"]["url"] = str(self.remote)
+        path.write_text(json.dumps(wrong))
+        with self.assertRaisesRegex(ReconstructionError, "canonical TianoCore"):
+            check_publication_identity(self.repo, "origin", specs, "0")
+        path.write_text(good)
+        url = str(self.root / "edk2.git")
+        key = f"url.{self.remote}.insteadOf"
+        git(self.repo, "config", key, url)
+        with self.assertRaisesRegex(ReconstructionError, "canonical TianoCore"):
+            check_publication_identity(self.repo, "origin", specs, "0")
+        git(self.repo, "config", "--unset", key)
+        git(self.root, "--git-dir", url, "update-ref", "-d", "refs/tags/edk2-stable202608")
+        with self.assertRaisesRegex(ReconstructionError, "missing upstream"):
+            check_publication_identity(self.repo, "origin", specs, "0")
 
     def test_known_emails_and_exact_destination_urls(self) -> None:
         self.assertEqual(ORION_PUSH_URLS, {

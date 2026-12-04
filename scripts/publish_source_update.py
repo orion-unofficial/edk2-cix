@@ -5,17 +5,23 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import shlex
 import subprocess
 import time
+from datetime import datetime
+from functools import cache
 from pathlib import Path
 
 from reconstruction_common import (
+    EDK2_REFS_MANIFEST,
     ReconstructionError,
+    configured_remote_url,
     format_duration,
     git,
     load_ref_records,
     main_wrapper,
+    records_from_manifest,
     repo_root,
     truthy,
 )
@@ -45,7 +51,8 @@ and every inferred pending ref in one --atomic push. Obsolete correction branche
 stop publication; source-ref deletion requires an explicit migration.
 
 For the Orion GitHub HTTPS destination (with or without the orion-unofficial
-URL username), every newly published commit must have both author and committer
+URL username), verified TianoCore release inputs retain upstream attribution.
+Every other newly published commit must have both author and committer
 email attributed to orion-unofficial. Accepted emails are
 orion-unofficial@protonmail.com and the account's GitHub noreply forms. FORCE=1
 skips only this identity check; all other publication safeguards still apply.
@@ -133,7 +140,7 @@ def remote_objects(repo: Path, remote: str, refs: list[str]) -> dict[str, str]:
 
 
 def local_commit(repo: Path, ref: str) -> str | None:
-    result = git(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False)
+    result = git(repo, "--no-replace-objects", "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False)
     return result.stdout.strip() if result.returncode == 0 else None
 
 
@@ -153,6 +160,97 @@ ORION_EMAILS = {
 def orion_email(email: str) -> bool:
     """Check committed emails, never display names or mutable Git user config."""
     return email in ORION_EMAILS
+
+
+# This independent authority is deliberately narrower than the set of source
+# manifests. A local source pin or a qualification ref cannot attest its origin.
+TIANOCORE_URL = "https://github.com/tianocore/{}.git"
+EDK2_INPUT = re.compile(
+    r"refs/heads/source/base/(edk2|edk2-platforms|edk2-non-osi)/(edk2-stable[0-9]{6}(?:\.[0-9]+)?)"
+)
+
+
+def raw_git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
+    return git(repo, "--no-replace-objects", *args, check=check,
+               env={**os.environ, "GIT_GRAFT_FILE": os.devnull})
+
+
+def upstream_commit(repo: Path, component: str, ref: str) -> str:
+    """Resolve a named public ref, peeling an annotated tag at the upstream."""
+    url = TIANOCORE_URL.format(component)
+    declared = configured_remote_url(repo, component=component, remote_type="upstream")
+    if declared != url or git(repo, "ls-remote", "--get-url", url).stdout.strip() != url:
+        raise ReconstructionError(f"{component}: expected canonical TianoCore upstream {url}")
+    result = git(repo, "ls-remote", url, ref, ref + "^{}")
+    refs = {name: oid for oid, name in (line.split("\t") for line in result.stdout.splitlines())}
+    if ref not in refs:
+        raise ReconstructionError(f"{component}: missing upstream {ref} on {url}")
+    commit = refs.get(ref + "^{}", refs[ref])
+    if not re.fullmatch("[0-9a-f]{40}", commit):
+        raise ReconstructionError(f"{component}: malformed upstream object ID for {ref}")
+    if raw_git(repo, "cat-file", "-e", commit, check=False).returncode:
+        # Pin the advertisement across this fetch. Do not install tracking refs
+        # or select a different commit if the branch changes during publication.
+        git(repo, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--refmap=", url, commit)
+    if raw_git(repo, "cat-file", "-t", commit).stdout.strip() != "commit":
+        raise ReconstructionError(f"{component}: upstream {ref} does not identify a commit")
+    return commit
+
+
+def verified_edk2_inputs(repo: Path, refspecs: list[str]) -> set[str]:
+    """Return only independently verified upstream roots in this transaction."""
+    pending = {}
+    for spec in refspecs:
+        oid, dest = spec.split(":", 1)
+        match = EDK2_INPUT.fullmatch(dest)
+        if oid and match:
+            pending[match.groups()] = oid
+    if not pending:
+        return set()
+
+    records = records_from_manifest(repo, f"config/{EDK2_REFS_MANIFEST}")
+
+    @cache
+    def upstream(component: str, ref: str) -> str:
+        return upstream_commit(repo, component, ref)
+
+    def check_record(component: str, release: str, oid: str) -> dict:
+        ref = f"source/base/{component}/{release}"
+        matches = [record for record in records if record["ref"] == ref]
+        if len(matches) != 1:
+            raise ReconstructionError(f"{ref}: expected one TianoCore release pin")
+        record = matches[0]
+        tree = raw_git(repo, "rev-parse", f"{oid}^{{tree}}").stdout.strip()
+        if (record.get("component") != component or record.get("type") != "base" or
+                record.get("immutable") is not True or record.get("object_id") != oid or
+                record.get("tree_id") != tree):
+            raise ReconstructionError(f"{ref}: immutable upstream pin or tree mismatch")
+        return record
+
+    verified = set()
+    for (component, release), oid in pending.items():
+        tag = f"refs/tags/{release}"
+        tagged = upstream("edk2", tag)
+        base = check_record("edk2", release, tagged)
+        if base.get("upstream_ref") not in (tag, tagged):
+            raise ReconstructionError(f"{release}: expected stable tag or its exact commit")
+        expected = tagged
+        if component != "edk2":
+            record = check_record(component, release, oid)
+            cutoff = raw_git(repo, "show", "-s", "--format=%cI", tagged).stdout.strip()
+            try:
+                recorded_time = datetime.fromisoformat(str(record.get("selected_at_or_before")).replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise ReconstructionError(f"{component}/{release}: invalid selection timestamp") from exc
+            if (record.get("upstream_ref") != "refs/heads/master" or
+                    recorded_time != datetime.fromisoformat(cutoff.replace("Z", "+00:00"))):
+                raise ReconstructionError(f"{component}/{release}: inconsistent upstream master selection")
+            head = upstream(component, "refs/heads/master")
+            expected = raw_git(repo, "rev-list", "-1", f"--before={cutoff}", head).stdout.strip()
+        if oid != expected:
+            raise ReconstructionError(f"{component}/{release}: upstream selection {expected} differs from pin {oid}")
+        verified.add(oid)
+    return verified
 
 
 def check_publication_identity(repo: Path, remote: str, refspecs: list[str], force: str) -> None:
@@ -179,13 +277,15 @@ def check_publication_identity(repo: Path, remote: str, refspecs: list[str], for
                    if git(repo, "cat-file", "-e", oid, check=False).returncode != 0]
         if missing:
             git(repo, "fetch", "--quiet", "--no-tags", "--no-write-fetch-head", url, *missing)
-        existing = sorted({commit for oid in set(advertised.values())
-                           for commit in [local_commit(repo, oid)] if commit})
-        revisions = [*tips, *(f"^{commit}" for commit in existing)]
+        existing = {commit for oid in set(advertised.values())
+                    for commit in [local_commit(repo, oid)] if commit}
+        verified = verified_edk2_inputs(repo, refspecs)
+        revisions = [*tips, *(f"^{commit}" for commit in sorted(existing | verified))]
         result = subprocess.run(
             ["git", "--no-replace-objects", "-C", str(repo), "log", "--no-use-mailmap", "-z",
              "--format=%H%x00%an%x00%ae%x00%cn%x00%ce", "--stdin"],
             input="\n".join(revisions) + "\n", text=True, capture_output=True, check=False,
+            env={**os.environ, "GIT_GRAFT_FILE": os.devnull},
         )
         if result.returncode:
             raise ReconstructionError("cannot check publication commit identity: " + result.stderr.strip())
@@ -209,7 +309,8 @@ def check_publication_identity(repo: Path, remote: str, refspecs: list[str], for
                 + "\n".join(f"  - {problem}" for problem in problems)
                 + "\nCorrect the commit identities, or explicitly skip this check with FORCE=1."
             )
-        print(f"publication commit identity check passed for {len(fields) // 5} new commit(s)")
+        print(f"publication commit identity check passed for {len(fields) // 5} new commit(s) "
+              f"after verifying {len(verified)} TianoCore input commit(s)")
 
 
 def compatibility_tag(ref: str) -> str | None:
