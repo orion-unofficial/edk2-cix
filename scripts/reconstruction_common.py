@@ -1358,7 +1358,7 @@ def synthesise_release_entry(repo: Path, branch: str) -> dict[str, Any]:
             vendor_dependency_compat_step(),
             vendor_asl_compat_step(),
         ]
-        if (release, radxa) == ("202208", "1.3.2"):
+        if release == "202208" and radxa in {"1.3.2", "1.3.3"}:
             render["steps"].append({"stock_replay_validation": radxa})
         entry["source_ref"] = radxa_ref
     elif stage == "vendor":
@@ -1488,7 +1488,14 @@ def normalise_unofficial_immutability_policy(data: dict[str, Any]) -> None:
     if not isinstance(immutability, dict):
         return
     immutability.pop("mutable_unofficial_ref", None)
-    immutability["mutable_unofficial_patterns"] = ["source/unofficial/*/current"]
+    patterns = immutability.get("mutable_unofficial_patterns", [])
+    if not isinstance(patterns, list):
+        patterns = []
+    current = "source/unofficial/*/current"
+    immutability["mutable_unofficial_patterns"] = [
+        current,
+        *(pattern for pattern in patterns if pattern not in (current, "source/unofficial/current")),
+    ]
     raw_rules = immutability.get("rules")
     if not isinstance(raw_rules, list):
         return

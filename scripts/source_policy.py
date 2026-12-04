@@ -9,10 +9,11 @@ the source-tree policy entry points below.
 from __future__ import annotations
 
 import posixpath
+import re
 from pathlib import Path
 from typing import NamedTuple
 
-from reconstruction_common import ReconstructionError, git, resolve_ref
+from reconstruction_common import ReconstructionError, git, resolve_ref, show_file
 
 
 OVERLAY_PREFIX = "custom/overlay/"
@@ -145,3 +146,32 @@ def enforce_source_tree_policy(
     raise ReconstructionError(
         f"source-tree policy failed for {subject}:\n{sample}{extra}"
     )
+
+
+# Check committed bytes at source admission. Checkout filters can produce a
+# usable worktree while read-tree still records the pointer in the source tree.
+LFS_POINTER_VERSIONS = (
+    "version https://git-lfs.github.com/spec/v1",
+    "version https://hawser.github.com/spec/v1",
+)
+
+
+def enforce_no_lfs_pointers(repo: Path, ref: str, label: str) -> None:
+    source = resolve_ref(repo, ref)
+    version_pattern = "|".join(re.escape(line) for line in LFS_POINTER_VERSIONS)
+    result = git(repo, "grep", "--no-textconv", "-alzE", "-e", f"^({version_pattern})\r?$",
+                 source, "--", check=False)
+    if result.returncode == 1:
+        return
+    if result.returncode != 0:
+        raise ReconstructionError(f"could not audit {label} for Git LFS pointers: {result.stderr.strip()}")
+    for match in result.stdout.split("\0"):
+        if not match:
+            continue
+        path = match.removeprefix(source + ":")
+        if path == match:
+            raise ReconstructionError(f"unexpected Git LFS audit result for {label}: {match!r}")
+        first_line = show_file(repo, source, path).partition(b"\n")[0].rstrip(b"\r")
+        if first_line in {line.encode("ascii") for line in LFS_POINTER_VERSIONS}:
+            raise ReconstructionError(f"{label}: unresolved Git LFS pointer at {path!r}; "
+                                      "source inputs must contain the original payload bytes")

@@ -1183,6 +1183,7 @@ def apply_source_delta_to_base(
 ) -> str:
     """Replay the source_ref delta from old_base_ref onto new_base_ref."""
 
+    source_owned_paths = tuple(source_owned_paths)
     old_base = materialised_base_commit(repo, old_base_ref, label=f"{label}-old-base", verbose=verbose)
     new_base = materialised_base_commit(repo, new_base_ref, label=f"{label}-new-base", verbose=verbose)
     source_commit = resolve_ref(repo, source_ref)
@@ -1261,14 +1262,18 @@ def apply_source_delta_to_base(
         verbose=verbose,
     )
     if normalise_source:
-        tree, _result = normalise_source_tree(
-            repo,
-            tree=tree,
-            label=label,
-            verbose=verbose,
-            paths=source_delta_paths,
-            include_worktree_drift=False,
-        )
+        editable_paths = [
+            path for path in source_delta_paths if not path_is_under(path, source_owned_paths)
+        ]
+        if editable_paths:
+            tree, _result = normalise_source_tree(
+                repo,
+                tree=tree,
+                label=label,
+                verbose=verbose,
+                paths=editable_paths,
+                include_worktree_drift=False,
+            )
     if tree == tree_id(repo, new_base):
         return new_base
     return commit_tree(repo, tree, message)

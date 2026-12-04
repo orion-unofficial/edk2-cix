@@ -160,7 +160,7 @@ when available.
 
 The replay-capable EDK2 202208 source records timestamp, certificate, package,
 and validation-profile data for Radxa `1.2.1`, `1.2.2`, `1.2.3`, `1.2.4`,
-`1.3.0`, `1.3.1`, and `1.3.2` for both O6 and O6N. Reuse is content-addressed: the
+`1.3.0`, `1.3.1`, `1.3.2`, and `1.3.3` for both O6 and O6N. Reuse is content-addressed: the
 trusted-key certificate is shared across those releases because its SHA-256 is
 identical, while release- and board-specific certificate data remains distinct.
 
@@ -178,7 +178,7 @@ The minimum maintained scope is:
 
 | Build mode | EDK2 | Radxa |
 | --- | --- | --- |
-| Stock upstream / exact replay | 202208 | 1.2.1, 1.2.2, 1.2.3, 1.2.4, 1.3.0, 1.3.1, 1.3.2 |
+| Stock upstream / exact replay | 202208 | 1.2.1, 1.2.2, 1.2.3, 1.2.4, 1.3.0, 1.3.1, 1.3.2, 1.3.3 |
 | Custom `/unofficial` | Baseline and maintained EDK2 selections from policy | Retained baseline and maintained Radxa selections from policy |
 
 Each stock target uses the matching `source/vendor/radxa/<version>/edk2-stable202208`
@@ -204,7 +204,7 @@ form is the prefixless source-target name shown by `make help-source-targets`:
 
 ```bash
 make build \
-  RELEASE=edk2-202608/radxa-1.3.2/unofficial \
+  RELEASE=edk2-202608/radxa-1.3.3/unofficial \
   FIRMWARE_BOARD=O6N \
   FIRMWARE_TARGET=RELEASE
 ```
@@ -224,7 +224,7 @@ edits to a cached tree:
 
 ```bash
 firmware_tree="$(python3 scripts/render_release_branch.py \
-  --release edk2-202608/radxa-1.3.2/unofficial --print-worktree)"
+  --release edk2-202608/radxa-1.3.3/unofficial --print-worktree)"
 EDK2_CIX_BUILD_INFRA_ROOT="$PWD" make -C "$firmware_tree" buildbox-firmware-build \
   ARTEFACT_MODE=custom FIRMWARE_BOARD=O6 FIRMWARE_TARGET=RELEASE \
   FIRMWARE_DISTRO=trixie ENABLE_FIRMWARE_FIXES=false ENABLE_CORE_ORDER=cix \

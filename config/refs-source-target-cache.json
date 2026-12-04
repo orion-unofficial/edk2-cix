@@ -154,6 +154,11 @@
       "type": "rendered-upstream-radxa-release"
     },
     {
+      "ref": "source/cache/release/upstream/edk2-202208/radxa-1.3.3",
+      "tree_id": "f648cfb5cfa1ac4b50edc5e73967491d0ddf8840",
+      "type": "rendered-upstream-radxa-release"
+    },
+    {
       "ref": "source/cache/release/vendor/edk2-202208/cix-1.2/radxa-1.2.1",
       "tree_id": "84e0882b7b8b3c020dfa5756d55af1b0cfc718dc",
       "type": "rendered-vendor-release"

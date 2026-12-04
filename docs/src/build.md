@@ -67,7 +67,7 @@ targets listed by `make help-source-targets`:
 
 ```bash
 make build \
-  RELEASE=edk2-202608/radxa-1.3.2/unofficial \
+  RELEASE=edk2-202608/radxa-1.3.3/unofficial \
   FIRMWARE_BOARD=O6N \
   FIRMWARE_TARGET=RELEASE
 ```
@@ -280,8 +280,8 @@ source targets can still use `ARTEFACT_MODE=upstream` for closest-to-upstream
 diagnostics, but they are not byte-identical replays of the original published
 vendor images.
 
-The retained replay corpus covers Radxa `1.2.1` through `1.2.4`, `1.3.0`, `1.3.1`, and
-`1.3.2` for both boards. Each release records its package hash, build timestamp,
+The retained replay corpus covers Radxa `1.2.1` through `1.2.4`, `1.3.0`, `1.3.1`,
+`1.3.2`, and `1.3.3` for both boards. Each release records its package hash, build timestamp,
 certificate hashes, and strict validation profile. Identical certificate bytes
 are recognized by SHA-256 instead of being treated as different merely because
 they occur in different release directories.

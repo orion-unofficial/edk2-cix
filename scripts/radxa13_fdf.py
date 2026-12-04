@@ -36,11 +36,14 @@ EXPERIMENTAL_COMMENT = (
 )
 
 
+DUAL_BOARD_RELEASES = ("1.3.2", "1.3.3")
+
+
 def supported_family(repo: Path, edk2: str, radxa: str) -> bool:
     """Use the build catalog, never candidate metadata, to bound this family."""
     if radxa == "1.3.2" and edk2 not in ("202208", "202608"):
         return False
-    if radxa not in ("1.3.0", "1.3.1", "1.3.2"):
+    if radxa not in ("1.3.0", "1.3.1", *DUAL_BOARD_RELEASES):
         return False
     configured = {row["edk2_ref"] for row in load_json(repo, "config/refs-edk2.json")["releases"]}
     return "edk2-stable" + edk2 in configured
@@ -52,7 +55,7 @@ def canonical_fdf(data: bytes, *, radxa: str = "1.3.1") -> bytes:
     Reject extra FD regions, altered geometry, and unfamiliar preprocessing.
     Preserve the complete module/include/rule body from this source era.
     """
-    if radxa == "1.3.2":
+    if radxa in DUAL_BOARD_RELEASES:
         release_size = RADXA_132_RELEASE_SIZE
         literal_sizes = conditional_sizes = (release_size,)
     elif radxa in ("1.3.0", "1.3.1"):
@@ -173,7 +176,7 @@ def expected_fdf(tree: GitTree, *, source_path: str = SOURCE_FDF, radxa: str = "
 def fdf_updates(tree: GitTree, *, radxa: str = "1.3.1") -> dict[str, tuple[str, bytes]]:
     """Normalize recognized custom FDFs, rejecting any unreviewed body delta."""
     updates = _board_fdf_updates(tree, BOARD_FDF, radxa)
-    if radxa == "1.3.2":
+    if radxa in DUAL_BOARD_RELEASES:
         updates.update(_board_fdf_updates(tree, O6N_FDF, radxa))
     return updates
 
@@ -233,8 +236,8 @@ def normalize_source_fdf(repo: Path, candidate: str, edk2: str, radxa: str) -> s
                f"Source-Fdf-Input: {candidate}\n"
                f"Source-Fdf-Source-Blob: {tree.entries[SOURCE_FDF].oid}\n"
                "Source-Fdf-Policy: O6 ordinary overlay, RELEASE 0x1f4000, DEBUG 0x400000\n")
-    if radxa == "1.3.2":
-        message = ("source: normalize Orion Radxa 1.3.2 custom FDF layouts\n\n"
+    if radxa in DUAL_BOARD_RELEASES:
+        message = (f"source: normalize Orion Radxa {radxa} custom FDF layouts\n\n"
                    f"Source-Fdf-Input: {candidate}\n"
                    f"Source-Fdf-Source-Blob: {tree.entries[SOURCE_FDF].oid}\n"
                    f"Source-Fdf-O6N-Source-Blob: {tree.entries['src/' + O6N_FDF].oid}\n"

@@ -39,7 +39,7 @@ class DebugPreflightTests(unittest.TestCase):
         cases = (
             ("source/unofficial/history/1.3.1/edk2-stable202608", "1.3.1", 0x1F4000, 0x1F9000),
             ("source/unofficial/1.3.2/edk2-stable202208", "1.3.2", 0x220000, 0x229000),
-            ("source/unofficial/1.3/current", "1.3.2", 0x220000, 0x229000),
+            ("source/unofficial/1.3/current", "1.3.3", 0x220000, 0x229000),
         )
         for ref, release, fd, slot in cases:
             for board in ("O6", "O6N"):

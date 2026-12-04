@@ -42,13 +42,15 @@ from reconstruction_common import (
     selected_unofficial_line_policy,
     tree_id,
     truthy,
+    active_unofficial_source_ref,
     unofficial_line_policies,
+    unofficial_source_ref,
     unofficial_source_policy,
     update_ref_record,
     version_key,
     write_json,
 )
-from radxa13_fdf import normalize_source_fdf
+from radxa13_fdf import DUAL_BOARD_RELEASES, normalize_source_fdf
 from source_policy import enforce_source_tree_policy
 from source_porting import (
     align_release_metadata,
@@ -66,7 +68,7 @@ HELP = """uplift-radxa-release
 Carries a project-maintained firmware line from one Radxa release to the next:
 
   1. replay the adjacent raw Radxa vendor delta onto the previous EDK2 port
-  2. record source/port/radxa/<TO_RELEASE>/<EDK2_BASE>
+  2. record source/port/radxa/<TO_RELEASE>/<EDK2_BASE> when a port is needed
   3. replay the previous unofficial delta onto that new port
   4. record source/unofficial/<TO_RELEASE>/<EDK2_BASE>
   5. move source/unofficial/<LINE>/current and update line policy
@@ -99,6 +101,8 @@ Optional variables:
   MAKE_DEFAULT=0|1
       Select LINE as the default build line. Existing default is preserved
       unless this is 1 or no default has been configured.
+  CHECKPOINT_ONLY=0|1
+      Create the exact checkpoint without moving the active line. Default: 0.
   SKIP_RENDER=0|1
       Skip rendered source-target refresh. Default: 0.
   VERIFY=0|1
@@ -136,6 +140,7 @@ def parser() -> argparse.ArgumentParser:
         default=os.environ.get("UNOFFICIAL_REF_STAGE", "auto"),
     )
     p.add_argument("--make-default", default=os.environ.get("MAKE_DEFAULT", "0"))
+    p.add_argument("--checkpoint-only", default=os.environ.get("CHECKPOINT_ONLY", "0"))
     p.add_argument("--skip-render", default=os.environ.get("SKIP_RENDER", "0"))
     p.add_argument("--verify", default=os.environ.get("VERIFY", "1"))
     p.add_argument("--write", default=os.environ.get("WRITE", "0"))
@@ -189,8 +194,11 @@ def resolve_from_unofficial_ref(
         if not ref_exists(repo, explicit_ref):
             raise ReconstructionError(f"FROM_UNOFFICIAL_REF is unavailable locally: {explicit_ref}")
         return explicit_ref
+    active = active_unofficial_source_ref(repo, from_release, edk2_base)
+    if active:
+        return active
     if ref_exists(repo, exact):
-        return exact
+        return unofficial_source_ref(repo, from_release, edk2_base)
 
     _default_line, lines = unofficial_line_policies(policy)
     selected = lines.get(line, {})
@@ -313,6 +321,7 @@ def unofficial_candidate(
     message = (
         f"source: carry unofficial firmware from Radxa {from_release} to {to_release}\n\n"
         f"Source-Unofficial-From: {from_unofficial_ref}\n"
+        f"Source-Unofficial-From-Object: {rev_parse(repo, from_unofficial_ref)}\n"
         f"Source-Port-From: {radxa_source_ref(repo, from_release, edk2_base)}\n"
         f"Source-Port-To: {new_port_ref}\n"
     )
@@ -568,6 +577,9 @@ def main() -> None:
     verbose = truthy(args.v)
     write = truthy(args.write)
     allow_replace = truthy(args.allow_replace)
+    maintain_line = not truthy(args.checkpoint_only)
+    if not maintain_line and truthy(args.make_default):
+        raise ReconstructionError("CHECKPOINT_ONLY and MAKE_DEFAULT cannot be combined")
 
     if not args.from_release or not args.to_release:
         print(HELP)
@@ -611,7 +623,10 @@ def main() -> None:
     old_port = radxa_source_ref(repo, args.from_release, edk2_base)
     old_vendor = radxa_source_ref(repo, args.from_release, "edk2-stable202208")
     new_vendor = radxa_source_ref(repo, args.to_release, "edk2-stable202208")
-    target_port = f"source/port/radxa/{args.to_release}/{edk2_base}"
+    needs_port = edk2_base != "edk2-stable202208"
+    if not needs_port and args.port_ref:
+        raise ReconstructionError("PORT_REF is only supported for a ported EDK2 base")
+    target_port = f"source/port/radxa/{args.to_release}/{edk2_base}" if needs_port else new_vendor
     from_checkpoint = f"source/unofficial/{args.from_release}/{edk2_base}"
     target_checkpoint = f"source/unofficial/{args.to_release}/{edk2_base}"
     line_ref = f"source/unofficial/{line}/current"
@@ -636,7 +651,9 @@ def main() -> None:
 
     check_immutable_refs(repo, allow_manifest_update=write)
 
-    if ref_exists(repo, target_port) and not allow_replace:
+    if not needs_port:
+        new_port = new_vendor
+    elif ref_exists(repo, target_port) and not allow_replace:
         new_port = rev_parse(repo, target_port)
         print(f"[radxa-uplift] {target_port} already exists; skipping port stage")
     else:
@@ -667,7 +684,7 @@ def main() -> None:
                 },
                 verbose=verbose,
             )
-    if write:
+    if write and needs_port:
         new_port = rev_parse(repo, target_port)
         update_ref_record(
             repo,
@@ -705,12 +722,14 @@ def main() -> None:
         to_release=args.to_release,
         verbose=verbose,
     )
-    if args.to_release == "1.3.2":
+    if args.to_release in DUAL_BOARD_RELEASES:
         edk2_release = release_for_edk2_ref(edk2_base)
         candidate = normalize_source_fdf(repo, candidate, edk2_release, args.to_release)
         problems = validate_radxa13_source(repo, candidate, edk2_release, args.to_release)
         if problems:
-            raise ReconstructionError("Radxa 1.3.2 structural preflight failed:\n" + "\n".join(problems))
+            raise ReconstructionError(
+                f"Radxa {args.to_release} structural preflight failed:\n" + "\n".join(problems)
+            )
     print(
         f"[radxa-uplift] unofficial candidate: {candidate} "
         f"(tree {tree_id(repo, candidate)})"
@@ -739,20 +758,22 @@ def main() -> None:
             )
         updates.append((branch_to_ref(target_checkpoint), candidate, target_old))
     line_old = ref_oid(repo, line_ref) or ZERO_OID
-    if line_old != candidate:
+    if maintain_line and line_old != candidate:
         updates.append((branch_to_ref(line_ref), candidate, line_old))
 
     if not write:
         print("dry run; set WRITE=1 to update refs and policy")
         for full_ref, new_oid, old_oid in updates:
             print(f"  {full_ref}: {old_oid} -> {new_oid}")
-        print(
-            "  config/policies.json: "
-            f"line {line} -> Radxa {args.to_release} on {edk2_base}"
-        )
+        if maintain_line:
+            print(
+                "  config/policies.json: "
+                f"line {line} -> Radxa {args.to_release} on {edk2_base}"
+            )
         return
 
-    ensure_target_not_checked_out_dirty(repo, line_ref)
+    if maintain_line:
+        ensure_target_not_checked_out_dirty(repo, line_ref)
     if ref_exists(repo, target_checkpoint):
         ensure_target_not_checked_out_dirty(repo, target_checkpoint)
     transaction_update_refs(repo, updates)
@@ -776,15 +797,16 @@ def main() -> None:
         radxa_ref=target_port,
         preferred_previous_ref=from_checkpoint,
     )
-    update_policy(
-        repo,
-        line=line,
-        line_ref=line_ref,
-        radxa_release=args.to_release,
-        edk2_base=edk2_base,
-        cix_release=cix_release,
-        make_default=truthy(args.make_default),
-    )
+    if maintain_line:
+        update_policy(
+            repo,
+            line=line,
+            line_ref=line_ref,
+            radxa_release=args.to_release,
+            edk2_base=edk2_base,
+            cix_release=cix_release,
+            make_default=truthy(args.make_default),
+        )
     clear_metadata_caches()
 
     render_targets = [

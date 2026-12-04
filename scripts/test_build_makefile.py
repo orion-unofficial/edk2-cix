@@ -275,7 +275,7 @@ print('fixture helper: ' + script, file=sys.stderr)
         )
         self.assertNotIn("unofficial", result.stderr)
 
-    def test_replay_defaults_to_radxa_1_3_2(self) -> None:
+    def test_replay_defaults_to_radxa_1_3_3(self) -> None:
         result = subprocess.run(
             [
                 "make",
@@ -289,7 +289,7 @@ print('fixture helper: ' + script, file=sys.stderr)
             text=True,
         )
         self.assertIn(
-            "Preparing replay-capable source target: edk2-202208/radxa-1.3.2",
+            "Preparing replay-capable source target: edk2-202208/radxa-1.3.3",
             result.stderr,
         )
 

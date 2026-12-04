@@ -26,7 +26,7 @@ classifier; unknown or firmware-affecting paths run all of these gates:
   and enabled; the O6/fixes-on lane then builds a CIX V1.2 source-signed image
   after its stock-payload image and verifies both certificates and BL1 identity;
   and
-- exact replay of stock Radxa 1.2.1, 1.2.2, 1.2.3, 1.2.4, 1.3.0, 1.3.1 and 1.3.2 on
+- exact replay of stock Radxa 1.2.1, 1.2.2, 1.2.3, 1.2.4, 1.3.0, 1.3.1, 1.3.2 and 1.3.3 on
   EDK2 `202208` for O6 and O6N: **14 stock replay builds**.
 
 `firmware_qualification_policy` keeps EDK2 202208 and Radxa 1.2.4 as fixed custom
