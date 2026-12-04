@@ -102,9 +102,9 @@ int main(void) {
   const unsigned reverse[]={0}, nested_fixed[]={2,4,5};
   const unsigned nested_first[]={0,2,4,5};
   const UINT16 ids[][2]={{0x1f2e,0x00c1},{0x1d97,0x5220},{0x20c3,0x3118},{0x1000,0x005d}};
-  assert(sizeof(mPciBadDeviceList)/sizeof(mPciBadDeviceList[0]) == 4);
-  assert(!memcmp(ids, mPciBadDeviceList, sizeof(ids)));
-  for (unsigned bad=0;bad<4;bad++) {
+  assert(sizeof(mPciBadDeviceList)/sizeof(mPciBadDeviceList[0]) == EXPECT_DENIED_IDS);
+  assert(!memcmp(ids, mPciBadDeviceList, sizeof(mPciBadDeviceList)));
+  for (unsigned bad=0;bad<EXPECT_DENIED_IDS;bad++) {
     // All requested sibling orders; exact ROM-size boundary qualifies.
     const char *orders[]={"BA", "AB", "BABA", "AA"};
     for (unsigned t=0;t<4;t++) {
@@ -137,10 +137,10 @@ int main(void) {
   for (unsigned first=0;first<2;first++) {
     init(&root,99,0,0,0); init(&second,98,0,0,0);
     for (unsigned i=0;i<6;i++) init(&p[i],i,0x1234,0x5678,1);
-    p[0].Pci.Hdr.VendorId=first?0x1234:0x1000;
-    p[0].Pci.Hdr.DeviceId=first?0x5678:0x005d;
-    p[1].Pci.Hdr.VendorId=p[3].Pci.Hdr.VendorId=0x1000;
-    p[1].Pci.Hdr.DeviceId=p[3].Pci.Hdr.DeviceId=0x005d;
+    p[0].Pci.Hdr.VendorId=first?0x1234:ids[EXPECT_DENIED_IDS-1][0];
+    p[0].Pci.Hdr.DeviceId=first?0x5678:ids[EXPECT_DENIED_IDS-1][1];
+    p[1].Pci.Hdr.VendorId=p[3].Pci.Hdr.VendorId=ids[EXPECT_DENIED_IDS-1][0];
+    p[1].Pci.Hdr.DeviceId=p[3].Pci.Hdr.DeviceId=ids[EXPECT_DENIED_IDS-1][1];
     PCI_IO_DEVICE bridge1, bridge2;
     init(&bridge1,90,0,0,0); init(&bridge2,91,0,0,0);
     child(&root,&p[0]); child(&root,&bridge1); child(&root,&p[5]);
@@ -164,7 +164,10 @@ def run_logic(text, fixed, expected, should_pass=True):
     cc = shutil.which(os.environ.get('CC', 'cc'))
     if not cc:
         raise AssertionError('C compiler required')
-    unit = (PREAMBLE + f'\n#define _PCD_VALUE_PcdCustomFirmwareFixesEnable {fixed}\n'
+    release = source('VERSION').strip()
+    denied_ids = {'1.3.0': 3, '1.3.1': 3, '1.3.2': 4, '1.3.3': 4}[release]
+    unit = (PREAMBLE + f'\n#define EXPECT_DENIED_IDS {denied_ids}\n'
+            + f'#define _PCD_VALUE_PcdCustomFirmwareFixesEnable {fixed}\n'
             + production(text) + f'\n#define EXPECT_FIXED {expected}\n' + HARNESS)
     with tempfile.TemporaryDirectory(prefix='pci-option-rom-') as directory:
         path = Path(directory)
