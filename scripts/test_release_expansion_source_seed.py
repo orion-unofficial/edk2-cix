@@ -48,6 +48,18 @@ class UnofficialSeedTests(unittest.TestCase):
         self.assertEqual(seed, ("202308", "1.3.1",
                                 source.release_to_branch(source.target("202308", "1.3.1"))))
 
+    def test_dual_board_seed_requires_a_checkpoint_of_the_same_release(self):
+        with patch.object(source, "matrix_release_values", return_value=["202208", "202211"]):
+            for radxa in ("1.3.2", "1.3.3"):
+                with self.subTest(radxa=radxa), patch.object(source, "valid_source") as valid:
+                    retained = source.checkpoint("202208", radxa)
+                    valid.return_value = retained
+                    self.assertEqual(source.unofficial_seed(self.repo, "202211", radxa, self.vendor_seed),
+                                     ("202208", radxa, retained))
+                    valid.assert_called_once_with(self.repo, "202208", radxa)
+                    valid.return_value = None
+                    self.assertIsNone(source.unofficial_seed(self.repo, "202211", radxa, self.vendor_seed))
+
     def test_fallback_and_12x_behavior(self):
         with patch.object(source, "matrix_release_values",
                           return_value=["202208", "202308"]), patch.object(

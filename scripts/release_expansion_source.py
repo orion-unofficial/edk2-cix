@@ -16,7 +16,7 @@ from dsdt_cpu_conflict import (
 )
 from integrate_source_release import manifest_path_for, ported_radxa_source_snapshot, upsert_manifest
 from release_expansion import save
-from radxa13_fdf import normalize_source_fdf
+from radxa13_fdf import DUAL_BOARD_RELEASES, normalize_source_fdf
 from radxa_source_compatibility import adapt_source_libraries, validate_source_libraries
 from render_release_branch import (
     cached_worktree_is_dirty, render_from_plan, validate_release_metadata,
@@ -35,10 +35,13 @@ from radxa13_source_conflicts import (
     INPUTS as RADXA13_CONFLICT_INPUTS, RadxaSourceConflictError,
     validated_overlay_resolution, validated_source_resolution,
 )
-from source_policy import enforce_source_tree_policy
+from source_policy import enforce_no_lfs_pointers, enforce_source_tree_policy
 from uplift_radxa_release import port_candidate
 from validate_release_inputs import input_problems, validate_inputs
 from validate_radxa13_source import validate as validate_radxa13_source
+
+
+RADXA13_RELEASES = ("1.3.0", "1.3.1", *DUAL_BOARD_RELEASES)
 
 
 def checkpoint(edk2: str, radxa: str) -> str:
@@ -62,18 +65,20 @@ def valid_source(repo: Path, edk2: str, radxa: str) -> str | None:
 def unofficial_seed(repo: Path, edk2: str, radxa: str,
                     vendor_seed: tuple[str, str, str] | None) -> tuple[str, str, str] | None:
     """Replay 1.3.x custom changes from the nearest valid checkpoint on that line."""
-    if radxa not in ("1.3.0", "1.3.1"):
+    if radxa not in RADXA13_RELEASES:
         return vendor_seed
     for older in reversed([r for r in matrix_release_values(repo)
                            if version_key(r) < version_key(edk2)]):
         if candidate := valid_source(repo, older, radxa):
             return older, radxa, candidate
+    if radxa in DUAL_BOARD_RELEASES:
+        return None
     return vendor_seed
 
 
 def validate_structural_source(repo: Path, source: str, edk2: str, radxa: str) -> None:
     """Reject a 1.3.x source whose clean merges lost reviewed firmware semantics."""
-    if radxa not in ("1.3.0", "1.3.1"):
+    if radxa not in RADXA13_RELEASES:
         return
     problems = validate_radxa13_source(repo, source, edk2, radxa)
     if problems:
@@ -293,7 +298,7 @@ def finish_registration(repo: Path, journal: Path) -> None:
 
 
 def prepare(repo: Path, edk2: str, radxa: str, journal: Path,
-            resolutions: dict) -> dict:
+            resolutions: dict, *, render: bool = True) -> dict:
     finish_registration(repo, journal)
     check_immutable_refs(repo)
     base = "edk2-stable" + edk2
@@ -349,9 +354,17 @@ def prepare(repo: Path, edk2: str, radxa: str, journal: Path,
         elif old_edk2 == edk2:
             oid = port_candidate(repo, from_release=old_radxa, to_release=radxa,
                                  edk2_base=base, resolved_ref="", verbose=False)
+            if radxa in DUAL_BOARD_RELEASES:
+                port_provenance.update({
+                    "vendor_delta_from": radxa_source_ref(repo, old_radxa, "edk2-stable202208"),
+                    "vendor_delta_to": radxa_source_ref(repo, radxa, "edk2-stable202208"),
+                })
         else:
             oid = ported_radxa_source_snapshot(
                 repo, radxa_source_ref(repo, radxa, old_base), radxa, old_base, base, False)
+        if radxa in DUAL_BOARD_RELEASES:
+            oid = adapt_source_libraries(repo, oid)
+            enforce_no_lfs_pointers(repo, oid, port)
         enforce_source_tree_policy(repo, ref=oid)
         register_new(repo, journal, port, oid, {
             "type": "ported-vendor-source", "vendor": "radxa", "radxa_release": radxa,
@@ -401,7 +414,7 @@ def prepare(repo: Path, edk2: str, radxa: str, journal: Path,
                 new_base_ref=port, label=label, resume_variable="unofficial_ref", verbose=False)
             oid = git(repo, "commit-tree", tree, "-m", message).stdout.strip()
         else:
-            dsdt_journal = _resolution_journal(repo.parent, edk2, radxa)
+            dsdt_journal = _resolution_journal(journal.parent, edk2, radxa)
             resolved = validated_dsdt_resolution(repo, dsdt_journal,
                                                  edk2, radxa, old_source, port)
             if resolved is None:
@@ -412,7 +425,7 @@ def prepare(repo: Path, edk2: str, radxa: str, journal: Path,
                         normalise_source=True, resume_variable="unofficial_ref", verbose=False)
                 except ReconstructionError as error:
                     resolved = resolve_dsdt_worktree(
-                        repo, repo.parent, edk2, radxa, old_source, port, error)
+                        repo, journal.parent, edk2, radxa, old_source, port, error)
             if resolved is not None:
                 tree = resume_source_delta_tree(
                     repo, resolved=resolved, stage="overlay", source_ref=old_source,
@@ -421,7 +434,7 @@ def prepare(repo: Path, edk2: str, radxa: str, journal: Path,
         source = align_release_metadata(repo, candidate=oid, new_port_ref=port,
                                         to_release=radxa, verbose=False)
         source = adapt_source_libraries(repo, source)
-        if radxa in ("1.3.0", "1.3.1"):
+        if radxa in RADXA13_RELEASES:
             source = normalize_source_fdf(repo, source, edk2, radxa)
     else:
         old_source = source
@@ -437,6 +450,12 @@ def prepare(repo: Path, edk2: str, radxa: str, journal: Path,
         })
     entry = synthesise_release_entry(repo, release_to_branch(target(edk2, radxa)))
     validate_inputs(repo, entry)
+    result = {"release": target(edk2, radxa), "source_ref": entry["source_ref"],
+              "source_commit": rev_parse(repo, entry["source_ref"]),
+              "source_tree": tree_id(repo, entry["source_ref"]), "port_ref": port,
+              "port_commit": rev_parse(repo, port)}
+    if not render:
+        return result
     branch = release_to_branch(target(edk2, radxa))
     print(f"[expansion] Rendering and verifying {branch}", flush=True)
     rendered = render_from_plan(repo, branch, entry, False)
@@ -452,11 +471,7 @@ def prepare(repo: Path, edk2: str, radxa: str, journal: Path,
         rendered = rev_parse(repo, rendered_ref)
     else:
         git(repo, "update-ref", "refs/heads/" + rendered_ref, rendered, "0" * 40)
-    return {"release": target(edk2, radxa), "source_ref": entry["source_ref"],
-            "source_commit": rev_parse(repo, entry["source_ref"]),
-            "source_tree": tree_id(repo, entry["source_ref"]), "port_ref": port,
-            "port_commit": rev_parse(repo, port), "rendered_commit": rendered,
-            "rendered_tree": tree_id(repo, rendered)}
+    return {**result, "rendered_commit": rendered, "rendered_tree": tree_id(repo, rendered)}
 
 
 def main() -> None:
