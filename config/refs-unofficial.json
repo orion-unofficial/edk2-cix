@@ -1707,6 +1707,21 @@
       "type": "unofficial-release-checkpoint"
     },
     {
+      "edk2_base": "edk2-stable202405",
+      "immutable": true,
+      "line": "1.3",
+      "object_id": "977eaa69c34e3219f8d56673db8916472622855b",
+      "previous_radxa_source_object_id": "4234954e8cca1b96b56ef44ca79c76e4b17470a1",
+      "previous_unofficial_object_id": "5001bffa80b8647b30845b25a1f594a223fcf19e",
+      "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202402",
+      "radxa_release": "1.3.2",
+      "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202405",
+      "ref": "source/unofficial/1.3.2/edk2-stable202405",
+      "resolution_object_id": "1a1fbd781b1f2d6cd66ad0799604a8abd38c5728",
+      "tree_id": "b7084125a31a848fa93d186de2436df281452d0c",
+      "type": "unofficial-release-checkpoint"
+    },
+    {
       "edk2_base": "edk2-stable202608",
       "immutable": true,
       "line": "1.3",
@@ -1831,6 +1846,21 @@
       "ref": "source/unofficial/1.3.3/edk2-stable202402",
       "resolution_object_id": "8634f5fe24fcc255188b1abd81a06186a0c5a619",
       "tree_id": "f98dfbe45a8a8a2be0812f9817ed19c50a5c4d29",
+      "type": "unofficial-release-checkpoint"
+    },
+    {
+      "edk2_base": "edk2-stable202405",
+      "immutable": true,
+      "line": "1.3",
+      "object_id": "0ef1468688ff79150eb1d3fd36be60c1a60bece6",
+      "previous_radxa_source_object_id": "d66561d0b30ecc182c5494eb8e0e480a823afd1e",
+      "previous_unofficial_object_id": "e36c70ceedab3d9f5455f46f1c763efb90051db1",
+      "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202402",
+      "radxa_release": "1.3.3",
+      "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202405",
+      "ref": "source/unofficial/1.3.3/edk2-stable202405",
+      "resolution_object_id": "c6e5ad07b9c20b4667c82de735551edbf3dda293",
+      "tree_id": "a9f834aab62b6a5dce66b6e64db9ab4030b64c1c",
       "type": "unofficial-release-checkpoint"
     },
     {
