@@ -35,7 +35,7 @@ Optional variables:
   WRITE=0|1     With --refresh, update the audited baseline. Default: 0.
   V=0|1  Print every checked vendor workflow snapshot.
 
-This check compares .github/workflows content in recorded vendor source refs
+This check compares workflows, .github/common/Makefile and debian/rules in recorded vendor refs
 against the audited baselines in config/vendor-workflow-baseline.json. It does
 not run or port vendor workflows. A mismatch means a vendor source update has
 changed workflow content and the build branch CI should be reviewed before the
@@ -64,9 +64,7 @@ def workflow_snapshot(repo: Path, ref: str, workflow_dir: str) -> tuple[str | No
         raise ReconstructionError(f"vendor ref is unavailable locally: {ref}")
     tree_result = git(repo, "rev-parse", "--verify", "--quiet", f"{resolved}:{workflow_dir}", check=False)
     tree = tree_result.stdout.strip() if tree_result.returncode == 0 else None
-    result = git(repo, "ls-tree", "-r", resolved, "--", workflow_dir, check=False)
-    if result.returncode != 0:
-        return tree, {}
+    result = git(repo, "ls-tree", "-r", resolved, "--", workflow_dir, ".github/common/Makefile", "debian/rules")
     blobs: dict[str, str] = {}
     for line in result.stdout.splitlines():
         if "\t" not in line:
@@ -74,7 +72,7 @@ def workflow_snapshot(repo: Path, ref: str, workflow_dir: str) -> tuple[str | No
         meta, path = line.split("\t", 1)
         parts = meta.split()
         if len(parts) >= 3 and parts[1] == "blob":
-            blobs[path] = parts[2]
+            blobs[path] = parts[2] if path.startswith(workflow_dir + "/") else f"{parts[0]} {parts[2]}"
     return tree, blobs
 
 

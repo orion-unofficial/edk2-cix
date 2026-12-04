@@ -10,7 +10,8 @@
       "release": {
         "description": "Latest upstream EDK2 stable release tag",
         "mode": "strict",
-        "tag_pattern": "^refs/tags/edk2-stable(?P<version>\\d{6}(?:\\.\\d+)?)$"
+        "tag_pattern": "^refs/tags/edk2-stable(?P<version>\\d{6}(?:\\.\\d+)?)$",
+        "check_stable_inventory": true
       },
       "commits": {
         "description": "Upstream EDK2 master branch head",
@@ -92,14 +93,14 @@
         "description": "Latest CIX bios community release commit",
         "kind": "release_subject",
         "mode": "strict",
-        "ref": "refs/heads/cix_p1_community_dev",
+        "ref": "refs/heads/cix_p1_dev",
         "scan_depth": 64,
         "subject_pattern": "^CIX P1 BIOS Community V(?P<version>\\d+(?:\\.\\d+)*) base on O6 Ecosystem Board$"
       },
       "commits": {
-        "description": "CIX bios development branch head",
         "mode": "advisory",
-        "ref": "refs/heads/cix_p1_community_dev"
+        "ref": "refs/heads/cix_p1_dev",
+        "description": "Current CIX BIOS development and release-candidate head"
       }
     },
     {
@@ -352,6 +353,59 @@
         "description": "Latest Nix source release tag",
         "mode": "advisory",
         "tag_pattern": "^refs/tags/(?P<version>\\d+\\.\\d+(?:\\.\\d+)?)$"
+      }
+    },
+    {
+      "id": "radxa-edk2",
+      "description": "Radxa edk2 component development",
+      "remote": "radxa-edk2",
+      "local": {
+        "type": "radxa-gitlink",
+        "component": "edk2"
+      },
+      "commits": {
+        "mode": "advisory",
+        "ref": "refs/heads/cix_p1_dev_2026q2"
+      }
+    },
+    {
+      "id": "radxa-edk2-platforms",
+      "description": "Radxa edk2-platforms component development",
+      "remote": "radxa-edk2-platforms",
+      "local": {
+        "type": "radxa-gitlink",
+        "component": "edk2-platforms"
+      },
+      "commits": {
+        "mode": "advisory",
+        "ref": "refs/heads/cix_p1_dev_2026q2"
+      }
+    },
+    {
+      "id": "radxa-edk2-non-osi",
+      "description": "Radxa edk2-non-osi component development",
+      "remote": "radxa-edk2-non-osi",
+      "local": {
+        "type": "radxa-gitlink",
+        "component": "edk2-non-osi"
+      },
+      "commits": {
+        "mode": "advisory",
+        "ref": "refs/heads/cix_p1_dev_2026q2"
+      }
+    },
+    {
+      "id": "acpica",
+      "description": "Compiler used for maintained ASL",
+      "remote": "acpica",
+      "local": {
+        "type": "file-regex",
+        "path": "scripts/ensure_iasl.sh",
+        "pattern": "^acpica_release=\"(?P<version>[0-9]{8})\"$"
+      },
+      "release": {
+        "mode": "advisory",
+        "tag_pattern": "^refs/tags/(?P<version>[0-9]{8})$"
       }
     }
   ],

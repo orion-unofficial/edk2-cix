@@ -336,6 +336,15 @@ def local_state(repo: Path, check: dict[str, Any]) -> LocalState:
         state = local_arm_release(repo, str(local["component"]))
     elif local_type == "radxa-release":
         state = local_radxa_release(repo)
+    elif local_type == "radxa-gitlink":
+        release = local_radxa_release(repo)
+        vendor, = (r for r in ref_manifest_records(repo, RADXA_REFS_MANIFEST)
+                   if r.get("type") == "vendor-source" and r.get("radxa_release") == release.version)
+        path = "src/" + local["component"]
+        oid = vendor.get("upstream_gitlinks", {}).get(path)
+        if not oid:
+            raise ReconstructionError(f"missing {path} gitlink for Radxa {release.version}")
+        state = LocalState(label=f"Radxa {release.version} {path}", object_id=oid)
     elif local_type == "radxa-vendor-upstream-ref":
         state = local_radxa_release(repo)
         if not state.object_id:
@@ -374,6 +383,23 @@ def latest_remote_tag(refs: list[RemoteRef], pattern: str) -> LocalState | None:
         return None
     _key, version, label, oid = sorted(candidates)[-1]
     return LocalState(label=label, version=version, object_id=oid)
+
+
+def stable_tag_differences(recorded: dict[str, str], refs: list[RemoteRef]) -> list[str]:
+    published = {item.ref.removeprefix("refs/tags/"): item.oid for item in refs
+                 if re.fullmatch(r"refs/tags/edk2-stable[0-9]{6}(?:\.[0-9]+)?", item.ref)
+                 and item.ref >= "refs/tags/edk2-stable202208"}
+    peeled = {item.ref.removeprefix("refs/tags/").removesuffix("^{}"): item.oid
+              for item in refs if item.ref.endswith("^{}")}
+    differences = []
+    for tag in sorted(recorded.keys() | published.keys()):
+        if tag not in recorded:
+            differences.append(f"missing local {tag}")
+        elif tag not in published:
+            differences.append(f"missing upstream {tag}")
+        elif recorded[tag] != peeled.get(tag, published[tag]):
+            differences.append(f"upstream object differs for {tag}")
+    return differences
 
 
 def remote_branch_head(refs: list[RemoteRef], ref: str) -> LocalState | None:
@@ -792,6 +818,12 @@ def evaluate_comparison(
                     "remote has no matching tags",
                 )
             status, detail = compare_tag(local, remote)
+            if comparison.get("check_stable_inventory"):
+                releases = load_json(repo, f"config/{EDK2_REFS_MANIFEST}")["releases"]
+                recorded = {r["edk2_ref"]: r["components"]["edk2"]["object_id"] for r in releases}
+                differences = stable_tag_differences(recorded, refs)
+                if differences:
+                    status, detail = "stale", "; ".join(differences)
         elif kind == "branch_head":
             remote_ref = str(comparison["ref"])
             refs = ls_remote(repo, remote_key, snapshot, verbose, remote_ref)
@@ -882,6 +914,12 @@ def evaluate_comparison(
                     "remote has no matching container image tags",
                 )
             status, detail = compare_tag(local, remote)
+            if comparison.get("check_stable_inventory"):
+                releases = load_json(repo, f"config/{EDK2_REFS_MANIFEST}")["releases"]
+                recorded = {r["edk2_ref"]: r["components"]["edk2"]["object_id"] for r in releases}
+                differences = stable_tag_differences(recorded, refs)
+                if differences:
+                    status, detail = "stale", "; ".join(differences)
     except ReconstructionError as exc:
         return UpstreamVersionResult(
             check_id,

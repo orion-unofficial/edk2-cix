@@ -125,11 +125,11 @@ class GitHubWorkflowTests(unittest.TestCase):
 
         self.assertIn("EDK2_CIX_WORKTREE_NAMESPACE: replay-${{ matrix.board }}", replay)
         self.assertIn(
-            'artifact_root="${RUNNER_TEMP}/ci-artifacts/${{ matrix.board }}"',
+            'artifact_root="${RUNNER_TEMP}/ci-artifacts/${FIRMWARE_BOARD}"',
             replay,
         )
         self.assertIn('path: ${{ runner.temp }}/ci-artifacts/**', replay)
-        self.assertIn('[[ -z "${FIRMWARE_CACHE:-}" || -z "${FIRMWARE_WORKTREE:-}" ]]', replay)
+        self.assertIn('[[ ! -s "${RUNNER_TEMP}/replay-worktree" ]]', replay)
         self.assertIn("EDK2_CIX_WORKTREE_NAMESPACE: metadata", secure_boot)
         self.assertIn(
             "EDK2_CIX_WORKTREE_NAMESPACE: >-\n"
@@ -147,10 +147,13 @@ class GitHubWorkflowTests(unittest.TestCase):
         self.assertIn("strategy:\n      fail-fast: false\n      max-parallel: 2", secure_boot)
 
     def test_bl1_reports_use_host_storage_and_native_permission_coverage(self) -> None:
-        for name in ("deterministic-replay.yaml", "secure-boot-audit.yaml"):
-            text = (REPO_ROOT / ".github/workflows" / name).read_text()
-            self.assertEqual(text.count("--report .cache/edk2-cix/qualification/bootloader1-validation.json"), 2)
-            self.assertIn('cp .cache/edk2-cix/qualification/bootloader1-validation.json "${artifact_root}/"', text)
+        secure_boot = (REPO_ROOT / ".github/workflows/secure-boot-audit.yaml").read_text()
+        self.assertEqual(secure_boot.count("--report .cache/edk2-cix/qualification/bootloader1-validation.json"), 2)
+        self.assertIn('cp .cache/edk2-cix/qualification/bootloader1-validation.json "${artifact_root}/"', secure_boot)
+        replay = (REPO_ROOT / ".github/workflows/deterministic-replay.yaml").read_text()
+        self.assertIn('REPLAY_BL1_REPORT="${RUNNER_TEMP}/bootloader1-validation.json"', replay)
+        self.assertIn('test -s "${bl1_report}"', replay)
+        self.assertIn('cp "${bl1_report}" "${artifact_root}/"', replay)
         source_model = (REPO_ROOT / ".github/workflows/build-branch-ci.yaml").read_text()
         self.assertIn("assert os.geteuid() != 0", source_model)
         self.assertIn("python3 -m unittest discover -s scripts -p test_bl1_report_permissions.py", source_model)
@@ -194,7 +197,8 @@ class GitHubWorkflowTests(unittest.TestCase):
 
         self.assertIn("scripts/build_profiles.py --profile upstream --field replay_version", text)
         self.assertIn('source_target="${REPLAY_SOURCE_TARGET:-edk2-202208/radxa-$replay_version}"', text)
-        self.assertIn('RELEASE="${{ needs.resolve-release.outputs.source_target }}"', text)
+        self.assertIn('SOURCE_TARGET: ${{ needs.resolve-release.outputs.source_target }}', text)
+        self.assertIn('REPLAY_SOURCE_TARGET="${SOURCE_TARGET}"', text)
         self.assertNotIn("1.3.2", text)
         self.assertNotIn("unofficial-1.2.1", text)
 
@@ -203,12 +207,14 @@ class GitHubWorkflowTests(unittest.TestCase):
             encoding="utf-8"
         )
 
-        self.assertEqual(text.count('make -C "${FIRMWARE_WORKTREE}" deterministic-replay'), 1)
+        self.assertEqual(text.count('make deterministic-replay V=1'), 1)
+        self.assertIn('REPLAY_CHECK_BASELINES=1', text)
+        self.assertIn('if-no-files-found: error', text)
         self.assertNotIn("buildbox-audit-final-image-manifest", text)
         self.assertNotIn("buildbox-audit-acpi-regression", text)
         self.assertNotIn("scripts/audit_final_image_manifest.py", text)
         self.assertIn('report_root="${FIRMWARE_WORKTREE}/build-validation"', text)
-        self.assertIn('--report-root "${report_root}"', text)
+        self.assertIn('--report-root "${artifact_root}/build-validation"', text)
 
     def test_local_docs_use_the_reproducible_container_path(self) -> None:
         text = (REPO_ROOT / ".github" / "workflows" / "build-docs.yaml").read_text(encoding="utf-8")

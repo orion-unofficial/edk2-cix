@@ -38,8 +38,15 @@ log = Path(__file__).with_name("engine.jsonl")
 with log.open("a") as f:
     print(json.dumps(args), file=f)
 state = json.loads(state_file.read_text()) if state_file.exists() else {}
-if args[:2] == ["image", "inspect"]:
-    print("fixture-image")
+if args[0] == "build":
+    if "--iidfile" in args:
+        Path(args[args.index("--iidfile") + 1]).write_text("sha256:" + "b" * 64)
+    sys.exit(0)
+elif args[:2] == ["image", "inspect"]:
+    if any(".RepoDigests" in arg for arg in args):
+        print("debian@sha256:" + "a" * 64)
+    else:
+        print("fixture-image")
 elif args[:2] == ["container", "inspect"]:
     sys.exit(0 if args[-1] in state else 1)
 elif args[0] == "inspect":
@@ -56,6 +63,9 @@ elif args[0] == "inspect":
         label = re.search(r'"([^"]+)"', query)
         print(container["labels"].get(label[1], "") if label else "fixture-image")
 elif args[0] == "run":
+    if "--rm" in args:
+        print("fixture tool identities")
+        sys.exit(0)
     mounts, labels = {}, {}
     for i, arg in enumerate(args[:-1]):
         if arg == "-v":
@@ -105,7 +115,7 @@ elif args[0] == "exec":
         if certs.startswith("/"):
             assert mapped(certs).is_dir(), certs
         (raw / "cix_flash_all.bin").write_text(values["ARTEFACT_MODE"] + "/" + values.get("ENABLE_FIRMWARE_FIXES", ""))
-elif args[0] not in ("info", "version"):
+elif args[0] not in ("info", "version", "pull"):
     sys.exit(f"unexpected fixture runtime command: {args}")
 ''')
     engine.chmod(0o755)
@@ -304,15 +314,13 @@ class NativeMakeBridgeTests(unittest.TestCase):
                                    Path('/host/firmware'), env)
         self.assertEqual(selected['EDK2_CIX_BUILDBOX_IMAGE'], env['EDK2_CIX_BUILDBOX_IMAGE_OVERRIDE'])
 
-    def test_host_cache_stats_filter_lifecycle_logs_using_the_retained_formatter(self):
+    def test_host_cache_stats_filter_lifecycle_logs_without_source_helpers(self):
         with tempfile.TemporaryDirectory(prefix='host-variant-stats-') as directory:
             root = Path(directory)
             (root / 'scripts').mkdir()
             runner = root / 'scripts/run_in_buildbox.sh'
             runner.write_text('#!/bin/bash\nprintf "[buildbox] ready\\n{\\"cache_miss\\":3}\\n"\n')
             runner.chmod(0o755)
-            (root / 'scripts/format_ccache_stats.py').write_bytes(show_file(
-                ROOT, 'source/unofficial/1.3.1/edk2-stable202608', 'scripts/format_ccache_stats.py'))
             env = {key: value for key, value in os.environ.items() if key != 'EDK2_CIX_IN_BUILDBOX'}
             env.update(EDK2_CIX_HOST_VARIANTS='1', EDK2_CIX_FIRMWARE_ROOT=str(root),
                        EDK2_CIX_BUILD_INFRA_ROOT=str(root), EDK2_CIX_VARIANT_WORKSPACE='/workspaces/firmware')
@@ -324,14 +332,14 @@ class NativeMakeBridgeTests(unittest.TestCase):
 
     def test_legacy_goals_keep_flags_and_variable_arguments_exact(self):
         args = ['-j2', 'buildbox-firmware-stage', 'CCACHE_DIR=/cache with spaces', 'STMM=vendor']
-        self.assertEqual(native_make_command(args, Path('/firmware')),
+        self.assertEqual(native_make_command(args),
                          ['/usr/bin/make', '-j2', 'firmware-stage', *args[2:]])
 
-    def test_legacy_json_stats_use_the_selected_firmware_helper(self):
+    def test_legacy_json_stats_use_the_build_owned_helper(self):
         args = ['-C', 'firmware', 'buildbox-ccache-stats', 'CCACHE_STATS_FORMAT=json',
                 'CCACHE_DIR=/cache with spaces', 'CCACHE_BIN=/tools/ccache']
-        self.assertEqual(native_make_command(args, Path('/workspace')), [
-            sys.executable, '/workspace/firmware/scripts/ccache_stats.py',
+        self.assertEqual(native_make_command(args), [
+            sys.executable, str(ROOT / 'scripts/ccache_stats.py'),
             '--cache-dir', '/cache with spaces', '--ccache-bin', '/tools/ccache'])
 
     def test_recursive_make_never_runs_the_legacy_container_target(self):

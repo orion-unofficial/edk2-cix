@@ -57,7 +57,13 @@ class StmmCiTests(unittest.TestCase):
     def test_case_selection_requires_an_available_exact_key(self):
         selected = '202608-radxa-1.3.1'
         self.assertEqual(ci.selected_case_keys(self.policy, 'maintained', selected), [selected])
-        self.assertEqual(len(ci.selected_case_keys(self.policy, 'maintained')), 4)
+        primaries = {'202608-radxa-1.2.4', '202608-radxa-1.3.2'}
+        self.assertEqual(set(ci.selected_case_keys(self.policy, 'maintained')) - primaries, {
+            edk2 + '-radxa-1.3.1' for edk2 in ('202208', '202411', '202502', '202608')})
+        for key in primaries:
+            self.assertEqual(ci.selected_case_keys(self.policy, 'maintained', key), [key])
+            with self.assertRaisesRegex(ValueError, 'unavailable'):
+                ci.selected_case_keys(self.policy, 'candidate', key)
         self.assertEqual(len(ci.selected_case_keys(self.policy, 'candidate')), 3)
         for selection, invalid in [('maintained', '202608'), ('maintained', ' '),
                                    ('candidate', '202502-radxa-1.3.1')]:
@@ -66,7 +72,7 @@ class StmmCiTests(unittest.TestCase):
                     ci.selected_case_keys(self.policy, selection, invalid)
 
     def test_single_case_summary_requires_that_case_and_preserves_full_matrix(self):
-        last = self.policy['cases'][-1]['key']
+        last = ci.selected_case_keys(self.policy, 'candidate')[-1]
         result = self.result()
         deps = {'plan': 'success', 'cases': 'success', 'download': 'success'}
         with patch.object(ci, 'subject', return_value=self.identity):
@@ -239,7 +245,7 @@ class StmmCiTests(unittest.TestCase):
                 ci.save(config / 'refs-cix.json', {'refs': components})
                 with self.assertRaisesRegex(ValueError, 'component manifest mismatch'):
                     ci.subject(self.policy, self.case, 'maintained')
-        self.assertEqual(set(result['helpers']), {'stmm_ci.py'})
+        self.assertEqual(set(result['helpers']), {'stmm_ci.py', 'stmm_release_inputs.py'})
         self.assertEqual(set(result['test_suite']), {'test_stmm_ci.py'})
 
     def test_native_identity_covers_every_required_test(self):
@@ -432,6 +438,23 @@ class CompilerImageTests(unittest.TestCase):
         result = json.loads((output / 'result.json').read_text())
         self.assertEqual(result['criteria']['native-compile'], 'passed')
         self.assertEqual(result['qualification'], 'incomplete')
+
+    def test_native_output_binds_the_firmware_and_vendor_service_releases(self):
+        native = self.output / 'native'
+        native.mkdir()
+        fd = bytes(2 * 1024 * 1024)
+        (native / 'BL32_AP_MM.fd').write_bytes(fd)
+        (native / 'compiler.txt').write_text('gcc fixture')
+        binding = {'vendor_service_release': '1.3.1', 'vendor_fd_sha256': 'a' * 64}
+        identity = {'radxa': '1.3.2', 'dependencies': {'vendor_service': binding}}
+        profile = {'radxa_release': '1.3.2', 'vendor_service': binding}
+        build = {'status': 'built-not-qualified', 'fd_sha256': ci.sha(fd), 'profile': profile,
+                 'compiler': 'gcc fixture', 'vendor': {'radxa_release': '1.3.1', 'source_fd_sha256': 'a' * 64}}
+        ci.save(native / 'profile.json', profile)
+        ci.validate_native_output(self.output, build, identity)
+        build['vendor']['radxa_release'] = '1.3.2'
+        with self.assertRaisesRegex(ValueError, 'native vendor service'):
+            ci.validate_native_output(self.output, build, identity)
 
     def test_summary_rejects_rehashed_but_wrong_local_compiler_probe(self):
         image, _ = self.prepare(retained=self.id)

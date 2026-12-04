@@ -1,5 +1,9 @@
 {
   "remotes": {
+    "acpica": {
+      "type": "upstream",
+      "url": "https://github.com/acpica/acpica.git"
+    },
     "arm-op-tee": {
       "component": "op-tee",
       "type": "upstream",
@@ -44,13 +48,6 @@
       "url": "https://github.com/cixtech/cix_opensource__arm-trusted-firmware.git",
       "vendor": "cix"
     },
-    "ghcr-catthehacker-ubuntu": {
-      "component": "ubuntu",
-      "registry": "ghcr.io",
-      "repository": "catthehacker/ubuntu",
-      "type": "container-image",
-      "url": "https://github.com/catthehacker/docker_images/pkgs/container/ubuntu"
-    },
     "edk2": {
       "component": "edk2",
       "type": "upstream",
@@ -67,6 +64,13 @@
       "note": "This remote does not publish edk2-stableYYYYMM tags; release mappings must be recorded explicitly when selected.",
       "type": "upstream",
       "url": "https://github.com/tianocore/edk2-platforms.git"
+    },
+    "ghcr-catthehacker-ubuntu": {
+      "component": "ubuntu",
+      "registry": "ghcr.io",
+      "repository": "catthehacker/ubuntu",
+      "type": "container-image",
+      "url": "https://github.com/catthehacker/docker_images/pkgs/container/ubuntu"
     },
     "github-actions-checkout": {
       "component": "checkout",
@@ -107,9 +111,27 @@
       "type": "container-base",
       "url": "https://github.com/NixOS/nix.git"
     },
+    "radxa-edk2": {
+      "component": "edk2",
+      "type": "vendor-component",
+      "url": "https://github.com/radxa/edk2.git",
+      "vendor": "radxa"
+    },
     "radxa-edk2-cix": {
       "type": "vendor-superproject",
       "url": "https://github.com/radxa-pkg/edk2-cix.git",
+      "vendor": "radxa"
+    },
+    "radxa-edk2-non-osi": {
+      "component": "edk2-non-osi",
+      "type": "vendor-component",
+      "url": "https://github.com/radxa/edk2-non-osi.git",
+      "vendor": "radxa"
+    },
+    "radxa-edk2-platforms": {
+      "component": "edk2-platforms",
+      "type": "vendor-component",
+      "url": "https://github.com/radxa/edk2-platforms.git",
       "vendor": "radxa"
     }
   }

@@ -12,10 +12,11 @@ from test_support import commit_all, git, load_function_tests, require, switch_o
 from check_vendor_workflow_drift import refresh_missing_refs, workflow_snapshot
 
 
-def create_vendor_ref(repo: Path, release: str, workflow: str) -> str:
+def create_vendor_ref(repo: Path, release: str, workflow: str, rules: str = "original") -> str:
     ref = f"source/vendor/radxa/{release}/edk2-stable202208"
     switch_orphan(repo, ref)
     write_file(repo, ".github/workflows/release.yaml", workflow)
+    write_file(repo, "debian/rules", rules)
     commit_all(repo, f"vendor {release}")
     return ref
 
@@ -31,7 +32,7 @@ def test_refresh_groups_identical_workflows_and_preserves_review_boundaries() ->
 
         first = create_vendor_ref(repo, "1.0.0", "name: release v1\n")
         second = create_vendor_ref(repo, "1.0.1", "name: release v1\n")
-        third = create_vendor_ref(repo, "1.1.0", "name: release v2\n")
+        third = create_vendor_ref(repo, "1.1.0", "name: release v1\n", rules="changed")
         git(repo, "switch", "build")
 
         tree, paths = workflow_snapshot(repo, first, ".github/workflows")

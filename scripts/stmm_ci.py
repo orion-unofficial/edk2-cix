@@ -16,9 +16,11 @@ import shutil
 import subprocess
 import sys
 
+from stmm_release_inputs import COMPATIBILITY_REF, vendor_inputs
+
 ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / 'config/stmm-ci.json'
-HELPERS = ('stmm_ci.py',)
+HELPERS = ('stmm_ci.py', 'stmm_release_inputs.py')
 TESTS = ('test_stmm_ci.py',)
 NATIVE_HELPERS = ('qualify_stmm_releases.py', 'stmm_release_platform.py',
                   'stmm_release_port.py', 'stmm_vendor_control.py', 'reconstruction_common.py',
@@ -126,6 +128,11 @@ def subject(policy: dict, case: dict, selection: str, stage: str = 'preflight') 
                     for name in ('edk2', 'edk2-platforms', 'edk2-non-osi')}
     component = components['stmm']['commit']
     dependencies['platform'] = git('rev-parse', component + ':CixStandaloneMmPkg')
+    vendor = vendor_inputs(ROOT, source, dependencies['platform'], case['radxa'], case['edk2'])
+    if vendor:
+        if git('rev-parse', COMPATIBILITY_REF) != vendor['compatibility_commit']:
+            raise ValueError('STMM compatibility ref moved; review and repin')
+        dependencies['vendor_service'] = vendor
     dependencies['optee'] = components['optee']
     # Preflight must be publishable without the unintegrated native helper WIP.
     dependencies['native_dsc_blob'] = git('rev-parse', source + ':' + NATIVE_DSC)
@@ -176,6 +183,8 @@ def compile_native(policy: dict, identity: dict, output: Path, *, build_compiler
     case = {'edk2': identity['edk2'], 'radxa': identity['radxa'],
             'firmware_commit': identity['source']['commit'], 'edk2_tree': deps['edk2'],
             'platform_tree': deps['platform'], 'crypto_header': deps['crypto_header']}
+    if 'vendor_service' in deps:
+        case['vendor_service'] = deps['vendor_service']
     directory = output / 'native'
     directory.mkdir()
     try:
@@ -195,7 +204,7 @@ def compile_native(policy: dict, identity: dict, output: Path, *, build_compiler
     return result
 
 
-def validate_native_output(output: Path, build: dict) -> None:
+def validate_native_output(output: Path, build: dict, identity: dict) -> None:
     native = output / 'native'
     fd = native / 'BL32_AP_MM.fd'
     if (build['status'] != 'built-not-qualified' or fd.stat().st_size != 2 * 1024 * 1024
@@ -203,6 +212,12 @@ def validate_native_output(output: Path, build: dict) -> None:
             or json.loads((native / 'profile.json').read_text()) != build['profile']
             or (native / 'compiler.txt').read_text() != build['compiler']):
         raise ValueError('native compiler returned incomplete or mismatched output')
+    binding = identity.get('dependencies', {}).get('vendor_service')
+    if binding and (build['profile'].get('vendor_service') != binding
+                    or build['profile'].get('radxa_release') != identity['radxa']
+                    or build['vendor']['radxa_release'] != binding['vendor_service_release']
+                    or build['vendor']['source_fd_sha256'] != binding['vendor_fd_sha256']):
+        raise ValueError('native vendor service differs from the verified firmware inputs')
 
 
 def run_case(policy: dict, key: str, selection: str, stage: str, output: Path, *,
@@ -222,7 +237,7 @@ def run_case(policy: dict, key: str, selection: str, stage: str, output: Path, *
                 raise ValueError('maintained native integration missing; compile cannot qualify this source')
             result['build'] = compile_native(policy, identity, output, build_compiler=build_compiler,
                                              local_compiler_image=local_compiler_image)
-            validate_native_output(output, result['build'])
+            validate_native_output(output, result['build'], identity)
             result['criteria']['native-compile'] = 'passed'
     except (ValueError, KeyError, StopIteration, OSError, subprocess.SubprocessError) as exc:
         result['status'] = 'blocked' if isinstance(exc, (ValueError, KeyError, StopIteration)) else 'failed'
@@ -305,7 +320,7 @@ def aggregate(policy: dict, selection: str, stage: str, directory: Path, job_res
                     if (not BUILD_EVIDENCE <= row['evidence_sha256'].keys()
                             or (path.parent / 'compiler-iid.txt').read_text().strip() != image['requested']):
                         raise ValueError('compiler build evidence differs')
-                validate_native_output(path.parent, row['build'])
+                validate_native_output(path.parent, row['build'], row['subject'])
                 debug = json.loads((path.parent / 'debug-sha256.json').read_text())
                 for name, digest in debug.items():
                     artifact = (path.parent / name).resolve()

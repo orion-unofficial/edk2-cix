@@ -752,6 +752,11 @@
       "object_id": "df2db60fc66f163c6be16299e6d0cfe7cda6c463",
       "ref": "source/vendor/radxa/1.3.3/edk2-stable202208",
       "tree_id": "332a2acd478e448df03d9e3f813890eade625711",
+      "upstream_gitlinks": {
+        "src/edk2": "39c4bb1d67e842b64cfab75a674b9620c2c45acd",
+        "src/edk2-non-osi": "4e99786e4caaf531bb9b04f097a018917463ae81",
+        "src/edk2-platforms": "86821803b0730860b5e4f32b112f46bc259fd602"
+      },
       "upstream_ref": "a76e336d08e7971a705749c1cb0e24ab91d18586"
     }
   ]

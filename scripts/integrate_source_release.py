@@ -531,10 +531,20 @@ def manifest_record(repo: Path, target: str, **extra: str) -> dict:
     return record
 
 
-def operation_manifest_metadata(repo: Path, source: str, meta: dict[str, str]) -> dict[str, str]:
+def operation_manifest_metadata(repo: Path, source: str, meta: dict[str, str]) -> dict:
     record_meta = {key: value for key, value in meta.items() if not key.startswith("_")}
     if meta.get("type") == "vendor-source" and source and not source.startswith("<"):
         record_meta.setdefault("upstream_ref", rev_parse(repo, source))
+        components = git(repo, "ls-tree", source + ":src", check=False)
+        if components.returncode == 0:
+            links = {}
+            for line in components.stdout.splitlines():
+                metadata, name = line.split("\t", 1)
+                mode, kind, oid = metadata.split()
+                if (mode, kind) == ("160000", "commit"):
+                    links["src/" + name] = oid
+            if links:
+                record_meta["upstream_gitlinks"] = links
     return record_meta
 
 

@@ -27,7 +27,7 @@ class BuildMakefileTests(unittest.TestCase):
         dispatcher.write_text("""import os, pathlib, sys
 script = sys.argv[1]
 name = pathlib.Path(script).name
-if name in {'render_release_branch.py', 'prepare_release_worktree.py'} or (
+if script == '-c' or name in {'render_release_branch.py', 'prepare_release_worktree.py'} or (
         name == 'mirror_build_outputs.py' and os.environ.get('FIXTURE_REAL_MIRROR') == '1'):
     os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
 if pathlib.Path(script).name == 'validate_build_variables.py':
@@ -49,6 +49,8 @@ print('fixture helper: ' + script, file=sys.stderr)
             runner = repo / ".cache/buildbox-runner.sh"
             runner.write_text('#!/bin/bash\n[ "$1" != --check-workspace ] || exit 0\nexec "$1" -C "$EDK2_CIX_FIRMWARE_ROOT" "${@:2}"\n')
             runner.chmod(0o755)
+            if target in ("deterministic-replay", "rolling-bookworm-replay"):
+                env["EDK2_CIX_CONTAINER_RUNTIME"] = str(fake_buildbox_engine(repo / ".cache"))
         else:
             env.update(EDK2_CIX_CONTAINER_RUNTIME=str(engine), FIXTURE_REAL_MIRROR="1")
         certs = repo / ".cache/certs"
@@ -165,7 +167,7 @@ print('fixture helper: ' + script, file=sys.stderr)
                 (cache / name).mkdir(parents=True)
                 (cache / name / 'buildbox-name').write_text(f'{name}-fixture\n')
             result = self.run_rendered_fixture(repo, 'deterministic-replay', '0',
-                                               options=(f'FIRMWARE_CACHE_ROOT={cache}',))
+                                               options=(f'FIRMWARE_CACHE_ROOT={cache}', 'BUILDBOX_PLATFORM=linux/amd64'))
             self.assertEqual(result.returncode, 0, result.stderr)
             replay = cache / 'buildbox-replay'
             fields = (repo / '.cache/cache-args').read_text().splitlines()
@@ -173,10 +175,64 @@ print('fixture helper: ' + script, file=sys.stderr)
                 str(replay / 'fiptool/.buildbox-distro'), str(cache / 'build-validation'),
                 str(replay / 'tmp'), str(replay / 'replay/O6-1.3.1'), str(replay),
                 '/hosttmp/ccache', '/hosttmp/ccache-toolchain', str(replay / 'buildbox-name'), '',
+                'edk2-cix-replay-bookworm:20260406-amd64', '',
             ])
+            self.assertNotIn('fixture standalone image preparation', result.stderr)
+            commands = [json.loads(line) for line in (repo / '.cache/engine.jsonl').read_text().splitlines()]
+            build, = [cmd for cmd in commands if cmd[0] == 'build']
+            self.assertIn('REPLAY_HOST_ARCH=amd64', build)
+            self.assertIn('SNAPSHOT_TIMESTAMP=20260406T235959Z', build)
+            self.assertEqual(Path(build[-1]), (repo / 'containers/replay-bookworm').resolve())
             self.assertTrue((replay / 'locks/repo-build.lock').is_file())
             for name in names:
                 self.assertEqual((cache / name / 'buildbox-name').read_text(), f'{name}-fixture\n')
+
+    def test_rolling_replay_uses_its_own_worktree_and_provenance(self):
+        with rendering_fixture() as repo:
+            cache = (repo / '.cache/cache with spaces').resolve()
+            package = repo / '.cache/fixture-package.deb'
+            package.parent.mkdir()
+            package.write_bytes(b'fixture vendor release')
+            pinned = self.run_rendered_fixture(repo, 'deterministic-replay', '0',
+                                               options=(f'FIRMWARE_CACHE_ROOT={cache}', 'BUILDBOX_PLATFORM=linux/amd64'))
+            self.assertEqual(pinned.returncode, 0, pinned.stderr)
+            pinned_worktree = (repo / '.cache/delegated').read_text().splitlines()[0]
+            result = self.run_rendered_fixture(repo, 'rolling-bookworm-replay', '0', exit_code=37,
+                                               options=(f'FIRMWARE_CACHE_ROOT={cache}', 'BUILDBOX_PLATFORM=linux/arm64',
+                                                        f'REPLAY_INPUT={package}'))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('Error 37', result.stderr)
+            self.assertNotIn('fixture standalone image preparation', result.stderr)
+            self.assertNotIn('fixture helper: scripts/mirror_build_outputs.py', result.stderr)
+            worktree = (repo / '.cache/delegated').read_text().splitlines()[0]
+            self.assertNotEqual(worktree, pinned_worktree)
+            self.assertIn('/rolling-bookworm/', worktree)
+            replay = cache / 'buildbox-replay-rolling-bookworm'
+            identity = 'sha256:' + 'b' * 64
+            report, = (replay / 'build-validation').glob('O6-1.3.1.*/environment.txt')
+            evidence = report.read_text()
+            self.assertIn('base=debian@sha256:' + 'a' * 64, evidence)
+            self.assertIn('image_id=' + identity, evidence)
+            self.assertIn('fixture tool identities', evidence)
+            self.assertIn('replay_exit=2', evidence)  # GNU Make preserves failure as its own exit status.
+            fields = (repo / '.cache/cache-args').read_text().splitlines()
+            self.assertEqual(fields[1], str(report.parent))
+            self.assertEqual(fields[4], str(replay))
+            self.assertEqual(fields[-2:], [identity, 'firmware'])
+            self.assertTrue((cache / 'buildbox-replay/locks/repo-build.lock').is_file())
+            self.assertTrue((replay / 'locks/repo-build.lock').is_file())
+            commands = [json.loads(line) for line in (repo / '.cache/engine.jsonl').read_text().splitlines()]
+            build, = [cmd for cmd in commands if cmd[0] == 'build' and '--no-cache' in cmd]
+            self.assertIn('BASE_IMAGE=debian@sha256:' + 'a' * 64, build)
+            self.assertIn('REPLAY_HOST_ARCH=arm64', build)
+            self.assertIn('edk2-cix-replay-rolling-bookworm:arm64', build)
+
+    def test_rolling_replay_requires_a_reference_even_when_offline(self):
+        with rendering_fixture() as repo:
+            result = self.run_rendered_fixture(repo, 'rolling-bookworm-replay', '0')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('requires a published payload', result.stderr)
+            self.assertFalse((repo / '.cache/delegated').exists())
 
     def test_targetless_make_dispatches_the_upstream_profile(self) -> None:
         result = subprocess.run(
