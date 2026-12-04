@@ -588,6 +588,15 @@ __locked-release-make:
 	wt="$(LOCKED_WORKTREE)"; \
 	release_label="$(LOCKED_RELEASE_LABEL)"; \
 	scripts/with_repo_lock.sh --workspace="$$wt" --held; \
+	ci_render_commit=; \
+	if [ "$(CI_FIRMWARE_EVIDENCE)" = 1 ]; then \
+		ci_render_commit="$$(git -C "$$wt" rev-parse --verify HEAD)"; \
+		ci_status="$$(git -C "$$wt" status --porcelain --untracked-files=normal)"; \
+		test -z "$$ci_status" || { echo 'CI firmware requires a clean rendered source checkout' >&2; exit 1; }; \
+		for prior in "$$wt/src/Build/$(FIRMWARE_BOARD)/$(FIRMWARE_TARGET)_"*/cix_flash_all.bin; do \
+			test ! -e "$$prior" || { echo "CI firmware requires a fresh build output: $$prior" >&2; exit 1; }; \
+		done; \
+	fi; \
 	$(call check_bootloader1,inputs,$(LOCKED_BUILD_TARGET),$(or $(ARTEFACT_MODE),custom),$(CIX_RELEASE)); \
 	$(call check_firmware_chain,inputs,$(LOCKED_BUILD_TARGET),$(or $(ARTEFACT_MODE),custom),$(CIX_RELEASE)); \
 	signing_cert_arg="$$(DEBUG="$(DEBUG)" SIGNING_CERT_SOURCE_DIR="$(SIGNING_CERT_SOURCE_DIR)" V="$(V)" $(PYTHON) scripts/prepare_release_worktree.py --worktree "$$wt" --print-make-arg --v "$(V)")"; \
@@ -626,6 +635,7 @@ __locked-release-make:
 		--dist-root "$(BUILD_DIST_ROOT)" \
 		--release "$$release_label" \
 		--build-target "$(LOCKED_BUILD_TARGET)" \
+		--ci-render-commit "$$ci_render_commit" \
 		--board "$(FIRMWARE_BOARD)" \
 		--firmware-target "$(FIRMWARE_TARGET)" \
 		--artefact-mode "$(or $(ARTEFACT_MODE),custom)$$fixes_suffix$(if $(filter unofficial,$(STMM)),+stmm_unofficial,)" \

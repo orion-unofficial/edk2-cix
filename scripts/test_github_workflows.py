@@ -55,6 +55,8 @@ class GitHubWorkflowTests(unittest.TestCase):
         self.assertIn("scripts/validate_firmware_ci_artifact.py", job)
         self.assertIn('--board O6 --fixes true --experimental false --cix-signed', job)
         self.assertEqual(workflow.count("if-no-files-found: error"), 2)
+        self.assertEqual(workflow.count("CI_FIRMWARE_EVIDENCE=1"), 2)
+        self.assertEqual(workflow.count("dist/**/firmware-build-source.json"), 2)
 
     def test_build_ci_fetches_complete_history_for_minimised_export(self) -> None:
         text = (REPO_ROOT / ".github" / "workflows" / "build-branch-ci.yaml").read_text(

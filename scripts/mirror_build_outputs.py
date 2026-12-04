@@ -4,10 +4,13 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
+import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -64,6 +67,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--board", required=True, help="firmware board, for example O6")
     p.add_argument("--firmware-target", required=True, help="firmware target, for example RELEASE")
     p.add_argument("--artefact-mode", required=True, help="firmware artefact mode, for example custom")
+    p.add_argument("--ci-render-commit", default="", help="rendered HEAD observed before the CI build")
     p.add_argument("--v", default=os.environ.get("V", "0"))
     return p
 
@@ -163,6 +167,31 @@ def mirror_dist_outputs(worktree: Path, dist_root: Path) -> list[Path]:
     return copied
 
 
+def record_ci_build(repo: Path, worktree: Path, release: str, board: str, leaf: str,
+                    render_commit: str, destination: Path) -> None:
+    def git_bytes(root: Path, *args: str) -> bytes:
+        return subprocess.check_output(["git", "-C", str(root), *args])
+
+    if git_bytes(worktree, "rev-parse", "HEAD").decode().strip() != render_commit:
+        raise ReconstructionError("rendered checkout changed during firmware build")
+    commit_object = git_bytes(worktree, "cat-file", "commit", render_commit)
+    built = worktree.resolve() / "src" / "Build" / board / leaf
+    record = {
+        "harness_commit": git_bytes(repo, "rev-parse", "HEAD").decode().strip(),
+        "release": release, "board": board, "build_leaf": leaf,
+        "render_commit": render_commit,
+        # A fresh consumer may lack this ephemeral commit. Preserve the Git
+        # object so its hash and tree can be verified independently.
+        "render_commit_object": base64.b64encode(commit_object).decode("ascii"),
+    }
+    for name, field in (("cix_flash_all.bin", "image_sha256"), ("BuildOptions", "build_options_sha256")):
+        path = built / name
+        if not path.is_file() or path != path.resolve():
+            raise ReconstructionError(f"missing or symlinked producer output: {path}")
+        record[field] = hashlib.sha256(path.read_bytes()).hexdigest()
+    destination.write_text(json.dumps(record, sort_keys=True) + "\n", encoding="utf-8")
+
+
 def mirror_raw_outputs(
     worktree: Path,
     dist_root: Path,
@@ -240,6 +269,14 @@ def main() -> None:
         )
     )
 
+    if args.ci_render_commit:
+        images = [path for path in copied if path.name == "cix_flash_all.bin"]
+        if len(images) != 1:
+            raise ReconstructionError("CI firmware requires exactly one mirrored full flash image")
+        directory = images[0].parent
+        destination = directory / "firmware-build-source.json"
+        record_ci_build(repo_root, worktree, args.release, args.board, directory.name, args.ci_render_commit, destination)
+        copied.append(destination)
     if not copied:
         return
     if verbose:
