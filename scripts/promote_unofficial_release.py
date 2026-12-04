@@ -43,14 +43,16 @@ from reconstruction_common import (
     version_key,
     write_json,
 )
-from source_policy import enforce_source_tree_policy
+from radxa13_fdf import DUAL_BOARD_RELEASES, normalize_source_fdf
 from radxa_source_compatibility import adapt_source_libraries
+from source_policy import enforce_source_tree_policy
 from source_porting import (
     align_release_metadata,
     apply_source_delta_to_base,
     require_source_port_handoff,
     resume_source_delta_tree,
 )
+from validate_radxa13_source import validate as validate_radxa13_source
 
 
 HELP = """promote-unofficial-release
@@ -400,6 +402,14 @@ def port_unofficial(
         verbose=verbose,
     )
     candidate = adapt_source_libraries(repo, candidate)
+    if radxa_release in DUAL_BOARD_RELEASES:
+        edk2_release = release_for_edk2_ref(edk2_base)
+        candidate = normalize_source_fdf(repo, candidate, edk2_release, radxa_release)
+        problems = validate_radxa13_source(repo, candidate, edk2_release, radxa_release)
+        if problems:
+            raise ReconstructionError(
+                f"Radxa {radxa_release} structural preflight failed:\n" + "\n".join(problems)
+            )
     enforce_source_tree_policy(
         repo,
         ref=candidate,
