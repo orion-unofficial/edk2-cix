@@ -43,14 +43,10 @@ RadxaSetupVariableInitDxeEntry (
   )
 {
   EFI_STATUS        Status = EFI_SUCCESS;
-  BOOLEAN           NeedsRewrite;
   UINTN             VarSize;
   RADXA_SETUP_DATA  RadxaSetupVar;
 
-  NeedsRewrite = FALSE;
   VarSize = sizeof (RADXA_SETUP_DATA);
-  ZeroMem (&RadxaSetupVar, sizeof (RadxaSetupVar));
-  ApplyBoardDeviceModelDefaults (&RadxaSetupVar);
 
   Status = gRT->GetVariable (
                   RADXA_SETUP_VAR,
@@ -68,9 +64,6 @@ RadxaSetupVariableInitDxeEntry (
   if (Status == EFI_NOT_FOUND) {
     ZeroMem (&RadxaSetupVar, sizeof (RadxaSetupVar));
     ApplyBoardDeviceModelDefaults (&RadxaSetupVar);
-    //
-    // Variable does not exist yet - create it
-    //
     Status = gRT->SetVariable (
                     RADXA_SETUP_VAR,
                     &gRadxaSetupVariableGuid,
@@ -82,30 +75,10 @@ RadxaSetupVariableInitDxeEntry (
       DEBUG ((DEBUG_ERROR, "%a: EfiSetVariable failed - %r\n", __FUNCTION__, Status));
       return Status;
     }
-  } else {
-    if (VarSize < OFFSET_OF (RADXA_SETUP_DATA, PcieDeviceModel)) {
-      return EFI_COMPROMISED_DATA;
-    }
-
-    if (VarSize < sizeof (RADXA_SETUP_DATA)) {
-      NeedsRewrite = TRUE;
-    }
-
-    if (NeedsRewrite) {
-      Status = gRT->SetVariable (
-                      RADXA_SETUP_VAR,
-                      &gRadxaSetupVariableGuid,
-                      EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS,
-                      sizeof (RADXA_SETUP_DATA),
-                      &RadxaSetupVar
-                      );
-      if (EFI_ERROR (Status)) {
-        DEBUG ((DEBUG_ERROR, "%a: EfiSetVariable update failed - %r\n", __FUNCTION__, Status));
-        return Status;
-      }
-    }
-
-    DEBUG ((DEBUG_INFO, "%a: EfiGetVariable Success - %r\n", __FUNCTION__, Status));
+  } else if (VarSize != sizeof (RadxaSetupVar)) {
+    // Earlier two- and three-byte records have incompatible meanings under
+    // this GUID. Only the complete eight-byte board layout is supported here.
+    return EFI_COMPROMISED_DATA;
   }
 
   Status = gBS->InstallMultipleProtocolInterfaces (
