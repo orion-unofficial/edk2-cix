@@ -621,11 +621,8 @@ PlatformSetupVariableInit (
 {
   EFI_STATUS           Status = EFI_SUCCESS;
   UINTN                VarSize;
-  BOOLEAN              ResetDefaults;
   PLATFORM_SETUP_DATA  PlatformSetupVar;
 
-  ZeroMem (&PlatformSetupVar, sizeof (PlatformSetupVar));
-  ConstructSetupVariable (&PlatformSetupVar);
   VarSize = sizeof (PLATFORM_SETUP_DATA);
 
   Status = gRT->GetVariable (
@@ -638,18 +635,15 @@ PlatformSetupVariableInit (
   if ((Status != EFI_NOT_FOUND) && EFI_ERROR (Status)) {
     return Status;
   }
-  if ((Status == EFI_SUCCESS) && (VarSize == 0)) {
+  // Earlier platform layouts inserted fields within the packed structure.
+  // A shorter value is not a prefix of this schema.
+  if ((Status != EFI_NOT_FOUND) && (VarSize != sizeof (PlatformSetupVar))) {
     return EFI_COMPROMISED_DATA;
   }
-  ResetDefaults = (Status == EFI_NOT_FOUND) || IsRtcPowerfailure ();
-  if (ResetDefaults || (VarSize < sizeof (PlatformSetupVar))) {
-    // GetVariable may increase VarSize on EFI_BUFFER_TOO_SMALL. Never use
-    // that returned size to clear this fixed-size stack object.
+  if ((Status == EFI_NOT_FOUND) || IsRtcPowerfailure ()) {
     DebugPrint (DEBUG_INIT, "%a: constructing setup defaults: status=%r size=%u\n", __FUNCTION__, Status, (UINT32)VarSize);
-    if (ResetDefaults) {
-      ZeroMem (&PlatformSetupVar, sizeof (PlatformSetupVar));
-      ConstructSetupVariable (&PlatformSetupVar);
-    }
+    ZeroMem (&PlatformSetupVar, sizeof (PlatformSetupVar));
+    ConstructSetupVariable (&PlatformSetupVar);
 
     Status = gRT->SetVariable (
                     PLATFORM_SETUP_VAR,
@@ -679,15 +673,8 @@ NetworkStackVariableInit (
 {
   EFI_STATUS     Status = EFI_SUCCESS;
   UINTN          VarSize;
-  BOOLEAN        ResetDefaults;
   NETWORK_STACK  NetworkStack;
 
-  ZeroMem (&NetworkStack, sizeof (NetworkStack));
-  NetworkStack.Enable   = FixedPcdGet8 (PcdNetworkStackSupport);
-  NetworkStack.Ipv4Pxe  = FixedPcdGet8 (PcdIPv4PXESupport);
-  NetworkStack.Ipv6Pxe  = FixedPcdGet8 (PcdIPv6PXESupport);
-  NetworkStack.Ipv4Http = FixedPcdGet8 (PcdIPv4HttpSupport);
-  NetworkStack.Ipv6Http = FixedPcdGet8 (PcdIPv6HttpSupport);
   VarSize = sizeof (NETWORK_STACK);
 
   Status = gRT->GetVariable (
@@ -700,19 +687,16 @@ NetworkStackVariableInit (
   if ((Status != EFI_NOT_FOUND) && EFI_ERROR (Status)) {
     return Status;
   }
-  if ((Status == EFI_SUCCESS) && (VarSize == 0)) {
+  if ((Status != EFI_NOT_FOUND) && (VarSize != sizeof (NetworkStack))) {
     return EFI_COMPROMISED_DATA;
   }
-  ResetDefaults = (Status == EFI_NOT_FOUND) || IsRtcPowerfailure ();
-  if (ResetDefaults || (VarSize < sizeof (NetworkStack))) {
-    if (ResetDefaults) {
-      ZeroMem (&NetworkStack, sizeof (NetworkStack));
-      NetworkStack.Enable   = FixedPcdGet8 (PcdNetworkStackSupport);
-      NetworkStack.Ipv4Pxe  = FixedPcdGet8 (PcdIPv4PXESupport);
-      NetworkStack.Ipv6Pxe  = FixedPcdGet8 (PcdIPv6PXESupport);
-      NetworkStack.Ipv4Http = FixedPcdGet8 (PcdIPv4HttpSupport);
-      NetworkStack.Ipv6Http = FixedPcdGet8 (PcdIPv6HttpSupport);
-    }
+  if ((Status == EFI_NOT_FOUND) || IsRtcPowerfailure ()) {
+    ZeroMem (&NetworkStack, sizeof (NetworkStack));
+    NetworkStack.Enable   = FixedPcdGet8 (PcdNetworkStackSupport);
+    NetworkStack.Ipv4Pxe  = FixedPcdGet8 (PcdIPv4PXESupport);
+    NetworkStack.Ipv6Pxe  = FixedPcdGet8 (PcdIPv6PXESupport);
+    NetworkStack.Ipv4Http = FixedPcdGet8 (PcdIPv4HttpSupport);
+    NetworkStack.Ipv6Http = FixedPcdGet8 (PcdIPv6HttpSupport);
     Status                = gRT->SetVariable (
                                    NETWORK_STACK_VAR,
                                    &gEfiNetworkStackSetupGuid,
