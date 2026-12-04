@@ -2,10 +2,13 @@
 from pathlib import Path
 import json
 import re
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from reconstruction_common import show_file
+from stmm_release_inputs import MM_DRIVER, PAYLOAD_MANIFEST, vendor_inputs
 from stmm_release_platform import NATIVE_DSC, configure
 
 
@@ -61,6 +64,42 @@ class NativePlatformTests(unittest.TestCase):
                 wrong = '202608' if version < '202502' else '202208'
                 with self.assertRaisesRegex(ValueError, 'capabilities differ'):
                     configure(source, native, '1.3.1', wrong)
+
+    def test_primary_vendor_inputs_select_the_release_specific_services(self):
+        platform = POLICY['components']['maintained']['stmm']['commit'] + ':CixStandaloneMmPkg'
+        platform = subprocess.check_output(['git', '-C', str(ROOT), 'rev-parse', platform], text=True).strip()
+        cases = {row['radxa']: row['maintained']['commit'] for row in POLICY['cases'] if row['edk2'] == '202608'}
+        for firmware, service in [('1.2.4', '1.2.4'), ('1.3.2', '1.3.1')]:
+            with self.subTest(firmware=firmware):
+                binding = vendor_inputs(ROOT, cases[firmware], platform, firmware, '202608')
+                self.assertEqual(binding['vendor_service_release'], service)
+                wrong = cases['1.3.2' if firmware == '1.2.4' else '1.2.4']
+                with self.assertRaisesRegex(ValueError, 'differs from STMM compatibility profile'):
+                    vendor_inputs(ROOT, wrong, platform, firmware, '202608')
+        with self.assertRaisesRegex(ValueError, 'requires EDK2 202608'):
+            vendor_inputs(ROOT, cases['1.3.2'], platform, '1.3.2', '202208')
+
+    def test_wrong_communication_driver_and_ambiguous_fip_are_rejected(self):
+        case = next(row for row in POLICY['cases'] if row['key'] == '202608-radxa-1.3.2')
+        commit = case['maintained']['commit']
+        component = POLICY['components']['maintained']['stmm']['commit']
+        platform = subprocess.check_output(
+            ['git', '-C', str(ROOT), 'rev-parse', component + ':CixStandaloneMmPkg'], text=True).strip()
+        read = subprocess.check_output
+        for target, error in [(MM_DRIVER, 'compatibility profile'), (PAYLOAD_MANIFEST, 'vendor service manifest')]:
+            def changed(command):
+                data = read(command)
+                if command[-1] != commit + ':' + target:
+                    return data
+                if target == MM_DRIVER:
+                    return data + b'!'
+                manifest = json.loads(data)
+                manifest['images'] *= 2
+                return json.dumps(manifest).encode()
+
+            with self.subTest(target=target), patch('stmm_release_inputs.subprocess.check_output', changed):
+                with self.assertRaisesRegex(ValueError, error):
+                    vendor_inputs(ROOT, commit, platform, '1.3.2', '202608')
 
     def test_both_vendor_sets_and_gcc5_fallback(self):
         for radxa in ('1.2.4', '1.3.1'):

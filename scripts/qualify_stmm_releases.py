@@ -22,6 +22,7 @@ import sys
 import time
 
 from reconstruction_common import release_entry, resolve_ref
+from stmm_release_inputs import vendor_inputs
 from stmm_release_platform import NATIVE_DSC, configure
 from stmm_release_port import CRYPTO_PATH, apply as apply_ports
 from stmm_vendor_control import configure as configure_control
@@ -55,12 +56,18 @@ def archive(repo: Path, tree: str, destination: Path) -> None:
 
 def compile_case(repo: Path, case: dict, directory: Path, image: str, jobs: int,
                  control_fd: bytes | None = None, *, platform: str | None = None) -> dict:
+    binding = vendor_inputs(repo, case['firmware_commit'], case['platform_tree'], case['radxa'], case['edk2'])
+    if case.get('vendor_service') != binding:
+        raise ValueError('vendor service inputs differ from frozen case')
+    service = binding['vendor_service_release'] if binding else case['radxa']
     source = directory / 'source'
     if not source.exists():
         archive(repo, case['edk2_tree'], source)
         archive(repo, case['platform_tree'], source / 'CixStandaloneMmPkg')
     native = git(repo, 'show', case['firmware_commit'] + ':' + NATIVE_DSC)
-    profile = configure(source, native, case['radxa'], case['edk2'])
+    profile = configure(source, native, service, case['edk2'])
+    if binding:
+        profile.update(radxa_release=case['radxa'], vendor_service=binding)
     crypto = git(repo, 'cat-file', 'blob', case['crypto_header']) if case.get('crypto_header') else None
     profile['source_adaptations'] = apply_ports(source, case['edk2'], crypto)
     save(directory / 'profile.json', profile)
@@ -70,7 +77,7 @@ def compile_case(repo: Path, case: dict, directory: Path, image: str, jobs: int,
         raise ValueError('selected EDK2 tree contains unresolved dependencies')
     vendor = source / 'CixStandaloneMmPkg' / profile['vendor_directory']
     manifest = json.loads((vendor / 'manifest.json').read_text())
-    if manifest['radxa_release'] != case['radxa']:
+    if manifest['radxa_release'] != service:
         raise ValueError('vendor release differs from selected firmware')
     for name, expected in manifest['files'].items():
         if Path(name).name != name or digest((vendor / name).read_bytes()) != expected:
@@ -114,13 +121,15 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--image', required=True)
-    parser.add_argument('--edk2', nargs='+', default=['202208', '202608', '202411', '202502'])
-    parser.add_argument('--radxa', nargs='+', choices=['1.3.1', '1.2.4'], default=['1.3.1'])
+    parser.add_argument('--edk2', nargs='+')
+    parser.add_argument('--radxa', nargs='+', choices=['1.3.1', '1.2.4', '1.3.2'], default=['1.3.1'])
     parser.add_argument('--jobs', type=int, default=8)
     parser.add_argument('--platform-ref', default='source/unofficial/stmm/edk2-stable202608')
     parser.add_argument('--vendor-control-fd', type=Path,
                         help='pinned original vendor FD; build native core/CPU with vendor storage for parity tests')
     args = parser.parse_args()
+    if '1.3.2' in args.radxa and args.edk2 and set(args.edk2) != {'202608'}:
+        parser.error('release-native 1.3.2 qualification requires EDK2 202608')
     if args.jobs < 1:
         parser.error('jobs must be positive')
     if args.vendor_control_fd and len(args.radxa) != 1:
@@ -138,19 +147,23 @@ def main() -> None:
         platform_tree = git(root, 'rev-parse', platform_ref + ':CixStandaloneMmPkg').decode().strip()
         cases = []
         for radxa in args.radxa:
-            for edk2 in args.edk2:
+            versions = args.edk2 or (['202608'] if radxa == '1.3.2' else ['202208', '202608', '202411', '202502'])
+            for edk2 in versions:
                 target = f'edk2-{edk2}/radxa-{radxa}/unofficial'
                 _, entry = release_entry(root, target, require=True)
                 commit = resolve_ref(root, entry['source_ref'])
                 commit = git(root, 'rev-parse', commit).decode().strip()
                 tree = git(root, 'rev-parse', commit + ':src/edk2').decode().strip()
+                binding = vendor_inputs(root, commit, platform_tree, radxa, edk2)
                 cases.append({'edk2': edk2, 'radxa': radxa, 'target': target,
                               'firmware_commit': commit, 'edk2_tree': tree, 'platform_tree': platform_tree,
+                              **({'vendor_service': binding} if binding else {}),
                               'crypto_header': git(root, 'rev-parse',
                                                    platform_ref + ':' + CRYPTO_PATH).decode().strip()
                               if edk2 == '202608' else None})
         plan = {'schema_version': 1, 'image': image, 'cases': cases,
                 'runner_sha256': digest(Path(__file__).read_bytes()),
+                'input_helper_sha256': digest(Path(__file__).with_name('stmm_release_inputs.py').read_bytes()),
                 'platform_helper_sha256': digest(Path(__file__).with_name('stmm_release_platform.py').read_bytes()),
                 'source_port_sha256': digest(Path(__file__).with_name('stmm_release_port.py').read_bytes()),
                 'control_helper_sha256': digest(Path(__file__).with_name('stmm_vendor_control.py').read_bytes()),
@@ -161,7 +174,7 @@ def main() -> None:
         save(plan_path, plan)
         snapshot = output / 'tools'
         snapshot.mkdir(exist_ok=True)
-        for name in ('qualify_stmm_releases.py', 'stmm_release_platform.py', 'stmm_release_port.py',
+        for name in ('qualify_stmm_releases.py', 'stmm_release_inputs.py', 'stmm_release_platform.py', 'stmm_release_port.py',
                      'stmm_vendor_control.py'):
             shutil.copyfile(Path(__file__).with_name(name), snapshot / name)
         state_path = output / 'state.json'

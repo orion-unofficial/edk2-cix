@@ -7,9 +7,8 @@ remain on their existing execution paths until their portability blockers are
 resolved. A green preparation run does not qualify firmware or change production
 support guards. Existing firmware workflows remain required.
 
-`config/stmm-ci.json` is the consumed input/acceptance manifest. Its four initial
-Radxa 1.3.1 cases are a bounded pilot, not a declaration of complete supported
-release coverage. Eligibility continues to come from the source manifests and
+`config/stmm-ci.json` is the consumed input/acceptance manifest. It selects four Radxa 1.3.1 cases and the EDK2 202608
+O6 RELEASE checkpoints for Radxa 1.2.4 and 1.3.2. Eligibility continues to come from the source manifests and
 policies. Each source and component has an exact commit/tree pin. Maintained
 selection must match the live source ref and `refs-unofficial.json`; a moved ref
 fails until reviewed and repinned. Candidate selection uses isolated objects and
@@ -118,9 +117,8 @@ only availability and movement checks. Moved maintained refs require review and
 repinning, never automatic selection of their new tips.
 
 The first run evaluates maintained input identities and leaves full acceptance
-outstanding. Inspect all four per-case artifacts and the aggregate, including
-`qualification: incomplete`, before approving another stage. Publishing the five
-files requires no source-ref changes, candidate-object publication or new tags.
+outstanding. Inspect all selected per-case artifacts and the aggregate, including
+`qualification: incomplete`, before approving another stage. Publishing the host workflow requires no source-ref changes, candidate-object publication or new tags.
 The existing build-branch CI still classifies scripts/config/workflows as build
 affecting and may start its normal firmware qualification jobs on an approved
 push. This migration does not suppress or replace those jobs.
@@ -252,12 +250,48 @@ checks on the published harness. The Radxa 1.3.1 replay covers the stock O6
 and O6N releases. The minimised-clone job rendered the default 1.3.2 target.
 [Publication checks](https://github.com/orion-unofficial/edk2-cix/actions/runs/43990431142/attempts/2)
 
-The maintained OP-TEE C sources produced the same FF-A 1.2 handoff bytes and
-entry registers as the retained modern fixture. This establishes producer
-parity for the fixture's modeled memory layout. The checkpoint remains
-`integrated-unqualified`. The earlier authenticated-variable, cold persistence
-and paired NOR/FTW results apply to their recorded inputs. Integrated runtime
-acceptance needs the maintained signed-image payload and C handoff, the pinned
-emulator dependencies, the exact authentication inputs and vendor control, and
-the preserved flash seed and ordinal plan. The paired comparison must include
-the 40 inherited failures at ordinals 686 through 725.
+The maintained OP-TEE C producer matched the modern fixture's FF-A 1.2 handoff
+bytes and entry registers. A replacement ARM64 Unicorn environment exercised
+the signed-image FD and the storage control with the C handoff. Authenticated
+variable statuses and fresh/cold flash bytes matched. The reconstructed reclaim
+plan matched all 2,047 uninterrupted mutations and all 189 sampled cuts, with
+149 recoveries and 40 inherited failures at ordinals 686–725. The original
+per-cut archive remains unavailable for historical hash comparison. Ordinary
+variable writes had different intermediate states and six heap permission
+ranges differed at cold initialization. The checkpoint remains
+`integrated-unqualified`.
+
+## Maintained EDK2 202608 / Radxa 1.2.4 and 1.3.2
+
+Select `202608-radxa-1.2.4` or `202608-radxa-1.3.2` with the maintained
+preflight. Both cases check the selected firmware's trusted FIP and MM
+communication driver against the pinned compatibility profile. They also bind
+the selected FIP's vendor FD to its StandaloneMM service manifest. Radxa 1.2.4
+uses its own services. Radxa 1.3.2 uses the byte-identical Radxa 1.3.1 FIP and
+services. The native compiler records both the firmware release and service
+identity. The maintained checkpoints retain the `integrated-unqualified` state.
+
+The offline transport review used separate O6 RELEASE descendants. Both used
+OP-TEE tree `9090fce9246e46a98e929111ac16dca39ff582ca` and TF-A tree
+`e46aeb88ba711a21411f94b5cc9f78bc861de24b`. Their signed full and OTA
+images passed chain validation. Linked BL31/BL32 probes and the variable-policy
+and cold-persistence checks passed on their signed-image FDs with modeled
+services.
+
+| Radxa | Maintained commit | Reviewed source descendant | Extracted StandaloneMM FD SHA-256 |
+| --- | --- | --- | --- |
+| 1.2.4 | `1c430b1553db49008870a01b9eaece5d2c5b3543` | `bc284e4f1100139e5e52453094f99da2a8eb9d09` | `539a6252aa6d982b74a14b1988a3c98afeacffd40f69a6d07153951802cc03fe` |
+| 1.3.2 | `5186b185f40d8b7b21e8b4079fc988d1d137e41d` | `c275734539514ba37a965371c505fc4282bf62ba` | `aefad444673071df5203d382d07dd039d3bb1d38984cd51c89fb43fb7626432a` |
+
+The 1.2.4 descendant matched the vendor control's 2,047 ordered reclaim
+mutations, final bytes and outcomes at all 189 cuts. Fresh and cold variable
+statuses agreed, with differing intermediate flash bytes. The 1.3.2 FD matches
+the hosted 1.3.1 FD. The 1.3.1 paired-cut receipt retains its own input identities.
+
+Minimised-clone rebuilds reproduced the reviewed FD, BL1, BL32 and BL33 for
+both custom images. BL31 differences were confined to the recorded build-time
+and revision strings. The signed FIPs, full flash and OTA bytes differed.
+This custom-image observation applies only to those two comparisons. The
+separate stock O6 1.3.2 replay stopped when the recorded certificate rejected
+BL33 at the digest check. The first differing BL33 byte was at offset 88.
+Physical boot, cache coherency and SPI-NOR persistence require board evidence.

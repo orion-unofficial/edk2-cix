@@ -210,6 +210,30 @@
           }
         }
       }
+    },
+    {
+      "key": "202608-radxa-1.2.4",
+      "edk2": "202608",
+      "radxa": "1.2.4",
+      "maintained": {
+        "commit": "1c430b1553db49008870a01b9eaece5d2c5b3543",
+        "tree": "ba9aa6eefc288efd93de29e39557433a3d3b5031",
+        "ref": "source/unofficial/1.2.4/edk2-stable202608",
+        "state": "integrated-unqualified"
+      },
+      "candidate": null
+    },
+    {
+      "key": "202608-radxa-1.3.2",
+      "edk2": "202608",
+      "radxa": "1.3.2",
+      "maintained": {
+        "commit": "5186b185f40d8b7b21e8b4079fc988d1d137e41d",
+        "tree": "2b746d0442475c90f3abf94e7369ed8fd431a4b2",
+        "ref": "source/unofficial/1.3.2/edk2-stable202608",
+        "state": "integrated-unqualified"
+      },
+      "candidate": null
     }
   ],
   "blocked_criteria": [
