@@ -62,6 +62,13 @@ prepare-replay-buildbox-image:
 firmware-build firmware-stage zip targz buildbox-firmware-build build-all buildbox-zip buildbox-targz buildbox-firmware-stage deterministic-replay:
 \t@printf '%s\\n' '$(CURDIR)' '$(MAKECMDGOALS)' '$(V)' '$(SIGNING_CERT_SOURCE_DIR)' > "$(FIXTURE_RESULT)"
 \t@printf '%s\\n' '$(FIPTOOL_DISTRO_STAMP)' '$(FIRMWARE_VALIDATION_REPORT_ROOT)' '$(BUILDBOX_HOST_TMPDIR)' '$(DETERMINISTIC_REPLAY_ROOT)' '$(DETERMINISTIC_REPLAY_MOUNT_ROOT)' '$(CCACHE_DIR)' '$(CCACHE_WRAPPER_ROOT)' '$(EDK2_CIX_BUILDBOX_NAME_FILE)' '$(EDK2_CIX_BUILD_LOCK_ROOT)' '$(DETERMINISTIC_REPLAY_IMAGE)' '$(DETERMINISTIC_REPLAY_DEP_PROFILE)' > "$(FIXTURE_CACHE_ARGS)"
+\t@if [ "$(DETERMINISTIC_REPLAY_DEP_PROFILE)" = firmware ]; then \\
+\t    ref="$(DETERMINISTIC_REPLAY_ROOT)/reference"; rebuilt="src/Build/$(FIRMWARE_BOARD)/$(FIRMWARE_TARGET)_GCC5/FV"; \\
+\t    mkdir -p "$$ref/FV" "$$rebuilt"; \\
+\t    printf vendor >"$$ref/FV/SKY1_BL33_UEFI.fd"; printf vendor >"$$ref/cix_flash_all.bin"; \\
+\t    printf candidate >"$$rebuilt/SKY1_BL33_UEFI.fd"; \\
+\t    printf '%s\\n' "$(EDK2_CIX_IASL_RELEASE)" >"$(FIRMWARE_VALIDATION_REPORT_ROOT)/iasl-used.txt"; \\
+\tfi
 \t@printf 'fixture delegate stderr\\n' >&2
 \t@exit $(FIXTURE_EXIT)
 """)

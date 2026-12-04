@@ -739,6 +739,7 @@ __locked-replay:
 	scripts/with_repo_lock.sh --held; \
 	buildbox_root="$(LOCKED_REPLAY_BUILDBOX)"; \
 	report_root="$(LOCKED_REPLAY_REPORT_ROOT)"; \
+	replay_root="$(LOCKED_REPLAY_ROOT)"; \
 	distro="$(or $(strip $(FIRMWARE_DISTRO)),bookworm)"; \
 	provenance=; \
 	if [ "$(LOCKED_REPLAY_TARGET)" = rolling-bookworm-replay ]; then \
@@ -750,8 +751,18 @@ __locked-replay:
 		  printf 'board=%s\nversion=%s\n' "$(FIRMWARE_BOARD)" "$(REPLAY_VERSION)"; \
 		  if [ -f "$(REPLAY_INPUT)" ]; then shasum -a 256 "$(REPLAY_INPUT)"; fi; \
 		} >"$$provenance"; \
-		image="$$(EDK2_CIX_BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" scripts/ensure_replay_buildbox_image.sh --rolling-provenance "$$provenance")"; \
-		export EDK2_CIX_IASL_RELEASE=20200925 EDK2_CIX_BUILDBOX_NAME=; \
+		if image="$$(EDK2_CIX_BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" scripts/ensure_replay_buildbox_image.sh --rolling-provenance "$$provenance")"; then :; else \
+			result=$$?; printf 'image_preparation_exit=%s\n' "$$result" >>"$$provenance"; exit "$$result"; \
+		fi; \
+		iasl_release="$$(sed -n 's/^iasl_release=//p' "$$provenance")"; \
+		if [ -e "$(LOCKED_WORKTREE)/build-cache/acpica/$$iasl_release" ]; then \
+			printf '%s\n' '[replay] The rendered iASL cache can shadow the measured distro compiler.' >&2; \
+			printf '%s\n' 'iasl_admission=cached-compiler' >>"$$provenance"; exit 2; \
+		fi; \
+		resolved_target="$(LOCKED_WORKTREE)/src/Build/$(FIRMWARE_BOARD)/$(FIRMWARE_TARGET)_GCC5"; \
+		replay_root="$$report_root/replay"; \
+		$(PYTHON) scripts/record_rolling_replay_comparison.py before --report-dir "$$report_root" --rebuilt "$$resolved_target"; \
+		export EDK2_CIX_IASL_RELEASE="$$iasl_release" EDK2_CIX_BUILDBOX_NAME=; \
 		export EDK2_CIX_REPLAY_BUILDBOX_IMAGE="$$image" EDK2_CIX_REPLAY_BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" EDK2_CIX_REPLAY_DEP_PROFILE=firmware; \
 		set -- -o prepare-replay-buildbox-image "DETERMINISTIC_REPLAY_IMAGE=$$image" DETERMINISTIC_REPLAY_DEP_PROFILE=firmware CCACHE_DISABLE=1; \
 	elif [ "$$distro" = bookworm ]; then \
@@ -760,6 +771,7 @@ __locked-replay:
 	else \
 		set --; \
 	fi; \
+	result=0; \
 	EDK2_CIX_BUILDBOX_NAME_FILE="$$buildbox_root/buildbox-name" \
 	env -u EDK2_CIX_BUILD_LOCK_ROOT EDK2_CIX_REPO_LOCK_HELD=0 \
 	$(MAKE) --no-print-directory -C "$(LOCKED_WORKTREE)" "$$@" deterministic-replay V="$(V)" \
@@ -773,14 +785,18 @@ __locked-replay:
 		CIX_RELEASE_CACHE_ROOT="/hosttmp/cix-release" \
 		FIPTOOL_DISTRO_STAMP="$$buildbox_root/fiptool/.buildbox-distro" \
 		FIRMWARE_VALIDATION_REPORT_ROOT="$$report_root" \
-		DETERMINISTIC_REPLAY_ROOT="$(LOCKED_REPLAY_ROOT)" \
+		DETERMINISTIC_REPLAY_ROOT="$$replay_root" \
 		DETERMINISTIC_REPLAY_MOUNT_ROOT="$$buildbox_root" \
 		REPLAY_VERSION="$(REPLAY_VERSION)" \
 		REPLAY_INPUT="$(REPLAY_INPUT)" \
 		REPLAY_BUILD_OPTIONS="$(REPLAY_BUILD_OPTIONS)" \
 		REPLAY_BUILD_DATE="$(REPLAY_BUILD_DATE)" || result=$$?; \
-	if [ -n "$$provenance" ]; then printf 'replay_exit=%s\n' "$${result:-0}" >>"$$provenance"; fi; \
-	exit "$${result:-0}"
+	if [ -n "$$provenance" ]; then \
+		printf 'replay_exit=%s\n' "$$result" >>"$$provenance"; \
+		$(PYTHON) scripts/record_rolling_replay_comparison.py after --report-dir "$$report_root" --rebuilt "$$resolved_target" || \
+			if [ "$$result" = 0 ]; then result=2; fi; \
+	fi; \
+	exit "$$result"
 
 install:
 	$(call run_release_make,buildbox-firmware-stage,install)

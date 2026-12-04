@@ -160,10 +160,14 @@ when selecting an older release. For a raw `cix_flash_all.bin`, also pass `REPLA
 when available.
 
 Use `make rolling-bookworm-replay FIRMWARE_BOARD=O6` to test the same reference
-payload and strict validators with current Debian Bookworm packages. The
-experiment uses a separate rendered worktree and cache, and records the base
-digest, image ID, package versions and compiler identities under
+payload and strict validators with `mcr.microsoft.com/devcontainers/base:bookworm`
+and current Bookworm packages. The experiment uses the installed distro
+iASL and records its identity if the retained recipe cannot accept that
+release. It uses a separate rendered worktree and cache. Each run records the
+base digest, image ID, package versions and compiler identities under
 `.cache/edk2-cix/firmware/buildbox-replay-rolling-bookworm/build-validation`.
+The comparison report records available rebuilt BL33 and flash image hashes
+even when a signing mismatch stops the build before packaging.
 The default profile and CI use the dated snapshot.
 
 The replay-capable EDK2 202208 source records timestamp, certificate, package,

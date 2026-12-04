@@ -116,14 +116,22 @@ status() {
 
 if [[ -n "$rolling_provenance" ]]; then
     # Refer to the pulled base by digest so its tag cannot drift between pull and build.
-    rolling_base="docker.io/library/debian:bookworm"
+    rolling_repository="mcr.microsoft.com/devcontainers/base"
+    rolling_base="${rolling_repository}:bookworm"
     rolling_image="edk2-cix-replay-rolling-bookworm:${replay_host_arch}"
     "$container_runtime" pull --platform "$container_platform" "$rolling_base" >&2
-    resolved_base="$("$container_runtime" image inspect --format '{{index .RepoDigests 0}}' "$rolling_base")"
-    if [[ ! "$resolved_base" =~ @sha256:[0-9a-f]{64}$ ]]; then
-        status "Missing digest for ${rolling_base}: ${resolved_base}"
+    repo_digests="$("$container_runtime" image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$rolling_base")"
+    matches=()
+    while IFS= read -r digest; do
+        if [[ "$digest" == "$rolling_repository"@sha256:* && "${digest##*@sha256:}" =~ ^[0-9a-f]{64}$ ]]; then
+            matches+=("$digest")
+        fi
+    done <<< "$repo_digests"
+    if (( ${#matches[@]} != 1 )); then
+        status "Expected exactly one digest belonging to ${rolling_repository} on ${rolling_base}"
         exit 1
     fi
+    resolved_base="${matches[0]}"
     iid_dir="$(mktemp -d)"
     trap 'rm -f -- "$iid_dir/image-id"; rmdir -- "$iid_dir"' EXIT
     "$container_runtime" build --no-cache --platform "$container_platform" --tag "$rolling_image" \
@@ -138,22 +146,33 @@ if [[ -n "$rolling_provenance" ]]; then
     "$container_runtime" image inspect "$image_id" >/dev/null
     {
         printf 'platform=%s\nbase=%s\nimage_id=%s\n' "$container_platform" "$resolved_base" "$image_id"
-        "$container_runtime" run --rm -i --platform "$container_platform" --entrypoint /bin/sh "$image_id" -es <<'TOOLS'
+        "$container_runtime" run --rm -i --platform "$container_platform" --entrypoint /bin/bash "$image_id" -les <<'TOOLS'
 tool_prefix=""
 if [ "$(dpkg --print-architecture)" = amd64 ]; then tool_prefix="aarch64-linux-gnu-"; fi
 for tool in gcc ld "${tool_prefix}gcc" "${tool_prefix}ld" iasl openssl nasm; do
     path="$(command -v "$tool")"
     sha256sum "$path"
 done
+iasl_path="$(command -v iasl)"
+iasl_banner="$("$iasl_path" -v)"
+iasl_release="$(printf '%s\n' "$iasl_banner" | sed -n 's/.*version[[:space:]]\{1,\}\([0-9]\{8\}\).*/\1/p')"
+printf 'iasl_path=%s\niasl_release=%s\n%s\n' "$iasl_path" "$iasl_release" "$iasl_banner"
 gcc --version
 "${tool_prefix}gcc" --version
 "${tool_prefix}ld" --version
-iasl -v
 openssl version
 nasm -v
 dpkg-query -W
 TOOLS
     } >>"$rolling_provenance"
+    # The retained wrapper requires ACPICA 20200925 for compilation and the audit.
+    # For that release its resolver has no downloader. Admit the distro binary
+    # only when it satisfies that contract and can be selected from normal PATH.
+    if [[ "$(sed -n 's/^iasl_release=//p' "$rolling_provenance")" != 20200925 ||
+          "$(sed -n 's/^iasl_path=//p' "$rolling_provenance")" != /usr/bin/iasl ]]; then
+        status "The retained replay recipe cannot use this distro iASL. Measured tool identity: ${rolling_provenance}"
+        exit 2
+    fi
     printf '%s\n' "$image_id"
     exit 0
 fi

@@ -13,6 +13,7 @@ import subprocess
 import unittest
 
 from test_buildbox_runtime import fake_buildbox_engine
+from record_rolling_replay_comparison import PAYLOADS, compare, identity as payload_identity
 from test_render_release_branch import CUSTOM_TARGET, UPSTREAM_TARGET, fixture_source_state, rendering_fixture
 
 
@@ -28,7 +29,7 @@ class BuildMakefileTests(unittest.TestCase):
         dispatcher.write_text("""import os, pathlib, sys
 script = sys.argv[1]
 name = pathlib.Path(script).name
-if script == '-c' or name in {'render_release_branch.py', 'prepare_release_worktree.py'} or (
+if script == '-c' or name in {'render_release_branch.py', 'prepare_release_worktree.py', 'record_rolling_replay_comparison.py'} or (
         name == 'mirror_build_outputs.py' and os.environ.get('FIXTURE_REAL_MIRROR') == '1'):
     os.execv(sys.executable, [sys.executable, *sys.argv[1:]])
 if pathlib.Path(script).name == 'validate_build_variables.py':
@@ -228,21 +229,73 @@ print('fixture helper: ' + script, file=sys.stderr)
             identity = 'sha256:' + 'b' * 64
             report, = (replay / 'build-validation').glob('O6-1.3.1.*/environment.txt')
             evidence = report.read_text()
-            self.assertIn('base=debian@sha256:' + 'a' * 64, evidence)
+            base = 'mcr.microsoft.com/devcontainers/base'
+            self.assertIn('base=' + base + '@sha256:' + 'a' * 64, evidence)
             self.assertIn('image_id=' + identity, evidence)
             self.assertIn('fixture tool identities', evidence)
             self.assertIn('replay_exit=2', evidence)  # GNU Make preserves failure as its own exit status.
             fields = (repo / '.cache/cache-args').read_text().splitlines()
             self.assertEqual(fields[1], str(report.parent))
+            self.assertEqual(fields[3], str(report.parent / 'replay'))
             self.assertEqual(fields[4], str(replay))
             self.assertEqual(fields[-2:], [identity, 'firmware'])
             self.assertTrue((cache / 'buildbox-replay/locks/repo-build.lock').is_file())
             self.assertTrue((replay / 'locks/repo-build.lock').is_file())
             commands = [json.loads(line) for line in (repo / '.cache/engine.jsonl').read_text().splitlines()]
+            self.assertIn(['pull', '--platform', 'linux/arm64', base + ':bookworm'], commands)
             build, = [cmd for cmd in commands if cmd[0] == 'build' and '--no-cache' in cmd]
-            self.assertIn('BASE_IMAGE=debian@sha256:' + 'a' * 64, build)
+            self.assertIn('BASE_IMAGE=' + base + '@sha256:' + 'a' * 64, build)
             self.assertIn('REPLAY_HOST_ARCH=arm64', build)
             self.assertIn('edk2-cix-replay-rolling-bookworm:arm64', build)
+            comparison = json.loads((report.parent / 'rolling-comparison.json').read_text())
+            self.assertEqual(comparison['FV/SKY1_BL33_UEFI.fd']['status'], 'mismatch')
+            self.assertIsNotNone(comparison['FV/SKY1_BL33_UEFI.fd']['rebuilt']['sha256'])
+            self.assertEqual(comparison['FV/SKY1_BL33_UEFI.fd']['first_difference'],
+                             {'offset': 0, 'rebuilt_byte': ord('c'), 'reference_byte': ord('v')})
+            self.assertEqual(comparison['cix_flash_all.bin']['status'], 'rebuilt-unavailable')
+            self.assertEqual((report.parent / 'iasl-used.txt').read_text().strip(), '20200925')
+
+    def test_rolling_comparison_does_not_use_stale_binaries(self):
+        with tempfile.TemporaryDirectory(prefix='rolling-comparison-') as directory:
+            root = Path(directory)
+            reference, rebuilt = root / 'reference', root / 'rebuilt'
+            reference.mkdir()
+            rebuilt.mkdir()
+            vendor = reference / 'cix_flash_all.bin'
+            candidate = rebuilt / vendor.name
+            vendor.write_bytes(b'firmware')
+            candidate.write_bytes(b'firmware')
+            baseline = {name: payload_identity(rebuilt / name) for name in PAYLOADS}
+            comparison = compare(rebuilt, reference, baseline)[vendor.name]
+            self.assertEqual(comparison['status'], 'rebuilt-stale')
+            self.assertIsNone(comparison['rebuilt'])
+            candidate.write_bytes(b'firmware2')
+            comparison = compare(rebuilt, reference, baseline)[vendor.name]
+            self.assertEqual(comparison['first_difference'],
+                             {'offset': 8, 'rebuilt_byte': ord('2'), 'reference_byte': None})
+
+    def test_rolling_image_rejects_wrong_repository_digest_and_unsupported_iasl(self):
+        helper = REPO_ROOT / 'scripts/ensure_replay_buildbox_image.sh'
+        with tempfile.TemporaryDirectory(prefix='rolling-image-') as directory:
+            root = Path(directory)
+            engine = fake_buildbox_engine(root)
+            report = root / 'environment.txt'
+            env = {**os.environ, 'EDK2_CIX_CONTAINER_RUNTIME': str(engine)}
+            command = [str(helper), '--rolling-provenance', str(report), '--platform', 'linux/amd64']
+            wrong_digest = subprocess.run(command, env={
+                **env, 'FIXTURE_REPLAY_DIGESTS': 'other.example/base@sha256:' + 'd' * 64,
+            }, capture_output=True, text=True)
+            self.assertNotEqual(wrong_digest.returncode, 0)
+            self.assertIn('Expected exactly one digest belonging to mcr.microsoft.com/devcontainers/base', wrong_digest.stderr)
+            commands = [json.loads(line) for line in (root / 'engine.jsonl').read_text().splitlines()]
+            self.assertEqual(commands[0], ['pull', '--platform', 'linux/amd64', 'mcr.microsoft.com/devcontainers/base:bookworm'])
+            self.assertFalse(any(cmd[0] == 'build' for cmd in commands))
+            incompatible = subprocess.run(command, env={**env, 'FIXTURE_REPLAY_IASL_RELEASE': '20260408'},
+                                          capture_output=True, text=True)
+            self.assertEqual(incompatible.returncode, 2)
+            self.assertEqual(incompatible.stdout, '')
+            self.assertIn('retained replay recipe cannot use this distro iASL', incompatible.stderr)
+            self.assertIn('iasl_release=20260408', report.read_text())
 
     def test_rolling_replay_requires_a_reference_even_when_offline(self):
         with rendering_fixture() as repo:

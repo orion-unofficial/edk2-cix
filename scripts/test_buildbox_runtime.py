@@ -44,7 +44,8 @@ if args[0] == "build":
     sys.exit(0)
 elif args[:2] == ["image", "inspect"]:
     if any(".RepoDigests" in arg for arg in args):
-        print("debian@sha256:" + "a" * 64)
+        print(os.environ.get("FIXTURE_REPLAY_DIGESTS",
+              "other.example/base@sha256:" + "d" * 64 + "\n" + "mcr.microsoft.com/devcontainers/base@sha256:" + "a" * 64))
     else:
         print("fixture-image")
 elif args[:2] == ["container", "inspect"]:
@@ -65,6 +66,8 @@ elif args[0] == "inspect":
 elif args[0] == "run":
     if "--rm" in args:
         print("fixture tool identities")
+        print("iasl_path=/usr/bin/iasl")
+        print("iasl_release=" + os.environ.get("FIXTURE_REPLAY_IASL_RELEASE", "20200925"))
         sys.exit(0)
     mounts, labels = {}, {}
     for i, arg in enumerate(args[:-1]):
