@@ -334,6 +334,11 @@ def prepare(repo: Path, edk2: str, radxa: str, journal: Path,
         old_base = "edk2-stable" + old_edk2
         port = f"source/port/radxa/{radxa}/{base}"
         port_provenance = {"ported_from": radxa_source_ref(repo, old_radxa, old_base)}
+        if radxa in DUAL_BOARD_RELEASES and old_edk2 == edk2:
+            port_provenance.update({
+                "vendor_delta_from": radxa_source_ref(repo, old_radxa, "edk2-stable202208"),
+                "vendor_delta_to": radxa_source_ref(repo, radxa, "edk2-stable202208"),
+            })
         if resolutions.get("port_source_journal"):
             try:
                 oid = validated_source_resolution(
@@ -351,14 +356,23 @@ def prepare(repo: Path, edk2: str, radxa: str, journal: Path,
             }
         elif resolutions.get("port_ref"):
             oid = rev_parse(repo, resolutions["port_ref"])
+            if radxa in DUAL_BOARD_RELEASES and old_edk2 == edk2:
+                label = f"radxa-{old_radxa}-to-{radxa}-{base}"
+                source_ref = port_provenance["vendor_delta_to"]
+                base_ref = port_provenance["ported_from"]
+                stage = require_source_port_handoff(
+                    repo, oid, label=label, source_ref=source_ref, new_base_ref=base_ref,
+                )
+                tree = resume_source_delta_tree(
+                    repo, resolved=oid, stage=stage, source_ref=source_ref, new_base_ref=base_ref,
+                    label=label, resume_variable="port_ref", verbose=False,
+                )
+                port_provenance["resolution_object_id"] = oid
+                message = f"source: resolve Radxa {radxa} vendor port on {base}\n\nSource-Port-Resolution: {oid}"
+                oid = git(repo, "commit-tree", tree, "-m", message).stdout.strip()
         elif old_edk2 == edk2:
             oid = port_candidate(repo, from_release=old_radxa, to_release=radxa,
                                  edk2_base=base, resolved_ref="", verbose=False)
-            if radxa in DUAL_BOARD_RELEASES:
-                port_provenance.update({
-                    "vendor_delta_from": radxa_source_ref(repo, old_radxa, "edk2-stable202208"),
-                    "vendor_delta_to": radxa_source_ref(repo, radxa, "edk2-stable202208"),
-                })
         else:
             oid = ported_radxa_source_snapshot(
                 repo, radxa_source_ref(repo, radxa, old_base), radxa, old_base, base, False)
