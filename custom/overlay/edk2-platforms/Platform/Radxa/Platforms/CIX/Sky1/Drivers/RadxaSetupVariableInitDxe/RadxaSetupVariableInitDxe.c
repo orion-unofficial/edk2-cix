@@ -44,11 +44,9 @@ RadxaSetupVariableInitDxeEntry (
   )
 {
   EFI_STATUS        Status = EFI_SUCCESS;
-  BOOLEAN           NeedsRewrite;
   UINTN             VarSize;
   RADXA_SETUP_DATA  RadxaSetupVar;
 
-  NeedsRewrite = FALSE;
   VarSize = sizeof (RADXA_SETUP_DATA);
   ZeroMem (&RadxaSetupVar, sizeof (RadxaSetupVar));
   ApplyBoardDeviceModelDefaults (&RadxaSetupVar);
@@ -69,44 +67,25 @@ RadxaSetupVariableInitDxeEntry (
   if (Status == EFI_NOT_FOUND) {
     ZeroMem (&RadxaSetupVar, sizeof (RadxaSetupVar));
     ApplyBoardDeviceModelDefaults (&RadxaSetupVar);
-    //
-    // Variable does not exist yet - create it
-    //
+  } else if ((VarSize != sizeof (RadxaSetupVar)) &&
+             (VarSize != OFFSET_OF (RADXA_SETUP_DATA, ThermalPowerModel))) {
+    // Older two- and three-byte schemas reused this GUID and name for
+    // incompatible settings. Only the full pre-thermal layout is unambiguous.
+    return EFI_COMPROMISED_DATA;
+  }
+
+  if ((Status == EFI_NOT_FOUND) || (VarSize != sizeof (RadxaSetupVar))) {
     Status = gRT->SetVariable (
                     RADXA_SETUP_VAR,
                     &gRadxaSetupVariableGuid,
                     EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS,
-                    sizeof (RADXA_SETUP_DATA),
+                    sizeof (RadxaSetupVar),
                     &RadxaSetupVar
                     );
     if (EFI_ERROR (Status)) {
       DEBUG ((DEBUG_ERROR, "%a: EfiSetVariable failed - %r\n", __FUNCTION__, Status));
       return Status;
     }
-  } else {
-    if (VarSize < OFFSET_OF (RADXA_SETUP_DATA, PcieDeviceModel)) {
-      return EFI_COMPROMISED_DATA;
-    }
-
-    if (VarSize < sizeof (RADXA_SETUP_DATA)) {
-      NeedsRewrite = TRUE;
-    }
-
-    if (NeedsRewrite) {
-      Status = gRT->SetVariable (
-                      RADXA_SETUP_VAR,
-                      &gRadxaSetupVariableGuid,
-                      EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS,
-                      sizeof (RADXA_SETUP_DATA),
-                      &RadxaSetupVar
-                      );
-      if (EFI_ERROR (Status)) {
-        DEBUG ((DEBUG_ERROR, "%a: EfiSetVariable update failed - %r\n", __FUNCTION__, Status));
-        return Status;
-      }
-    }
-
-    DEBUG ((DEBUG_INFO, "%a: EfiGetVariable Success - %r\n", __FUNCTION__, Status));
   }
 
   Status = gBS->InstallMultipleProtocolInterfaces (
