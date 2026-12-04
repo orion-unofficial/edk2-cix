@@ -132,6 +132,29 @@ def cached_worktree_is_dirty(worktree: Path) -> bool:
     return any(not raw_file_matches_index(worktree, path) for path in modified)
 
 
+def validate_ci_worktree(worktree: Path) -> None:
+    """Admit only real Git cleanliness or byte-identical EOL status noise."""
+    status = git(worktree, "status", "--porcelain=v1", "-z", "--untracked-files=normal").stdout
+    for entry in filter(None, status.split("\0")):
+        path = entry[3:]
+        if entry.startswith(" M ") and raw_file_matches_index(worktree, path):
+            result = git(worktree, "check-attr", "-z", "text", "eol", "filter",
+                         "working-tree-encoding", "ident", "--", path).stdout.split("\0")
+            attributes = dict(zip(result[1::3], result[2::3]))
+            text_normalized = (attributes.get("text") in {"set", "auto"}
+                               and attributes.get("eol") in {"lf", "crlf"})
+            other_conversion = any(attributes.get(name) not in {"unspecified", "unset"}
+                                   for name in ("filter", "working-tree-encoding", "ident"))
+            if text_normalized and not other_conversion:
+                continue
+        raise ReconstructionError(f"CI firmware requires a clean rendered source checkout: {entry!r}")
+
+    entries = git(worktree, "ls-files", "-v", "-z").stdout.split("\0")
+    for entry in filter(None, entries):
+        if entry[0] == "S" or entry[0].islower():
+            raise ReconstructionError(f"CI firmware requires a full, visible source index: {entry!r}")
+
+
 def parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, epilog=HELP)
     p.add_argument("--release", default=os.environ.get("RELEASE", ""), help="source target name or source/cache/release/... branch")
@@ -140,6 +163,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--rebuild", default=os.environ.get("REBUILD", "0"), help="regenerate from render plan instead of reusing an existing branch")
     p.add_argument("--force", default=os.environ.get("FORCE", "0"), help="allow replacing an existing rendered branch with a different tree")
     p.add_argument("--ensure-worktree", action="store_true", help="create or reuse a detached worktree for the resolved source target")
+    p.add_argument("--check-ci-worktree", type=Path, help="verify a rendered CI checkout before building")
     p.add_argument("--print-worktree", action="store_true", help="print only the worktree path")
     p.add_argument("--print-ref", action="store_true", help="print the resolved ref/branch")
     p.add_argument("--print-default-release", action="store_true", help="print the derived default source target")
@@ -156,6 +180,8 @@ def ensure_worktree(repo: Path, branch: str, target_ref: str, verbose: bool) -> 
         root.mkdir(parents=True, exist_ok=True)
     path = root / f"{safe_name(branch)}-{commit[:12]}"
     if path.exists():
+        if rev_parse(path, "HEAD") != commit:
+            raise ReconstructionError(f"cached worktree HEAD differs from the rendered source: {path}")
         ignore_worktree_cache(path)
         if cached_worktree_is_dirty(path):
             raise ReconstructionError(f"cached worktree is dirty: {path}")
@@ -691,6 +717,9 @@ def coupled_persistent_refs(repo: Path, branch: str) -> list[str]:
 
 def main() -> None:
     args = parser().parse_args()
+    if args.check_ci_worktree is not None:
+        validate_ci_worktree(args.check_ci_worktree)
+        return
     repo = repo_root(Path(__file__))
     verbose = truthy(args.v)
     started = time.monotonic()

@@ -26,6 +26,7 @@ from render_release_branch import (  # noqa: E402
     cached_worktree_is_dirty,
     ensure_worktree,
     render_from_plan,
+    validate_ci_worktree,
     validate_release_metadata,
 )
 
@@ -202,6 +203,15 @@ def test_signing_argument_stdout_is_exact_at_both_verbosity_levels() -> None:
             require(bool(result.stderr) == (verbose == "1"), "signing verbosity changed")
 
 
+def require_ci_rejection(repo: Path, expected: str) -> None:
+    try:
+        validate_ci_worktree(repo)
+    except ReconstructionError as exc:
+        require(expected in str(exc), f"unexpected admission failure: {exc}")
+    else:
+        raise AssertionError(f"CI admitted {expected}")
+
+
 def test_cache_ignores_only_raw_byte_identical_normalization_noise() -> None:
     repo = make_repo()
     try:
@@ -216,9 +226,17 @@ def test_cache_ignores_only_raw_byte_identical_normalization_noise() -> None:
             not cached_worktree_is_dirty(repo),
             "raw-byte-identical tracked file should not dirty the cache",
         )
+        validate_ci_worktree(repo)
 
+        git(repo, "config", "core.filemode", "true")
+        path.chmod(0o755)
+        require_ci_rejection(repo, "legacy.txt")
+        path.chmod(0o644)
+        path.write_bytes(b"one\ntwo\n")
+        require_ci_rejection(repo, "legacy.txt")
         path.write_bytes(b"changed\r\n")
         require(cached_worktree_is_dirty(repo), "real tracked content change was ignored")
+        require_ci_rejection(repo, "legacy.txt")
     finally:
         shutil.rmtree(repo)
 
@@ -231,15 +249,65 @@ def test_cache_rejects_staged_deleted_and_untracked_changes() -> None:
 
         write_file(repo, "untracked.txt", "untracked\n")
         require(cached_worktree_is_dirty(repo), "untracked file was ignored")
+        require_ci_rejection(repo, "?? untracked.txt")
         (repo / "untracked.txt").unlink()
 
         (repo / "tracked.txt").unlink()
         require(cached_worktree_is_dirty(repo), "deleted file was ignored")
+        require_ci_rejection(repo, " D tracked.txt")
         git(repo, "restore", "tracked.txt")
 
         write_file(repo, "tracked.txt", "staged\n")
         git(repo, "add", "tracked.txt")
         require(cached_worktree_is_dirty(repo), "staged change was ignored")
+        require_ci_rejection(repo, "M  tracked.txt")
+    finally:
+        shutil.rmtree(repo)
+
+
+def test_ci_worktree_rejects_hidden_index_entries() -> None:
+    repo = make_repo()
+    try:
+        for option in ("assume-unchanged", "skip-worktree"):
+            git(repo, "update-index", f"--{option}", ".gitattributes")
+            require_ci_rejection(repo, "full, visible source index")
+            git(repo, "update-index", f"--no-{option}", ".gitattributes")
+        validate_ci_worktree(repo)
+    finally:
+        shutil.rmtree(repo)
+
+
+def test_ci_worktree_rejects_other_checkout_filters() -> None:
+    repo = make_repo()
+    try:
+        write_file(repo, ".gitattributes", "*.txt text eol=lf filter=other\n")
+        git(repo, "config", "filter.other.clean", "cat")
+        (repo / "filtered.txt").write_bytes(b"one\r\n")
+        oid = git(repo, "hash-object", "-w", "--no-filters", "filtered.txt").stdout.strip()
+        git(repo, "update-index", "--add", "--cacheinfo", f"100644,{oid},filtered.txt")
+        git(repo, "add", ".gitattributes")
+        git(repo, "commit", "-m", "record CRLF with a separate configured filter")
+        require(git(repo, "status", "--porcelain").stdout, "fixture should report a filtered path")
+        require_ci_rejection(repo, "filtered.txt")
+    finally:
+        shutil.rmtree(repo)
+
+
+def test_cached_worktree_rejects_a_clean_checkout_at_the_wrong_commit() -> None:
+    repo = make_repo()
+    try:
+        expected = git(repo, "rev-parse", "HEAD").stdout.strip()
+        write_file(repo, "later.txt", "other source\n")
+        changed = commit_all(repo, "advance source checkout")
+        worktree = ensure_worktree(repo, "test-release", expected, verbose=False)
+        git(worktree, "checkout", "--detach", changed)
+        require(not cached_worktree_is_dirty(worktree), "fixture checkout should be clean")
+        try:
+            ensure_worktree(repo, "test-release", expected, verbose=False)
+        except ReconstructionError as exc:
+            require("cached worktree HEAD differs" in str(exc), f"unexpected reuse error: {exc}")
+        else:
+            raise AssertionError("renderer reused a checkout at the wrong commit")
     finally:
         shutil.rmtree(repo)
 

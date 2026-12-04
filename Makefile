@@ -593,8 +593,7 @@ __locked-release-make:
 	ci_render_commit=; \
 	if [ "$(CI_FIRMWARE_EVIDENCE)" = 1 ]; then \
 		ci_render_commit="$$(git -C "$$wt" rev-parse --verify HEAD)"; \
-		ci_status="$$(git -C "$$wt" status --porcelain --untracked-files=normal)"; \
-		test -z "$$ci_status" || { echo 'CI firmware requires a clean rendered source checkout' >&2; exit 1; }; \
+		$(PYTHON) scripts/render_release_branch.py --check-ci-worktree "$$wt"; \
 		for prior in "$$wt/src/Build/$(FIRMWARE_BOARD)/$(FIRMWARE_TARGET)_"*/cix_flash_all.bin; do \
 			test ! -e "$$prior" || { echo "CI firmware requires a fresh build output: $$prior" >&2; exit 1; }; \
 		done; \
