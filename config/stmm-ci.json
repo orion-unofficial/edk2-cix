@@ -1,5 +1,9 @@
 {
   "schema_version": 1,
+  "board_applicability": {
+    "O6": "O6 RELEASE source and native-compile preparation only. Historical O6 controls retain their own identities.",
+    "O6N": "The shared and native StandaloneMM firmware build routes admit O6 RELEASE only. O6N needs an approved source integration and a board-specific full-image and storage control before qualification."
+  },
   "qualification_states": [
     "qualified-candidate",
     "not-integrated",

@@ -17,6 +17,11 @@ on:
         type: string
         required: false
         default: ''
+      board:
+        description: Select the firmware board and check its StandaloneMM applicability
+        type: choice
+        options: [O6, O6N]
+        default: O6
       stage:
         description: Preflight first; native compile uses the pinned recipe or optional registry digest
         type: choice
@@ -62,16 +67,27 @@ jobs:
         env:
           SELECTION: ${{ inputs.selection }}
           CASE_KEY: ${{ inputs.case_key }}
+          STAGE: ${{ inputs.stage }}
+          BOARD: ${{ inputs.board }}
         run: |
           set -euo pipefail
           selected=()
           if [[ -n "${CASE_KEY}" ]]; then selected=(--case "${CASE_KEY}"); fi
-          matrix="$(python3 scripts/stmm_ci.py matrix --selection "${SELECTION}" "${selected[@]}")"
+          inputs=(--selection "${SELECTION}" --stage "${STAGE}" --board "${BOARD}" "${selected[@]}")
+          python3 scripts/stmm_ci.py applicability "${inputs[@]}" >"${RUNNER_TEMP}/stmm-applicability.json"
+          matrix="$(python3 scripts/stmm_ci.py matrix "${inputs[@]}")"
           echo "matrix=${matrix}" >>"${GITHUB_OUTPUT}"
+      - name: Preserve board and stage applicability
+        if: ${{ always() && steps.plan.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: stmm-applicability-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+          path: ${{ runner.temp }}/stmm-applicability.json
 
   cases:
     needs: plan
-    name: ${{ inputs.selection }} / ${{ matrix.key }} / ${{ inputs.stage }}
+    name: ${{ inputs.selection }} / ${{ matrix.key }} / ${{ matrix.board }} / ${{ inputs.stage }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -124,6 +140,7 @@ jobs:
           CASE_KEY: ${{ matrix.key }}
           SELECTION: ${{ inputs.selection }}
           STAGE: ${{ inputs.stage }}
+          BOARD: ${{ matrix.board }}
         run: |
           set -euo pipefail
           compiler=()
@@ -131,7 +148,7 @@ jobs:
             compiler+=(--build-compiler)
           fi
           python3 scripts/stmm_ci.py case --case "${CASE_KEY}" --selection "${SELECTION}" \
-            --stage "${STAGE}" --output "${STMM_ROOT}/evidence" "${compiler[@]}"
+            --stage "${STAGE}" --board "${BOARD}" --output "${STMM_ROOT}/evidence" "${compiler[@]}"
       - name: Upload exact per-case inputs, results and diagnostics on failure too
         if: ${{ always() }}
         uses: actions/upload-artifact@v7
@@ -150,7 +167,7 @@ jobs:
             ${{ env.STMM_ROOT }}/evidence/native/BL32_AP_MM.fd
 
   summary:
-    if: ${{ always() }}
+    if: ${{ always() && needs.plan.result == 'success' }}
     needs: [plan, cases]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -186,6 +203,7 @@ jobs:
             "download":"${{ steps.download.outcome }}"}
           SELECTION: ${{ inputs.selection }}
           STAGE: ${{ inputs.stage }}
+          BOARD: ${{ inputs.board }}
           CASE_KEY: ${{ inputs.case_key }}
           REQUESTED_SHA: ${{ inputs.harness_sha }}
         run: |
@@ -197,7 +215,7 @@ jobs:
           mkdir -p "${root}"
           selected=()
           if [[ -n "${CASE_KEY}" ]]; then selected=(--case "${CASE_KEY}"); fi
-          python3 scripts/stmm_ci.py aggregate --selection "${SELECTION}" --stage "${STAGE}" \
+          python3 scripts/stmm_ci.py aggregate --selection "${SELECTION}" --stage "${STAGE}" --board "${BOARD}" \
             --results "${root}/results" --output "${root}/aggregate.json" "${selected[@]}"
       - name: Preserve aggregate even when a gate fails
         if: ${{ always() }}

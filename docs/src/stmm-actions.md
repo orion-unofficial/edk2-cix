@@ -138,6 +138,17 @@ a candidate without an isolated input, or any missing, extra or stale result
 fails the corresponding gate. Local `matrix` and `aggregate` calls accept
 the same selector through `--case`.
 
+The workflow defaults to `board=O6`. Selecting `board=O6N` records a blocked
+applicability report for every requested case and stops before compilation.
+The shared and release-native firmware routes currently admit O6 RELEASE.
+O6N requires reviewed source integration and its own full-image and storage
+control. Historical O6 controls keep their existing source and board identities.
+
+The applicability artifact also identifies maintained sources without eligible
+native integration. A native request that includes such a case stops before
+queueing any compilation. All six maintained tuples remain selectable for O6
+source-input preflight.
+
 ## Compiler input for native compilation
 
 With `compiler_image` unset, Actions explicitly requests `--build-compiler`.

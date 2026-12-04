@@ -54,6 +54,33 @@ class StmmCiTests(unittest.TestCase):
     def test_missing_case_fails_instead_of_becoming_a_pass(self):
         self.assertEqual(self.summary([])['status'], 'failed')
 
+    def test_maintained_applicability_retains_every_case_and_never_labels_o6n_as_o6(self):
+        expected = {case['key'] for case in self.policy['cases']}
+        self.assertEqual(len(expected), 6)
+        o6 = ci.stage_applicability(self.policy, 'maintained', 'preflight', 'O6')
+        o6n = ci.stage_applicability(self.policy, 'maintained', 'preflight', 'O6N')
+        self.assertEqual({row['key'] for row in o6['cases']}, expected)
+        self.assertEqual({row['key'] for row in o6n['cases']}, expected)
+        self.assertEqual(o6['status'], 'applicable')
+        self.assertEqual(o6n['status'], 'blocked')
+        self.assertTrue(all(row['board'] == 'O6N' and row['status'] == 'blocked' and row['reason']
+                            for row in o6n['cases']))
+        result = subprocess.run([sys.executable, str(ci.ROOT / 'scripts/stmm_ci.py'),
+                                 'matrix', '--selection', 'maintained', '--board', 'O6N'],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, '')
+        self.assertIn('board-specific full-image and storage control', result.stderr)
+
+    def test_native_applicability_reports_missing_integration_without_truncating_the_plan(self):
+        plan = ci.stage_applicability(self.policy, 'maintained', 'native-compile', 'O6')
+        expected = {case['key'] for case in self.policy['cases']
+                    if case['maintained']['state'] == 'not-integrated'}
+        self.assertTrue(expected)
+        self.assertEqual(plan['status'], 'blocked')
+        self.assertEqual({row['key'] for row in plan['cases'] if row['status'] == 'blocked'}, expected)
+        self.assertEqual(len(plan['cases']), len(self.policy['cases']))
+
     def test_case_selection_requires_an_available_exact_key(self):
         selected = '202608-radxa-1.3.1'
         self.assertEqual(ci.selected_case_keys(self.policy, 'maintained', selected), [selected])
@@ -553,7 +580,7 @@ class NativeWorkflowTests(unittest.TestCase):
                 log = root / 'calls'
                 env = dict(os.environ, PATH=str(root) + os.pathsep + os.environ['PATH'],
                            STMM_TEST_LOG=str(log), STMM_FAIL_TEST=failure, STMM_ROOT=str(root),
-                           CASE_KEY='test', SELECTION='candidate', STAGE='native-compile')
+                           CASE_KEY='test', SELECTION='candidate', STAGE='native-compile', BOARD='O6')
                 script = self.script(self.steps[self.gate]) + self.script(self.steps[self.compile])
                 result = subprocess.run(['bash', '-c', script], env=env, capture_output=True, text=True, timeout=10)
                 calls = log.read_text().splitlines()

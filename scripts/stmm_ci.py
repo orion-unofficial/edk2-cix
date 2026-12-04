@@ -69,6 +69,9 @@ def validate_policy(policy: dict) -> None:
         raise ValueError('paired storage acceptance changed')
     if policy['minimum_disk_gib'] < 8 or policy['minimum_memory_gib'] < 4:
         raise ValueError('resource entry guards cannot be weakened')
+    applicability = policy.get('board_applicability', {})
+    if set(applicability) != {'O6', 'O6N'} or not all(isinstance(reason, str) and reason for reason in applicability.values()):
+        raise ValueError('both board applicability preconditions must be explicit')
 
 
 def object_pin(pin: dict) -> None:
@@ -268,6 +271,25 @@ def selected_case_keys(policy: dict, selection: str, case_key: str | None = None
     return [case_key]
 
 
+def stage_applicability(policy: dict, selection: str, stage: str, board: str,
+                        case_key: str | None = None) -> dict:
+    selected = set(selected_case_keys(policy, selection, case_key))
+    rows = []
+    for case in policy['cases']:
+        key = case['key']
+        if key not in selected:
+            continue
+        reason = None
+        if board != 'O6':
+            reason = policy['board_applicability'][board]
+        elif stage == 'native-compile' and case[selection]['state'] == 'not-integrated':
+            reason = 'The selected maintained source has no eligible native StandaloneMM integration.'
+        rows.append({'key': key, 'board': board, 'status': 'blocked' if reason else 'applicable',
+                     'reason': reason})
+    return {'board': board, 'selection': selection, 'stage': stage, 'cases': rows,
+            'status': 'blocked' if any(row['status'] == 'blocked' for row in rows) else 'applicable'}
+
+
 def aggregate(policy: dict, selection: str, stage: str, directory: Path, job_results: dict, *,
               case_key: str | None = None) -> dict:
     """Fail closed on missing, duplicate, stale, or foreign job results."""
@@ -363,9 +385,10 @@ def aggregate(policy: dict, selection: str, stage: str, directory: Path, job_res
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['matrix', 'case', 'aggregate'])
+    parser.add_argument('command', choices=['applicability', 'matrix', 'case', 'aggregate'])
     parser.add_argument('--selection', choices=['candidate', 'maintained'], required=True)
     parser.add_argument('--stage', choices=['preflight', 'native-compile'], default='preflight')
+    parser.add_argument('--board', choices=['O6', 'O6N'], default='O6')
     parser.add_argument('--case')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--results', type=Path)
@@ -378,13 +401,20 @@ def main() -> None:
         parser.error('compiler options require case --stage native-compile')
     policy = json.loads(POLICY.read_text())
     validate_policy(policy)
-    if args.command != 'case':
-        try:
-            keys = selected_case_keys(policy, args.selection, args.case)
-        except ValueError as exc:
-            parser.error(str(exc))
+    try:
+        applicability = stage_applicability(policy, args.selection, args.stage, args.board, args.case)
+    except ValueError as exc:
+        parser.error(str(exc))
+    if args.command == 'applicability':
+        print(json.dumps(applicability, sort_keys=True))
+        return
+    if applicability['status'] == 'blocked':
+        blockers = '; '.join(f"{row['key']} {row['board']}: {row['reason']}"
+                             for row in applicability['cases'] if row['status'] == 'blocked')
+        parser.error(blockers)
     if args.command == 'matrix':
-        print(json.dumps({'include': [{'key': key} for key in keys]}))
+        print(json.dumps({'include': [{'key': row['key'], 'board': row['board']}
+                                       for row in applicability['cases']]}))
     elif args.command == 'case':
         if not args.case or not args.output:
             parser.error('case requires --case and --output')
