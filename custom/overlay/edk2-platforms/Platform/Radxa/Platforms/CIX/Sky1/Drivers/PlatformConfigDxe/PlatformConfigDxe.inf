@@ -52,9 +52,14 @@
   Platform/Radxa/Radxa.dec
   Silicon/CIX/Sky1/CixPkg.dec
   Platform/CIX/Sky1/Sky1.dec
+  Platform/CIX/Sky1/DdrSetup.dec
 
 [LibraryClasses]
   BaseLib
+  BaseMemoryLib
+  PcdLib
+  PrintLib
+  UefiLib
   DebugLib
   HiiLib
   MemoryAllocationLib
@@ -66,14 +71,18 @@
   gPlatformConfigFormSetGuid
   gRadxaTokenSpaceGuid
   gPlatformSetupVariableGuid
+  gSetupSaveVariableCallBackGuid
   gEfiNetworkStackSetupGuid
 
 [Protocols]
+  gEfiHiiConfigRoutingProtocolGuid
+  gOrionDdrSetupProtocolGuid
   gEfiHiiConfigAccessProtocolGuid               ## CONSUMES
 
 [Pcd]
 
 [FixedPcd]
+  gCixTokenSpaceGuid.PcdCustomFirmwareFixesEnable
   gCixPlatformTokenSpaceGuid.PcdEcAcpiI2cEn
   gRadxaTokenSpaceGuid.PcdUFSPowerMode
 
