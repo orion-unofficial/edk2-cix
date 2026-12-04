@@ -65,7 +65,11 @@ MEM_CONFIG_BLOCK_CONFIG  GlobalConfigBlock_32G_Hynix = {
     .BlockSize      = sizeof(MEM_CONFIG_BLOCK_CONFIG),
     .BoardMask      = RS602_32G_HYNIX_MASK
   },
+#ifdef ORION_O6N_HYNIX_DDR5000
+  .MaxFreq          = DDR5000_FREQUENCY,
+#else
   .MaxFreq          = DDR6000_FREQUENCY,
+#endif
   .ChMask           = 0xF,
   .DdrType          = DDR_TYPE_LPDDR5,
   .DeviceDensity    = 16,
