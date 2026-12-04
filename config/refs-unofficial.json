@@ -1443,12 +1443,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "7223a294dad449fd4b4e280224e22a8e04e8389d",
-      "object_id": "b942c330b60a9286884c16797424893c0502716a",
+      "object_id": "06c4232f3465e320197658245404097252c0594b",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202208",
       "radxa_release": "1.3.3",
       "radxa_source_ref": "source/vendor/radxa/1.3.3/edk2-stable202208",
       "ref": "source/unofficial/1.3.3/edk2-stable202208",
-      "tree_id": "b0f3c9a1c4fa1c7a182e0e938fa44fe6cdc6e7d9",
+      "tree_id": "b41bb7a5a1c941e4d38c0d58a897791a2802ae56",
       "type": "unofficial-release-checkpoint"
     },
     {
