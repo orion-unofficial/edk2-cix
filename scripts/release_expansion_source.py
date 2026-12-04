@@ -220,7 +220,7 @@ def resolve_dsdt_worktree(repo: Path, state: Path, edk2: str, radxa: str,
     body = notes.read_text()
     paths = [line[4:] for line in body.splitlines() if line.startswith("  - ")]
     if paths != [DSDT_CPU_PATH] or "Conflict stage: overlay\n" not in body:
-        raise ReconstructionError("DSDT resolver requires one overlay-stage DSDT conflict") from error
+        raise error
     if Path(git(worktree, "rev-parse", "--show-toplevel").stdout.strip()) != worktree:
         raise ReconstructionError("DSDT conflict path is not its Git worktree") from error
     # Imported CRLF blobs can appear modified after checkout even when their

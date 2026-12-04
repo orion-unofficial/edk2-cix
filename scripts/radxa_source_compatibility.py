@@ -31,40 +31,63 @@ DEPENDENCY_BINDINGS = (
 )
 
 
-# A 202611 port can reuse a reviewed result only with all three preimages.
-PORT_202611_RESOLUTIONS = {
+SECURE_BOOT_OVERLAY = (
+    "custom/overlay/edk2/SecurityPkg/Library/SecureBootVariableProvisionLib/"
+    "SecureBootVariableProvisionLib.c"
+)
+
+# A source port can reuse a reviewed result only with all three preimages.
+PORT_RESOLUTIONS = {
     ("src/edk2/MdeModulePkg/Library/BootMaintenanceManagerUiLib/"
-     "BootMaintenanceManagerCustomizedUiSupport.c"): (
-        "source/unofficial/edk2-stable202611",
+     "BootMaintenanceManagerCustomizedUiSupport.c", (
         "30f6b40fd31bc14ed961b6b3b4ebbcf3f6edee3f",
         "7b51523e8a275c8701b0dce2c26cff0e3cc0beb2",
         "62c99f9064603553e0285494a21f550cd74ee86c",
+    )): (
+        "source/unofficial/edk2-stable202611",
         "fec6b59c337fb47bed261966f181d55927ae3766",
     ),
-    ("custom/overlay/edk2/SecurityPkg/Library/SecureBootVariableProvisionLib/"
-     "SecureBootVariableProvisionLib.c"): (
-        "source/unofficial/edk2-stable202611",
+    (SECURE_BOOT_OVERLAY, (
         "7f9fdd22d7fe2c12a0c31ed4c71fc42e6a049be4",
         "a3fb50051c9ff3ddf57544ffc4370a031df95bb0",
         "d136e1c5edd5721fbc0a06a5ce3094ac4687416f",
+    )): (
+        "source/unofficial/edk2-stable202611",
         "6541c6426d11ced26a8097b5f1703ce1c8a85b61",
     ),
-    "src/" + SKY1_DESCRIPTOR: (
-        "source/unofficial/1.2.1/edk2-stable202611",
+    ("src/" + SKY1_DESCRIPTOR, (
         "92c7cd05a3154f4a4f4da55ae1c5082e60a3e15d",
         "53e563a8138b37a61c5f62ae8a44b1dd3dd4425e",
         "fddad352e57f18fca47c55a3cdfbbc08ed8faf75",
+    )): (
+        "source/unofficial/1.2.1/edk2-stable202611",
         "51e4872f286df8788f22716f6a35e55c464ede9f",
+    ),
+    ("custom/overlay/edk2/BaseTools/Source/Python/Workspace/DscBuildData.py", (
+        "73c6ee40061b941ae078df34750efbb3f9737897",
+        "8fd949dc50b640ef9257672068abe5a070cafdc1",
+        "517994d007d2b9fe050cddc75027a99d8a7d19af",
+    )): (
+        "source/unofficial/1.3.1/edk2-stable202305",
+        "c2ef0d999e3cf16ae85e01335d4a98f167c2ee56",
+    ),
+    (SECURE_BOOT_OVERLAY, (
+        "bed1fe86205d8d70c2e9392d6dd065b97e31a20a",
+        "d6046c85d24792b614cb43f9c4f5317971d58e45",
+        "d136e1c5edd5721fbc0a06a5ce3094ac4687416f",
+    )): (
+        "source/unofficial/1.3.1/edk2-stable202305",
+        "26a9cee68910254914fc2ccc7940c6c374169f67",
     ),
 }
 
 
-def reviewed_202611_resolution(repo: Path, path: str, inputs: tuple[str, ...]) -> str | None:
-    expected = PORT_202611_RESOLUTIONS.get(path)
+def reviewed_port_resolution(repo: Path, path: str, inputs: tuple[str, ...]) -> str | None:
+    expected = PORT_RESOLUTIONS.get((path, inputs))
     if not expected:
         return None
-    ref, *preimages, postimage = expected
-    if inputs != tuple(preimages) or not ref_exists(repo, ref):
+    ref, postimage = expected
+    if not ref_exists(repo, ref):
         return None
     entry = git(repo, "ls-tree", ref, "--", path).stdout
     if entry != f"100644 blob {postimage}\t{path}\n":
