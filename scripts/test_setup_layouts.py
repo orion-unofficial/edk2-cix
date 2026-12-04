@@ -24,11 +24,13 @@ class SetupLayoutTests(unittest.TestCase):
         if ref or os.environ.get("SOURCE_TEST_ROOT"):
             self.check_layout(ref)
             return
-        for release in ("1.2.4", "1.3.2", "1.3.3"):
-            with self.subTest(release=release):
-                self.check_layout(f"source/unofficial/{release}/edk2-stable202608")
+        cases = (("1.2.1", "202208", 8), ("1.2.4", "202608", 9),
+                 ("1.3.2", "202608", 9), ("1.3.3", "202608", 9))
+        for release, edk2, size in cases:
+            with self.subTest(release=release, edk2=edk2):
+                self.check_layout(f"source/unofficial/{release}/edk2-stable{edk2}", size)
 
-    def check_layout(self, ref):
+    def check_layout(self, ref, expected_board_size=None):
         code = r"""
 #include <assert.h>
 #include <stddef.h>
@@ -71,7 +73,21 @@ typedef uint8_t BOOLEAN;
         code += source(ref, "src/edk2-platforms/Platform/CIX/Sky1/Include/PlatformSetupVar.h")
         code += source(ref, "src/edk2/NetworkPkg/Include/Guid/NetworkStackSetup.h")
         code += source(ref, "custom/overlay/" + RADXA + "Include/RadxaSetupVar.h")
+        if expected_board_size is not None:
+            code += f'\n_Static_assert(sizeof(RADXA_SETUP_DATA)=={expected_board_size}, "selected board schema");\n'
         code += r"""
+_Static_assert(offsetof(RADXA_SETUP_DATA,UFSPowerMode)==0 &&
+               offsetof(RADXA_SETUP_DATA,EnableAcpiScmi)==1 &&
+               offsetof(RADXA_SETUP_DATA,PcieDeviceModel)==2 &&
+               offsetof(RADXA_SETUP_DATA,UsbDeviceModel)==3 &&
+               offsetof(RADXA_SETUP_DATA,UsbGenericXhciVisible)==4 &&
+               sizeof(((RADXA_SETUP_DATA*)0)->UsbGenericXhciVisible)==4, "board field layout");
+#ifdef RADXA_SETUP_THERMAL_POWER_MODEL_VENDOR_ACPI
+_Static_assert(sizeof(RADXA_SETUP_DATA)==9 && offsetof(RADXA_SETUP_DATA,ThermalPowerModel)==8,
+               "thermal board layout");
+#else
+_Static_assert(sizeof(RADXA_SETUP_DATA)==8, "pre-thermal board layout");
+#endif
 EFI_GUID gPlatformSetupVariableGuid, gEfiNetworkStackSetupGuid, gRadxaSetupVariableGuid;
 static CHAR16 *product;
 static UINTN stored_size, capacity;
@@ -121,7 +137,7 @@ static void reset(UINTN n, EFI_STATUS status) {
 int main(void) {
   EFI_STATUS (*init[])(void)={PlatformSetupVariableInit,NetworkStackVariableInit,board};
   UINTN sizes[]={sizeof(PLATFORM_SETUP_DATA),sizeof(NETWORK_STACK),sizeof(RADXA_SETUP_DATA)};
-  assert((sizes[0]==0xea || sizes[0]==0xee) && sizes[1]==5 && sizes[2]==9);
+  assert((sizes[0]==0xea || sizes[0]==0xee) && sizes[1]==5);
   for (unsigned k=0;k<3;k++) {
     product=L"Radxa Orion O6"; capacity=sizes[k];
     for (UINTN n=0;n<=capacity+1;n++) {
@@ -129,12 +145,14 @@ int main(void) {
       if (n==capacity) {
         assert(init[k]()==EFI_SUCCESS);
         assert(writes==0 && migrations==(k==0) && protocols==(k==2));
+#ifdef RADXA_SETUP_THERMAL_POWER_MODEL_VENDOR_ACPI
       } else if (k==2 && n==8) {
         assert(init[k]()==EFI_SUCCESS && writes==1 && protocols==1);
         for (UINTN i=0;i<n;i++) assert(saved[i]==i+1);
         assert(saved[n]==RADXA_SETUP_THERMAL_POWER_MODEL_VENDOR_ACPI);
         reset(n,EFI_SUCCESS);write_status=EFI_DEVICE_ERROR;
         assert(init[k]()==EFI_DEVICE_ERROR && writes==1 && protocols==0);
+#endif
       } else {
         assert(init[k]()==EFI_COMPROMISED_DATA && !writes && !migrations && !protocols);
         rtc_failure=1;
@@ -158,10 +176,21 @@ int main(void) {
     if (k==0) assert(saved[offsetof(PLATFORM_SETUP_DATA,StateAfterG3)]==1 && saved[0]==0);
     if (k==1) for (UINTN i=0;i<capacity;i++) assert(saved[i]==1);
     if (k==2) {
-      assert(saved[0]==0 && saved[offsetof(RADXA_SETUP_DATA,UsbGenericXhciVisible)+2]==1);
+      RADXA_SETUP_DATA expected = {
+        .PcieDeviceModel=RADXA_SETUP_PCIE_DEVICE_MODEL_LINUX,
+        .UsbDeviceModel=RADXA_SETUP_USB_DEVICE_MODEL_LINUX,
+        .UsbGenericXhciVisible={1,0,1,0},
+#ifdef RADXA_SETUP_THERMAL_POWER_MODEL_VENDOR_ACPI
+        .ThermalPowerModel=RADXA_SETUP_THERMAL_POWER_MODEL_VENDOR_ACPI,
+#endif
+      };
+      assert(memcmp(saved,&expected,sizeof(expected))==0);
       product=L"Radxa Orion O6N";
       reset(0,EFI_NOT_FOUND);
-      assert(board()==EFI_SUCCESS && saved[offsetof(RADXA_SETUP_DATA,UsbGenericXhciVisible)+2]==0);
+      expected.UsbGenericXhciVisible[2]=0;
+      assert(board()==EFI_SUCCESS && memcmp(saved,&expected,sizeof(expected))==0);
+      reset(capacity+1,EFI_NOT_FOUND);write_status=EFI_DEVICE_ERROR;
+      assert(board()==EFI_DEVICE_ERROR && writes==1 && protocols==0);
     }
   }
   return 0;
