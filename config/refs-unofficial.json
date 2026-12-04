@@ -928,12 +928,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "f8d4292943d4edd69c1395cb4192bd27c6cfb273",
-      "object_id": "ee3d2ec79dd816404a437ce25daa30f3ee52b519",
+      "object_id": "052b93de1008fb52a3c4d14d72fb51b9dc9bc195",
       "previous_unofficial_ref": "source/unofficial/1.2/current",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202608",
       "ref": "source/unofficial/1.2.4/edk2-stable202608",
-      "tree_id": "aba995ba18a92532ba45606db3d39eac9b0135bf",
+      "tree_id": "de88eec8e95c2a7d185da1febdbb15e61fc30efd",
       "type": "unofficial-release-checkpoint"
     },
     {
