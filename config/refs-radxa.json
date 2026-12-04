@@ -739,6 +739,12 @@
       "ref": "source/vendor/radxa/1.3.2/edk2-stable202208",
       "tree_id": "ca5c8113e6da499d5650f7234c7500d853ab3bdb",
       "upstream_ref": "37113548ff022b1ee4be7fdb054a59caef2fdcf8"
+    },
+    {
+      "object_id": "efca49ca54b097460f8e452e31c0996f78b6d6ea",
+      "ref": "source/vendor/radxa/1.3.3/edk2-stable202208",
+      "tree_id": "332a2acd478e448df03d9e3f813890eade625711",
+      "upstream_ref": "a76e336d08e7971a705749c1cb0e24ab91d18586"
     }
   ]
 }
