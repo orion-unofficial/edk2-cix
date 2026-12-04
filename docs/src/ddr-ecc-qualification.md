@@ -203,6 +203,22 @@ DFS and resume. Prefer a CIX-provided post-training snapshot over direct
 host access. The public TRM aperture, ACPI resources and the similar
 Denali IP name cannot establish access semantics. [CIX P1 documentation](https://dl.radxa.com/orion/docs/)
 
+## DDR low-power control
+
+Keep the vendor Enabled policy by leaving the bootloader's DDR configuration
+untouched. The register state on a particular machine requires independent
+evidence. In the recorded CIX 1.2 TF-A source, `CIX_SIP_SVC_SET_DDRLP`
+(`0xc2000010`) invokes `sky1_set_ddrlp`. Zero saves controller state and
+disables low power. A nonzero argument writes back saved state. The saved
+values start at zero, so an unsolicited restore can change the controller
+even before the first disable.
+
+The SiP UID, service version and call count do not identify this capability
+or its current state. The stock BL31 binaries have their own identities.
+Keep the override hidden for these configurations. A future control needs
+an identified BL31, explicit read-only capability discovery and validated
+save/restore semantics. Probe neither argument of the existing setter.
+
 ## SE identity and DDR interrupt handoff
 
 The hashes identify saved payloads. The SE window is BL1 file range
