@@ -728,12 +728,12 @@ def integrate_checkpoint_correction(repo: Path, args: argparse.Namespace, *, rad
             raise ReconstructionError(f"incorrect Radxa port provenance: {target}")
         ported_from = record.get("ported_from")
         ported_from_object = record.get("ported_from_object_id")
-        if ported_from_object and (
-            not ported_from or not RADXA_SOURCE_RE.fullmatch(ported_from)
-            or git(repo, "merge-base", "--is-ancestor", ported_from_object, ported_from,
-                   check=False).returncode
-        ):
-            raise ReconstructionError(f"incorrect Radxa port predecessor provenance: {target}")
+        if ported_from_object:
+            predecessor = (resolve_ref(repo, ported_from, check=False)
+                           if ported_from and RADXA_SOURCE_RE.fullmatch(ported_from) else None)
+            if not predecessor or git(repo, "merge-base", "--is-ancestor", ported_from_object, predecessor,
+                                      check=False).returncode:
+                raise ReconstructionError(f"incorrect Radxa port predecessor provenance: {target}")
     elif component:
         if (record.get("type") != "unofficial-component" or
                 record.get("component") != component or record.get("immutable") is not False):
