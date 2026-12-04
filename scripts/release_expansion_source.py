@@ -28,7 +28,7 @@ from reconstruction_common import (
     update_ref_record, synthesise_release_entry, release_to_branch,
 )
 from source_porting import (
-    align_release_metadata, apply_source_delta_to_base, resolved_source_port_stage,
+    align_release_metadata, apply_source_delta_to_base, require_source_port_handoff, resolved_source_port_stage,
     resume_source_delta_tree,
 )
 from radxa13_source_conflicts import (
@@ -406,6 +406,12 @@ def prepare(repo: Path, edk2: str, radxa: str, journal: Path,
             if stage == "final":
                 old_source, old_port = validated_final_resolution(
                     repo, resolutions, resolved, port, exact)
+            elif radxa in DUAL_BOARD_RELEASES:
+                recorded_stage = require_source_port_handoff(
+                    repo, resolved, label=label, source_ref=old_source, new_base_ref=port,
+                )
+                if stage != recorded_stage:
+                    raise ReconstructionError("Unofficial resolution stage differs from the recorded handoff")
         message = (f"source: prepare custom Radxa {radxa} on {base}\n\n"
                    f"Source-Port-From: {old_port}\nSource-Port-To: {port}\n"
                    f"Source-Unofficial-From: {old_source}\n")
@@ -450,6 +456,8 @@ def prepare(repo: Path, edk2: str, radxa: str, journal: Path,
                 "previous_unofficial_object_id": rev_parse(repo, old_source),
                 "previous_radxa_source_object_id": rev_parse(repo, old_port),
             }
+            if resolved:
+                provenance["resolution_object_id"] = resolved
         register_new(repo, journal, exact, rev_parse(repo, source), {
             "type": "unofficial-release-checkpoint", "line": radxa.rsplit(".", 1)[0],
             "radxa_release": radxa, "edk2_base": base, "radxa_source_ref": port,
