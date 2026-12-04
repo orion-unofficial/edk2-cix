@@ -527,6 +527,40 @@ class BuildboxLockTests(unittest.TestCase):
         self.assertIn('no compatible lock protocol', result.stderr)
         self.assertFalse(self.engine_marker.exists())
 
+    def test_iasl_cache_and_path_follow_source_recipe_and_dependency_profile(self):
+        (self.workspace / 'Makefile').touch()
+        engine = fake_buildbox_engine(self.root)
+        log = engine.with_name('engine.jsonl')
+        historical = 'source/unofficial/1.2.1/edk2-stable202302'
+        modern = 'source/unofficial/1.3.1/edk2-stable202611'
+        argument = 'argument with spaces and $ punctuation'
+        def delegate(profile):
+            log.unlink(missing_ok=True)
+            result = subprocess.run([
+                str(ROOT / 'scripts/run_in_buildbox.sh'), '--dep-profile', profile, 'true', argument,
+            ], env={**self.env, 'EDK2_CIX_CONTAINER_RUNTIME': str(engine)},
+                capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            calls = [json.loads(line) for line in log.read_text().splitlines()]
+            delegated, = [call for call in calls if 'EDK2_CIX_BUILD_LOCK_NAME=repo-build-delegated' in call]
+            return delegated
+
+        baseline = delegate('firmware')
+        self.assertTrue(baseline[baseline.index('-lc') + 1].startswith(
+            '\nset -euo pipefail\nmirror_stdout=/proc/1/fd/1\n'))
+        recipe = self.workspace / 'src/Makefile'
+        recipe.write_bytes(show_file(ROOT, modern, 'src/Makefile'))
+        self.assertEqual(delegate('firmware'), baseline)
+        recipe.write_bytes(show_file(ROOT, historical, 'src/Makefile'))
+        self.assertEqual(delegate('replay'), baseline)
+        for profile in ('firmware', 'packaging'):
+            with self.subTest(profile=profile):
+                delegated = delegate(profile)
+                script = delegated[delegated.index('-lc') + 1]
+                self.assertEqual(delegated[-2:], ['true', argument])
+                self.assertIn('EDK2_CIX_ACPICA_CACHE_ROOT=/hosttmp/acpica', delegated)
+                self.assertIn('/build-infra/scripts/ensure_iasl.sh --print-path', script)
+
     def test_policy_firmware_matrix_has_the_verified_workspace_protocol(self):
         from firmware_ci_matrix import qualification_releases
         from reconstruction_common import release_entry
