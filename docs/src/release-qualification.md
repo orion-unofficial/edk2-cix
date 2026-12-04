@@ -27,3 +27,54 @@ artifacts from the vendor package rather than historical qualification reports.
 See [building firmware](build.md), [BL1 validation](bootloader1-validation.md),
 [firmware-chain validation](firmware-chain-validation.md) and
 [StandaloneMM](standalone-mm.md) for the current commands and constraints.
+
+## Matrix campaign
+
+The manually dispatched supported-firmware workflow accepts one `edk2_release`
+per run, including point releases. Each shard requires both boards on every
+maintained Radxa release with firmware fixes and experimental settings enabled.
+The retained and current Radxa releases additionally exercise every fixes/menu
+combination at baseline, current and newest EDK2. The ordinary primary workflow
+retains its full option matrix. The two CIX-signed O6 controls run on their
+respective primary EDK2 shards. A missing source target fails enumeration.
+
+Use an explicitly approved candidate staging ref for unpublished inputs.
+Verify its full commit before dispatch. Compare the job set to the enumerated
+shard and retain the exact artifact hashes and evidence before expiry. Retry
+the failed job or shard on that same ref. A changed candidate needs its own
+comparison of source, harness, inputs and affected outputs.
+
+## Physical qualification sequence
+
+1. Coordinate exclusive O6 access with kernel qualification. Identify board,
+   DRAM part and capacity, firmware and boot media. Retain the known-good boot
+   entry, complete SPI readbacks and a verified independent recovery route.
+   Start UART before power-on. A baseline that requires flashing has its own
+   authorization and recovery gate.
+2. Share a normal boot for UART, UEFI version, Setup form open/exit, ACPI,
+   boot inventory, known-good kernel, storage and passive PCIe topology.
+   Record the exact image and kernel. Exercise a harmless numeric Setup
+   save only under permission for persistent variable changes. Check the
+   value across the next planned restart. The PCIe topology workload has
+   separate direct/switch and endpoint controls. [PCIe sequence](pcie-smmu-qualification.md)
+3. On a separately admitted signed STMM image, establish normal boot,
+   FF-A initialization and variable-service availability before testing
+   writes. Combine authorized authentication rejection and persistence
+   observations with the planned warm restart and cold boot. Retain the
+   before/after variable values, mode and UART evidence. Stop on unexpected
+   state, loss of boot or secure-world faults. Key changes and power-cut
+   experiments require their own scope. [Secure Boot procedure](secure-boot-hardware-validation.md)
+4. Use the spare 32 GiB O6 and exact stock 1.3.2 control for DDR work.
+   Compare two independent full reads before changing Setup. Follow the
+   Inline-only sequence, including the cold-training and memory-map gate
+   before booting an OS. Keep Link ECC, optional MBIST and MTE off. Stop
+   on indeterminate persistence or ownership. Follow the distinct SE identity,
+   pending-event, CDOB lifetime, controller-access and cold-recovery gates
+   before any IRQ handoff. An ambiguous handoff precludes retry and DDR status
+   acknowledgement. [DDR admission and recovery](ddr-ecc-qualification.md)
+5. Qualify the 32 GiB Hynix O6N on the exact fixes-enabled candidate with
+   training from cold power, then warm restart and memory stability checks.
+   Record the detected part, board, capacity and trained frequency. Foresee
+   and O6 observations cannot establish Hynix O6N behavior. Keep PCIe
+   topology changes, deep resume, experimental DDR ownership and flash
+   interruption out of this comparison.

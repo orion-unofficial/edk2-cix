@@ -12,7 +12,7 @@ import re
 import struct
 
 from firmware_chain import ChainError, parse_fip
-from reconstruction_common import ReconstructionError, main_wrapper, ref_manifest_records
+from reconstruction_common import ReconstructionError, main_wrapper, ref_manifest_records, release_entry, rev_parse, tree_id
 from validate_bootloader1 import FLASH_HEADERS, STOCK, check_payload, extract_bl1, git_bytes, load_catalog
 
 
@@ -220,8 +220,16 @@ def main() -> None:
     parser.add_argument("--experimental", choices=("true", "false"), required=True)
     parser.add_argument("--cix-signed", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(validate(args.output, args.release, args.board, args.fixes == "true",
-                              args.experimental == "true", args.cix_signed), sort_keys=True))
+    receipt = validate(args.output, args.release, args.board, args.fixes == "true",
+                       args.experimental == "true", args.cix_signed)
+    _, entry = release_entry(ROOT, args.release)
+    ref = entry["source_ref"]
+    pin = one_record([row for row in ref_manifest_records(ROOT, "refs-unofficial.json")
+                      if row["ref"] == ref], "Unofficial source checkpoint")
+    commit, tree = rev_parse(ROOT, ref), tree_id(ROOT, ref)
+    require((commit, tree) == (pin["object_id"], pin["tree_id"]), "source differs from the build manifest")
+    receipt.update(harness_commit=rev_parse(ROOT, "HEAD"), source_ref=ref, source_commit=commit, source_tree=tree)
+    print(json.dumps(receipt, sort_keys=True))
 
 
 if __name__ == "__main__":
