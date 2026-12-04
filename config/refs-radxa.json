@@ -942,6 +942,15 @@
       "vendor_delta_to": "source/vendor/radxa/1.3.3/edk2-stable202208"
     },
     {
+      "object_id": "1a15e60f5a92dee24749be626df348b5f2a3d1dd",
+      "ported_from": "source/port/radxa/1.3.2/edk2-stable202508",
+      "ported_from_object_id": "0e308e72e22ee5625d7d03db66e2358c8c5611fd",
+      "ref": "source/port/radxa/1.3.3/edk2-stable202508",
+      "tree_id": "f50bab79a604ffe61eea280c9c9690ff05d9ee34",
+      "vendor_delta_from": "source/vendor/radxa/1.3.2/edk2-stable202208",
+      "vendor_delta_to": "source/vendor/radxa/1.3.3/edk2-stable202208"
+    },
+    {
       "object_id": "3c7c139b1fc1709598e1b6cc4360758a41129cc8",
       "ported_from": "source/port/radxa/1.3.2/edk2-stable202608",
       "ref": "source/port/radxa/1.3.3/edk2-stable202608",
