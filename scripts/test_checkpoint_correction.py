@@ -101,6 +101,52 @@ class CheckpointCorrectionTests(unittest.TestCase):
         unrelated = git(self.repo, "commit-tree", tree, "-m", "unrelated").stdout.strip()
         self.assertFalse(checkpoint_correction(self.repo, ref, unrelated, self.candidate, records))
 
+    def radxa_port_fixture(self) -> dict:
+        self.target = "source/port/radxa/1.3.2/edk2-stable202605"
+        predecessor = "source/port/radxa/1.3.1/edk2-stable202605"
+        git(self.repo, "branch", self.target, self.old)
+        git(self.repo, "branch", predecessor, self.old)
+        self.manifest = self.repo / "config/refs-radxa.json"
+        record = {
+            "ref": self.target, "object_id": self.old,
+            "tree_id": git(self.repo, "rev-parse", f"{self.old}^{{tree}}").stdout.strip(),
+            "ported_from": predecessor, "ported_from_object_id": self.old,
+        }
+        self.manifest.write_text(json.dumps({"defaults": {"immutable": True}, "refs": [record]}))
+        self.args.release = "1.3.2"
+        self.args.materialise = "0"
+        self.args.from_edk2_base = ""
+        return record
+
+    def test_radxa_port_preserves_original_provenance_and_ancestry(self) -> None:
+        record = self.radxa_port_fixture()
+        integrate_checkpoint_correction(self.repo, self.args, radxa_port=True)
+        corrected = json.loads(self.manifest.read_text())["refs"][0]
+        self.assertEqual(corrected, {
+            **record,
+            "object_id": self.candidate,
+            "tree_id": git(self.repo, "rev-parse", f"{self.candidate}^{{tree}}").stdout.strip(),
+            "maintenance_base_object_id": self.old,
+        })
+        self.assertEqual(git(self.repo, "rev-parse", self.target).stdout.strip(), self.candidate)
+        git(self.repo, "merge-base", "--is-ancestor", self.old, self.candidate)
+
+    def test_radxa_port_rejects_wrong_predecessor_and_unrelated_candidate(self) -> None:
+        record = self.radxa_port_fixture()
+        tree = git(self.repo, "rev-parse", "HEAD^{tree}").stdout.strip()
+        unrelated = git(self.repo, "commit-tree", tree, "-m", "unrelated").stdout.strip()
+        record["ported_from_object_id"] = unrelated
+        self.manifest.write_text(json.dumps({"defaults": {"immutable": True}, "refs": [record]}))
+        with self.assertRaisesRegex(ReconstructionError, "predecessor provenance"):
+            integrate_checkpoint_correction(self.repo, self.args, radxa_port=True)
+        record["ported_from_object_id"] = self.old
+        self.manifest.write_text(json.dumps({"defaults": {"immutable": True}, "refs": [record]}))
+        clear_metadata_caches()
+        self.args.ref = unrelated
+        with self.assertRaisesRegex(ReconstructionError, "ancestor"):
+            integrate_checkpoint_correction(self.repo, self.args, radxa_port=True)
+        self.assertEqual(git(self.repo, "rev-parse", self.target).stdout.strip(), self.old)
+
 
 if __name__ == "__main__":
     unittest.main()

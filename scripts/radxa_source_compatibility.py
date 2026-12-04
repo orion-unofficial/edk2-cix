@@ -17,6 +17,20 @@ LEGACY_EXCEPTION = "ArmPkg/Library/ArmExceptionLib/ArmExceptionLib.inf"
 DXE_EXCEPTION = "UefiCpuPkg/Library/CpuExceptionHandlerLib/DxeCpuExceptionHandlerLib.inf"
 SKY1_DESCRIPTOR = "edk2-platforms/Platform/CIX/Sky1/Sky1Common.dsc.inc"
 DESCRIPTORS = ("src/" + SKY1_DESCRIPTOR, "custom/overlay/" + SKY1_DESCRIPTOR)
+ARM_LIB_OLD = "ArmPkg/Library/ArmLib/ArmBaseLib.inf"
+ARM_LIB_NEW = "MdePkg/Library/ArmLib/ArmBaseLib.inf"
+GCC_TOOL_DEFINITIONS = "src/edk2/BaseTools/Conf/tools_def.template"
+GCC_BUILD_MAKEFILES = {
+    # Radxa vendor recipe and the maintained recipe from the 202602 lineage.
+    # Fingerprint only the affected lines, allowing unrelated recipe edits.
+    "src/Makefile": {
+        "334b5fe8d78b89974f61b6c44b9815f8c6ed499e8aec5f3d136b233bb7e8269e",
+        "40bbc23d3404b94502485e47a6e365d11c6586f23f6e92d65f1947425ad095c4",
+    },
+    ".github/local/Makefile.local": {
+        "60dcce273c27e0e3cda4ef7aaf72e34875e85500ec46bb1cff727ac8cc06afc7",
+    },
+}
 TRANSFER_LIST_OLD = "ArmPkg/Library/ArmTransferListLib/ArmTransferListLib.inf"
 TRANSFER_LIST_NEW = "MdePkg/Library/ArmTransferListLib/ArmTransferListLib.inf"
 TRANSFER_LIST_INPUTS = (
@@ -167,6 +181,50 @@ def update_transfer_list_binding(tree: GitTree, path: str, data: bytes) -> bytes
     return rewritten
 
 
+def update_arm_lib_binding(tree: GitTree, path: str, data: bytes) -> bytes:
+    if "src/edk2/" + ARM_LIB_OLD in tree.entries or ARM_LIB_OLD.encode() not in data:
+        return data
+    replacement = "src/edk2/" + ARM_LIB_NEW
+    inf = tree.blob(tree.resolve(replacement)) if replacement in tree.entries else b""
+    if not (re.search(rb"(?m)^[ \t]*LIBRARY_CLASS[ \t]*=[ \t]*ArmLib[ \t]*\r?$", inf)
+            and re.search(rb"(?m)^\[Sources\.AARCH64\]\r?$", inf)):
+        raise ReconstructionError(f"{path}: missing relocated AArch64 ArmLib provider")
+    binding = rb"(?m)^([ \t]*ArmLib[ \t]*\|[ \t]*)"
+    if re.search(binding + re.escape(ARM_LIB_NEW.encode()), data):
+        raise ReconstructionError(f"{path}: both ArmBaseLib providers are selected")
+    result, count = re.subn(
+        binding + re.escape(ARM_LIB_OLD.encode()) + rb"([ \t]*(?:#[^\r\n]*)?\r?$)",
+        lambda match: match[1] + ARM_LIB_NEW.encode() + match[2],
+        data,
+    )
+    if count != 1 or ARM_LIB_OLD.encode() in result:
+        raise ReconstructionError(f"{path}: unexpected obsolete ArmBaseLib binding")
+    return result
+
+
+def gcc_toolchain_updates(tree: GitTree, updates: dict[str, bytes]) -> dict[str, bytes]:
+    if GCC_TOOL_DEFINITIONS not in tree.entries:
+        return {}
+    tools = tree.blob(GCC_TOOL_DEFINITIONS)
+    if re.search(rb"(?m)^\*_GCC5_AARCH64_CC_PATH[ \t]*=", tools):
+        return {}
+    result = {}
+    for path, preimages in GCC_BUILD_MAKEFILES.items():
+        if path not in tree.entries:
+            continue
+        original = tree.blob(path)
+        if b"GCC5" not in original:
+            continue
+        if not re.search(rb"(?m)^\*_GCC_AARCH64_CC_PATH[ \t]*=[ \t]*ENV\(GCC_AARCH64_PREFIX\)gcc[ \t]*\r?$", tools):
+            raise ReconstructionError(f"{path}: missing replacement AArch64 GCC toolchain")
+        rows = [line for line in original.splitlines() if b"GCC5" in line]
+        fingerprint = hashlib.sha256(b"\n".join(rows)).hexdigest()
+        if fingerprint not in preimages or tree.entries[path].mode != "100644":
+            raise ReconstructionError(f"{path}: unexpected GCC5 recipe preimage")
+        result[path] = updates.get(path, original).replace(b"GCC5", b"GCC")
+    return result
+
+
 RADXA_LOGO_INF = "src/edk2-platforms/Platform/Radxa/Drivers/Logo/LogoDxe.inf"
 
 
@@ -214,12 +272,14 @@ def source_library_updates(tree: GitTree) -> dict[str, bytes]:
     updates.update(aml_library_updates(tree))
     updates.update(logo_module_updates(tree))
     updates.update(lto_linker_updates(tree))
+    updates.update(gcc_toolchain_updates(tree, updates))
     updates.update(console_fdt_updates(tree))
     for path in DESCRIPTORS:
         if path not in tree.entries:
             continue
         resolved = tree.resolve(path)
         data = update_transfer_list_binding(tree, resolved, updates.get(resolved, tree.blob(resolved)))
+        data = update_arm_lib_binding(tree, resolved, data)
         for name, consumer, provider, anchor in DEPENDENCY_BINDINGS:
             if not re.search(rb"(?m)^[ \t]*" + re.escape(consumer.encode()) + rb"(?:[ \t{\r]|$)", data):
                 continue
@@ -525,8 +585,15 @@ def adapt_source_libraries(repo: Path, candidate: str) -> str:
         message += "Source-Compatibility-Upstream: 4a3d7ecc88d (ArmTransferListLib moved to MdePkg)\n"
     if RADXA_LOGO_INF in updates:
         message += "Source-Compatibility-Upstream: d1c50b3609e (LogoDxe FV fallback dependencies)\n"
-    if LTO_MAKEFILE in updates:
+    if (LTO_MAKEFILE in updates and LTO_OLD_PATH.encode() in tree.blob(LTO_MAKEFILE)
+            and LTO_NEW_PATH.encode() in updates[LTO_MAKEFILE]):
         message += "Source-Compatibility-Upstream: 990bc4e5627 (GccLto archive relocation to BaseTools)\n"
+    if any(path in DESCRIPTORS and ARM_LIB_OLD.encode() in tree.blob(path)
+           and ARM_LIB_NEW.encode() in data for path, data in updates.items()):
+        message += "Source-Compatibility-Upstream: 87148bcc25b (ArmLib moved to MdePkg)\n"
+    if any(path in updates and b"GCC5" in tree.blob(path) and b"GCC5" not in updates[path]
+           for path in GCC_BUILD_MAKEFILES):
+        message += "Source-Compatibility-Upstream: bdadb269e37 (AArch64 GCC5 removed)\n"
     if CONSOLE_PREF_SOURCE in updates:
         message += "Source-Compatibility-Upstream: 030d01f8004 (EmbeddedPkg libfdt removed)\n"
     if any(path.startswith(AML_OVERLAY) for path in updates):
