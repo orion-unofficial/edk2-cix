@@ -216,8 +216,8 @@
       "edk2": "202608",
       "radxa": "1.2.4",
       "maintained": {
-        "commit": "ee3d2ec79dd816404a437ce25daa30f3ee52b519",
-        "tree": "aba995ba18a92532ba45606db3d39eac9b0135bf",
+        "commit": "052b93de1008fb52a3c4d14d72fb51b9dc9bc195",
+        "tree": "de88eec8e95c2a7d185da1febdbb15e61fc30efd",
         "ref": "source/unofficial/1.2.4/edk2-stable202608",
         "state": "integrated-unqualified"
       },
