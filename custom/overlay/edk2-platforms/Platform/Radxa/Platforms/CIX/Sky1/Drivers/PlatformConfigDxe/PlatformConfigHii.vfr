@@ -19,10 +19,17 @@ formset
   help      = STRING_TOKEN(STR_FORM_SET_TITLE_HELP),
   classguid = EFI_HII_PLATFORM_SETUP_FORMSET_GUID,
 
+#ifdef ENABLE_FIRMWARE_FIXES
+  // Route the same varstore through PlatformConfigDxe for synchronous DDR persistence.
+  varstore PLATFORM_SETUP_DATA,
+    name  = PlatformSetupVar,
+    guid  = PLATFORM_SETUP_VARIABLE_GUID;
+#else
   efivarstore PLATFORM_SETUP_DATA,
     attribute = EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_NON_VOLATILE,
     name  = PlatformSetupVar,
     guid  = PLATFORM_SETUP_VARIABLE_GUID;
+#endif
 
   efivarstore DT_ACPI_VARSTORE_DATA,
     attribute = EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_NON_VOLATILE,
