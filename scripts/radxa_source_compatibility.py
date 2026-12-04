@@ -214,6 +214,7 @@ def source_library_updates(tree: GitTree) -> dict[str, bytes]:
     updates.update(aml_library_updates(tree))
     updates.update(logo_module_updates(tree))
     updates.update(lto_linker_updates(tree))
+    updates.update(console_fdt_updates(tree))
     for path in DESCRIPTORS:
         if path not in tree.entries:
             continue
@@ -268,6 +269,38 @@ def lto_linker_updates(tree: GitTree) -> dict[str, bytes]:
     if sorted(flags) != [b"DEBUG", b"RELEASE"]:
         raise ReconstructionError("expected one DEBUG and one RELEASE custom AArch64 LTO binding")
     return {LTO_MAKEFILE: data.replace(old, old.replace(LTO_OLD_PATH.encode(), LTO_NEW_PATH.encode()))}
+
+
+CONSOLE_PREF_MODULE = (
+    "custom/overlay-experimental-uefi-settings/edk2/EmbeddedPkg/Drivers/ConsolePrefDxe/ConsolePrefDxe"
+)
+CONSOLE_PREF_SOURCE = CONSOLE_PREF_MODULE + ".c"
+CONSOLE_PREF_LEGACY_BLOB = "fc5f56e0c8224c6108685a3a1f7d57668a411227"
+
+
+def console_fdt_updates(tree: GitTree) -> dict[str, bytes]:
+    """Port the reviewed experimental console overlay to public FDT wrappers."""
+    if (CONSOLE_PREF_SOURCE not in tree.entries
+            or "src/edk2/EmbeddedPkg/Include/libfdt.h" in tree.entries):
+        return {}
+    data = tree.blob(CONSOLE_PREF_SOURCE)
+    if b"#include <libfdt.h>" not in data:
+        return {}
+    entry = tree.entries[CONSOLE_PREF_SOURCE]
+    if entry.mode != "100644" or entry.oid != CONSOLE_PREF_LEGACY_BLOB:
+        raise ReconstructionError("unexpected legacy console FDT source")
+    header = "src/edk2/MdePkg/Include/Library/FdtLib.h"
+    descriptor = CONSOLE_PREF_MODULE + ".inf"
+    if (header not in tree.entries or descriptor not in tree.entries
+            or "FdtLib" not in inf_library_classes(tree.blob(descriptor))):
+        raise ReconstructionError("missing public FDT header or console FdtLib binding")
+    declarations = tree.blob(header)
+    for old, wrapper in ((b"fdt_path_offset", b"FdtPathOffset"),
+                         (b"fdt_delprop", b"FdtDelProp"), (b"fdt_strerror", b"FdtStrerror")):
+        if not re.search(rb"(?m)^" + wrapper + rb"\s*\(", declarations) or data.count(old) != 1:
+            raise ReconstructionError(f"missing reviewed console FDT interface: {wrapper.decode()}")
+        data = data.replace(old, wrapper, 1)
+    return {CONSOLE_PREF_SOURCE: data.replace(b"#include <libfdt.h>", b"#include <Library/FdtLib.h>", 1)}
 
 
 ACPI_TABLE_DIRECTORY = "custom/overlay/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/"
@@ -494,6 +527,8 @@ def adapt_source_libraries(repo: Path, candidate: str) -> str:
         message += "Source-Compatibility-Upstream: d1c50b3609e (LogoDxe FV fallback dependencies)\n"
     if LTO_MAKEFILE in updates:
         message += "Source-Compatibility-Upstream: 990bc4e5627 (GccLto archive relocation to BaseTools)\n"
+    if CONSOLE_PREF_SOURCE in updates:
+        message += "Source-Compatibility-Upstream: 030d01f8004 (EmbeddedPkg libfdt removed)\n"
     if any(path.startswith(AML_OVERLAY) for path in updates):
         source = "src/" + AML_MODULE + "CodeGen/AmlCodeGen.c"
         message += (f"Source-Compatibility-AML-Header: {AML_PUBLIC_HEADER}={tree.entries[tree.resolve(AML_PUBLIC_HEADER)].oid}\n"
