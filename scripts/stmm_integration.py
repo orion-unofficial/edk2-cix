@@ -9,6 +9,37 @@ import re
 FEATURE_REF = 'source/unofficial/stmm/integration-v1'
 MATERIALIZED_SHARED_RULES = b'# Shared StandaloneMM integration is maintained in this checkpoint.'
 
+# Locked descendants of the frozen component recipes. Each mapping pins the
+# reviewed input and the output of the existing StandaloneMM transformation.
+LOCKED_RECIPE_SHA256 = {
+    '.github/local/Makefile.local': {
+        '1d3a22c5610fc69b6ce55a03b0c6810b7001eef01a24e1486601d6e6bace21e8':
+            '1c131346070e036440f4712213dacef288c76afdf0df1f16ab620cae948bc695',
+        '7eb7c269f8473768b3235318ef1af87afdf4d8145a4a759075e78b31935d51ea':
+            'e30e730b1578e0e33784b27dc095798385a9ecb4b47ed6fca430803a14788396',
+        '800dd78ac1cdc073060db5c7b3dc0fffcb9752c56c90456499d614976e8bf848':
+            'e30e730b1578e0e33784b27dc095798385a9ecb4b47ed6fca430803a14788396',
+        '987d5650753c7f834085195d17187656612ddd37ea8fbc9a8b814f3b66313736':
+            '6d9bd651941aab3bd6c6964471dc4a325f2bec91ce32d6b13430b1e59509f1e5',
+        'c624aac0b7696cc8671c1379638f1dc210e7ea0280a680097da72bb8cf476e7f':
+            'cf06cc81d7e099025219f14ad297319e3a557744c99fcc9bbd8f881cba8f251a',
+    },
+    'src/Makefile': {
+        '75b42f872b1ce3c09242cb8374ab99557af81bcdf4aeaaec566cbd65d4473283':
+            '5cb084c8fe22c20ff953dd095528481ae57a5052c73716cd2c3bad6e13b5b725',
+        '95a25fae4b63b11e86a01a57f7b2801fc2b9496a177ca2ab172b45ab09471ec2':
+            'e57397ce23a98d37d59c056f4338d0a83750795978e90c37ea1fef6720f98941',
+        'ae161abe04abfec3ecc456a3a476b7c9db21f2a11eb410c7a516cd95c27aeab8':
+            '996cce7f3dfe76570b21312ce361ae740e59f128ef59a328502f83d89624e2ae',
+        'c9ce342085d01cc04a78dcb02b2691f11edd3b165f3d193e0374022dcc578746':
+            'b1eac00b4b013ed84c2f0116592292ee331c3fdc53ac974f09de5379a5075b48',
+        'd663af7f865e529c06eaadd8ab291e85b22be70bf92d8570e08167eaffe859de':
+            '29d0dd71cb3269efd1b849ce9cde5eaddbe012da00fec5edfdfcdb0fb275ee51',
+        'e3d1b932d7031e3a749abb68d851510327d1ea74e39c536e8dc9f0f86d588e4e':
+            'a161c88a7c969d1efe3537b1b6bfa5bf9f9340d5d159ce4e69b752f4427ae3a7',
+    },
+}
+
 
 def compatibility(repo: Path) -> dict:
     from reconstruction_common import show_file
@@ -134,6 +165,20 @@ CIX_RELEASE_STMM_ARGS = $(if $(filter unofficial,$(STMM)),--source "$(CIX_RELEAS
     return text.encode()
 
 
+def reviewed_recipe(data: bytes, path: str, source_ref: str, profile: dict) -> bytes:
+    from reconstruction_common import ReconstructionError
+    digest = hashlib.sha256(data).hexdigest()
+    if digest in profile['recipe_preimages'][path]:
+        return adapt_makefile(data, path)
+    expected = LOCKED_RECIPE_SHA256.get(path, {}).get(digest)
+    if expected is None:
+        raise ReconstructionError(f'unreviewed StandaloneMM recipe preimage: {source_ref}:{path}')
+    output = adapt_makefile(data, path)
+    if hashlib.sha256(output).hexdigest() != expected:
+        raise ReconstructionError(f'unreviewed StandaloneMM recipe output: {source_ref}:{path}')
+    return output
+
+
 def feature_files(repo: Path, source_ref: str) -> dict[str, tuple[str, bytes]]:
     from reconstruction_common import git, show_file, resolve_ref
     if native_rules(repo, source_ref) or materialized_shared_rules(repo, source_ref):
@@ -147,10 +192,7 @@ def feature_files(repo: Path, source_ref: str) -> dict[str, tuple[str, bytes]]:
     profile = compatibility(repo)
     for path in ('Makefile', '.github/local/Makefile.local', 'src/Makefile'):
         data = show_file(repo, source_ref, path)
-        if hashlib.sha256(data).hexdigest() not in profile['recipe_preimages'][path]:
-            from reconstruction_common import ReconstructionError
-            raise ReconstructionError(f'unreviewed StandaloneMM recipe preimage: {source_ref}:{path}')
-        result[path] = ('100644', adapt_makefile(data, path))
+        result[path] = ('100644', reviewed_recipe(data, path, source_ref, profile))
     # Preserve each release's compiler suffix and other validation contracts.
     for path in ('scripts/validate_make_inputs.py', 'scripts/firmware_layout.py'):
         text = show_file(repo, source_ref, path).decode()

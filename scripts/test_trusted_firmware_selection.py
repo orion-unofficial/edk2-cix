@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Check selector boundaries independently of the normal-world EDK2 release."""
+import difflib
+import hashlib
 import os
 from pathlib import Path
 import shutil
@@ -19,6 +21,51 @@ REF = os.environ.get('SOURCE_TEST_REF', 'source/unofficial/1.3/current')
 
 
 class TrustedSelectionTests(unittest.TestCase):
+    def test_locked_adapter_preserves_workspace_and_stmm_contracts(self):
+        from reconstruction_common import ReconstructionError
+        from stmm_integration import LOCKED_RECIPE_SHA256, compatibility, reviewed_recipe
+
+        profile = compatibility(ROOT)
+        seen = {path: set() for path in LOCKED_RECIPE_SHA256}
+        # Each commit applied the reviewed workspace-lock migration to its parent.
+        representatives = (
+            '3e7847ba8cd3ab441e17544789bdf08d5f252ad6',  # 1.2.4 / 202605
+            '3181a26ac58d699bb727825f817b3814787608bf',  # 1.3.1 / 202208
+            '7c13bcded4594ba7a7c24af535a60bdb8ff4e7fc',  # 1.3.1 / 202302
+            'e33365a14a792aa3e4922c7831a211dfd0226d9a',  # 1.3.1 / 202408.01
+            '5eaa851e882b6bfe97f05a03a45674e8b0a2313e',  # 1.3.1 / 202605
+            '675cd3d55638c007ca4a7b05202bb7f95f210bca',  # 1.3.1 / 202611
+        )
+
+        def edits(before, after):
+            before = before.splitlines(keepends=True)
+            after = after.splitlines(keepends=True)
+            matcher = difflib.SequenceMatcher(None, before, after, autojunk=False)
+            return [(before[i:j], after[k:l]) for op, i, j, k, l in matcher.get_opcodes() if op != 'equal']
+
+        for ref in representatives:
+            for path in seen:
+                with self.subTest(ref=ref, path=path):
+                    current = show_file(ROOT, ref, path)
+                    digest = hashlib.sha256(current).hexdigest()
+                    if digest in seen[path]:
+                        continue
+                    seen[path].add(digest)
+                    previous = show_file(ROOT, ref + '^', path)
+                    self.assertIn(hashlib.sha256(previous).hexdigest(), profile['recipe_preimages'][path])
+                    previous_out = reviewed_recipe(previous, path, ref, profile)
+                    current_out = reviewed_recipe(current, path, ref, profile)
+                    self.assertEqual(edits(previous, current), edits(previous_out, current_out))
+                    lock = b'include $(REPO_ROOT)/scripts/repo-lock.mk'
+                    self.assertEqual(current_out.count(lock), 1)
+                    self.assertIn(b'--stmm "$(STMM)"', current_out)
+                    with self.assertRaisesRegex(ReconstructionError, 'unreviewed StandaloneMM recipe preimage'):
+                        reviewed_recipe(current.replace(lock, b'# disabled workspace lock'), path, ref, profile)
+                    with patch('stmm_integration.adapt_makefile', return_value=current_out + b'\n'):
+                        with self.assertRaisesRegex(ReconstructionError, 'unreviewed StandaloneMM recipe output'):
+                            reviewed_recipe(current, path, ref, profile)
+        self.assertEqual(seen, {path: set(pairs) for path, pairs in LOCKED_RECIPE_SHA256.items()})
+
     def test_shared_adapter_resolves_remote_tracking_source_refs(self):
         from stmm_integration import feature_files, FEATURE_REF
         source_ref = 'source/unofficial/1.3.1/edk2-stable202208'
