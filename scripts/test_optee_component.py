@@ -15,13 +15,14 @@ import unittest
 
 
 SOURCE = None
+TFA_SOURCE = None
 
 
-def function(path, name):
-    text = (SOURCE / path).read_text()
+def function(path, name, root=None):
+    text = ((root or SOURCE) / path).read_text()
     # Definitions in these files start at column zero and end with a bare }.
     import re
-    match = re.search(r"^[^\n;{}]*\b" + name + r"\([^;{}]*?\)\n\{\n.*?^\}",
+    match = re.search(r"^[^\n;{}]*\b" + name + r"\([^;{}]*?\)\s*\{\n.*?^\}",
                       text, re.M | re.S)
     if not match:
         raise AssertionError(f"function missing: {path}:{name}")
@@ -38,56 +39,665 @@ class ComponentTests(unittest.TestCase):
 #include <assert.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stddef.h>
 struct thread_svc_regs { unsigned long x0,x1,x2,x3,x4,x5,x6,x7; };
 struct thread_smc_args { unsigned long a0,a1,a2,a3,a4; };
+typedef uint64_t paddr_t;
+typedef uintptr_t vaddr_t;
+struct user_mode_ctx { int unused; };
+struct stmm_ctx { struct { bool panicked; } ta_ctx; struct user_mode_ctx uctx; };
+struct ts_session { struct stmm_ctx *ctx; };
+static struct stmm_ctx partition;
+static struct ts_session current = { .ctx = &partition };
+static struct ts_session *ts_get_current_session(void) { return &current; }
+#define to_stmm_ctx(ctx) (ctx)
+#define SVC_REGS_A0(r) ((r)->x0)
 #define SVC_REGS_A1(r) ((r)->x1)
 #define SVC_REGS_A2(r) ((r)->x2)
 #define SVC_REGS_A3(r) ((r)->x3)
 #define SVC_REGS_A4(r) ((r)->x4)
 #define SVC_REGS_A5(r) ((r)->x5)
+#define SVC_REGS_A6(r) ((r)->x6)
+#define SVC_REGS_A7(r) ((r)->x7)
+#define SHIFT_U32(x,n) ((uint32_t)(x) << (n))
+#define __FFA_MSG_SEND_DIRECT_RESP 0xc4000070U
+#define FFA_PARAM_MBZ 0
 #define GENMASK_64(h,l) ((UINT64_MAX >> (63-(h))) & (UINT64_MAX << (l)))
 #define STMM_RET_SUCCESS 0
 #define STMM_RET_INVALID_PARAM (-2)
 #define TEE_ERROR_STORAGE_NOT_AVAILABLE 0xf0100003U
-#define CIX_SIP_NOR_STORAGE 0xc200000bU
+#define TEE_MEMORY_ACCESS_SECURE 4
+#define TEE_MEMORY_ACCESS_READ 1
+#define TEE_MEMORY_ACCESS_WRITE 2
+#define SMALL_PAGE_SIZE 4096U
+#define ROUNDDOWN(x,n) ((x) & ~((uint64_t)(n)-1))
 #define DMSG_RAW(...) ((void)0)
 #define EMSG(...) ((void)0)
 static unsigned long smc_status;
-static unsigned responses, panics;
-static uintptr_t virt_to_phys(void *p) { return (uintptr_t)p; }
-static void thread_smccc(struct thread_smc_args *a) {
-    assert(a->a0==CIX_SIP_NOR_STORAGE);
-    assert(a->a4==0x10012345000UL);
-    a->a0=smc_status;
+static unsigned calls, saved, checked, access_flags;
+static bool bad_access, split;
+static uintptr_t base_pa = 0x80500ff8;
+static int __attribute__((unused)) vm_check_access_rights(
+    struct user_mode_ctx *ctx, uint32_t flags, vaddr_t va, size_t len)
+{
+    assert(ctx == &partition.uctx && va == 0x40000ff8 && len == 16);
+    access_flags = flags;
+    checked++;
+    return bad_access;
 }
-static void return_from_sp_helper(bool panic,uint32_t code,struct thread_svc_regs *r) {
-    (void)r; assert(panic && code==TEE_ERROR_STORAGE_NOT_AVAILABLE); panics++;
+static int __attribute__((unused)) vm_va2pa(
+    struct user_mode_ctx *ctx, void *va, paddr_t *pa)
+{
+    assert(ctx == &partition.uctx);
+    if ((uintptr_t)va == 0x40000ff8)
+        *pa = base_pa;
+    else {
+        assert((uintptr_t)va == 0x40001000);
+        *pa = base_pa + 8 + (split ? 4096 : 0);
+    }
+    return 0;
 }
-static void service_compose_direct_resp(struct thread_svc_regs *r,uint32_t result) {
-    (void)r; assert(!result); responses++;
+static uintptr_t __attribute__((unused)) virt_to_phys(void *va)
+{
+    assert((uintptr_t)va == 0x40000ff8);
+    return base_pa;
 }
-static const unsigned mem_mgr_id=3,ffa_storage_id=4,ffa_debug_message_id=100,ffa_nor_flash_id=101;
+static void thread_smccc(struct thread_smc_args *a)
+{
+    assert(a->a0 == 0xc200000bU);
+    assert(a->a1 == 0x38800000000002ULL);
+    assert(a->a3 == 1);
+    assert(a->a4 == ((a->a2 >> 32) ? 0x1080500ff8ULL : 0));
+    calls++;
+    a->a0 = smc_status;
+}
+static void save_sp_ctx(struct stmm_ctx *ctx, struct thread_svc_regs *r)
+{
+    assert(ctx == &partition && r);
+    saved++;
+}
+static const unsigned mem_mgr_id=3, ffa_storage_id=4, ffa_debug_message_id=100, ffa_nor_flash_id=101;
 static void stmm_handle_mem_mgr_service(struct thread_svc_regs *r) {(void)r;}
 static void stmm_handle_storage_service(struct thread_svc_regs *r) {(void)r;}
 static void stmm_handle_debug_message_service(struct thread_svc_regs *r) {(void)r;}
 static void spm_eret_error(int n,struct thread_svc_regs *r) {(void)n;(void)r;}
 '''
-        code += function('core/arch/arm/kernel/stmm_sp.c', 'stmm_handle_nor_flash_service')
-        code += function('core/arch/arm/kernel/stmm_sp.c', 'spm_handle_direct_req')
+        path = 'core/arch/arm/kernel/stmm_sp.c'
+        for line in (SOURCE / path).read_text().splitlines():
+            if line.startswith(('#define CIX_SIP_NOR_STORAGE', '#define CIX_NOR_DATA_')):
+                code += line + '\n'
+        for name in ('return_from_sp_helper', 'service_compose_direct_resp',
+                     'stmm_nor_buffer_pa', 'stmm_handle_nor_flash_service',
+                     'spm_handle_direct_req'):
+            if name != 'stmm_nor_buffer_pa' or '#define CIX_NOR_DATA_IN' in code:
+                code += function(path, name) + '\n'
         code += r'''
-int main(void) {
-    const unsigned long statuses[]={0,1,(unsigned long)-1,(unsigned long)-5};
-    for (unsigned i=0;i<4;i++) {
-        struct thread_svc_regs regs={.x1=101,.x5=0x10012345000UL};
-        responses=panics=0; smc_status=statuses[i];
-        assert(spm_handle_direct_req(&regs)==(smc_status==0));
-        assert(responses==(smc_status==0));
-        assert(panics==(smc_status!=0));
+static void dispatch(unsigned dir, unsigned len, bool success, bool forwarded)
+{
+    struct thread_svc_regs regs = {
+        .x1 = (1U << 16) | 101, .x2 = 0x38800000000002ULL,
+        .x3 = ((uint64_t)dir << 32) | 3, .x4 = 1,
+        .x5 = ((uint64_t)len << 32) | (len ? 0x40000ff8U : 0),
+    };
+    calls = saved = checked = 0;
+    partition.ta_ctx.panicked = false;
+    assert(spm_handle_direct_req(&regs) == success);
+    assert(calls == (unsigned)forwarded && !saved);
+    assert(partition.ta_ctx.panicked == !success);
+    if (success) {
+        assert(regs.x0 == __FFA_MSG_SEND_DIRECT_RESP);
+        assert(regs.x1 == ((101U << 16) | 1) && !regs.x3 && !regs.x4 && !regs.x5);
+    } else {
+        assert(!regs.x0 && regs.x1 == 1 && regs.x2 == TEE_ERROR_STORAGE_NOT_AVAILABLE);
     }
+}
+int main(void)
+{
+    dispatch(2, 16, true, true);
+    assert(checked == 1 && access_flags == (TEE_MEMORY_ACCESS_SECURE | TEE_MEMORY_ACCESS_READ));
+    dispatch(1, 16, true, true);
+    assert(checked == 1 && access_flags == (TEE_MEMORY_ACCESS_SECURE | TEE_MEMORY_ACCESS_WRITE));
+    dispatch(0, 0, true, true);
+    assert(!checked);
+    const unsigned long failures[] = {1, (unsigned long)-1, (unsigned long)-5};
+    for (unsigned i = 0; i < sizeof(failures)/sizeof(*failures); i++) {
+        smc_status = failures[i];
+        dispatch(2, 16, false, true);
+    }
+    smc_status = 0;
+    dispatch(0, 16, false, false);
+    bad_access = true;
+    dispatch(1, 16, false, false);
+    bad_access = false;
+    split = true;
+    dispatch(2, 16, false, false);
+    split = false;
+    base_pa = 0;
+    dispatch(2, 16, false, false);
+    base_pa = 0xfffffff8;
+    dispatch(2, 16, false, false);
+    base_pa = 0x100000000ULL;
+    dispatch(2, 16, false, false);
     return 0;
 }
 '''
         self.compile_run(code, flags=('-Wno-parentheses',))
+
+    def test_cix_controller_rejects_failed_and_partial_transactions(self):
+        if TFA_SOURCE is None:
+            self.skipTest('pass --tfa-source to test the xSPI component')
+        path = 'drivers/cadence/xspi/xspi.c'
+        code = r'''
+#include <assert.h>
+#include <errno.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <drivers/spi_mem.h>
+#define ERROR(...) ((void)0)
+#define VERBOSE(...) ((void)0)
+#define BIT(n) (1U << (n))
+#define FIELD_GET(mask, value) (((value) & (mask)) >> __builtin_ctz(mask))
+#define SZ_2M (2U * 1024 * 1024)
+struct cdns_xspi_dev { void *in_buffer, *out_buffer; };
+enum { CDNS_XSPI_SDMA_DIR_READ, CDNS_XSPI_SDMA_DIR_WRITE };
+'''
+        for line in (TFA_SOURCE / path).read_text().splitlines():
+            if line.startswith(('#define CDNS_XSPI_AXI_WIDTH_BYTES', '#define CDNS_XSPI_BASE ',
+                                '#define CDNS_XSPI_SDMA ', '#define CDNS_XSPI_SDMA_DIR ',
+                                '#define CDNS_XSPI_SDMA_SIZE_REG', '#define CDNS_XSPI_SDMA_TRD_INFO_REG',
+                                '#define CDNS_XSPI_CMD_STATUS_')):
+                code += line + '\n'
+        code += r'''
+static uint32_t status, count, direction;
+static size_t transferred;
+static uint8_t written[8];
+static uint32_t mmio_read_32(uintptr_t address)
+{
+    switch (address - CDNS_XSPI_BASE) {
+    case CDNS_XSPI_CMD_STATUS_REG: return status;
+    case CDNS_XSPI_SDMA_SIZE_REG: return count;
+    case CDNS_XSPI_SDMA_TRD_INFO_REG: return direction;
+    default: assert(false); return 0;
+    }
+}
+static void ioread8_rep(uint32_t addr, void *buf, unsigned n)
+{
+    assert(addr == CDNS_XSPI_SDMA);
+    memset(buf, 0x5a, n);
+    transferred += n;
+}
+static void ioread32_rep(uint32_t addr, void *buf, unsigned n)
+{
+    ioread8_rep(addr, buf, n * 4);
+}
+static void iowrite8_rep(uint32_t addr, const void *buf, unsigned n)
+{
+    assert(addr == CDNS_XSPI_SDMA && n <= sizeof(written));
+    memcpy(written, buf, n);
+    transferred += n;
+}
+static unsigned requests, probes, fail_request;
+static uint8_t *start;
+static bool failed_probe;
+static int __cdns_xspi_mem_op_execute(struct spi_mem_op *op)
+{
+    if (op->cmd.opcode == 0x9f) {
+        probes++;
+        if (failed_probe)
+            return -EIO;
+        ((uint8_t *)op->data.buf)[2] = 23;
+        return 0;
+    }
+    const uint32_t offsets[] = {0, 1, SZ_2M + 1};
+    assert(requests < 3);
+    assert(op->addr.val == SZ_2M - 1 + offsets[requests]);
+    assert(op->data.buf == start + offsets[requests]);
+    assert(op->data.nbytes == (requests == 1 ? SZ_2M : 1));
+    return ++requests == fail_request ? -EPROTO : 0;
+}
+'''
+        for name in ('cdns_xspi_check_command_status', 'cdns_xspi_sdma_handle',
+                     'cdns_xspi_read_flash_size', 'is_cross_regional', 'cdns_xspi_mem_op_execute'):
+            code += function(path, name, TFA_SOURCE) + '\n'
+        code += r'''
+int main(void)
+{
+    status = CDNS_XSPI_CMD_STATUS_COMPLETED;
+    assert(!cdns_xspi_check_command_status());
+    status |= CDNS_XSPI_CMD_STATUS_FAILED;
+    assert(cdns_xspi_check_command_status() == -EIO);
+    status |= CDNS_XSPI_CMD_STATUS_DQS_ERROR;
+    assert(cdns_xspi_check_command_status() == -EIO);
+    status = 0;
+    assert(cdns_xspi_check_command_status() == -EIO);
+
+    uint8_t buf[8] = {0};
+    struct cdns_xspi_dev dev = { .in_buffer=buf, .out_buffer=buf };
+    struct spi_mem_op io = { .data={ .dir=SPI_MEM_DATA_IN, .nbytes=5 } };
+    count = 4;
+    assert(cdns_xspi_sdma_handle(&dev, &io) == -EPROTO && !transferred);
+    count = 6;
+    assert(cdns_xspi_sdma_handle(&dev, &io) == -EPROTO && !transferred);
+    count = 5;
+    direction = CDNS_XSPI_SDMA_DIR;
+    assert(cdns_xspi_sdma_handle(&dev, &io) == -EPROTO && !transferred);
+    direction = 0;
+    assert(!cdns_xspi_sdma_handle(&dev, &io) && transferred == 5);
+    assert(buf[0] == 0x5a && buf[4] == 0x5a && !buf[5]);
+    io.data.dir = SPI_MEM_DATA_OUT;
+    direction = CDNS_XSPI_SDMA_DIR;
+    assert(!cdns_xspi_sdma_handle(&dev, &io) && transferred == 10);
+    assert(!memcmp(buf, written, 5));
+
+    start = malloc(SZ_2M + 2);
+    assert(start);
+    const struct spi_mem_op crossing = { .addr={ .val=SZ_2M-1 },
+        .data={ .dir=SPI_MEM_DATA_IN, .nbytes=SZ_2M+2, .buf=start } };
+    struct spi_mem_op op = crossing;
+    failed_probe = true;
+    assert(cdns_xspi_mem_op_execute(&op) == -EIO && probes == 1 && !requests);
+    failed_probe = false;
+    for (fail_request = 1; fail_request <= 3; ++fail_request) {
+        requests = 0;
+        op = crossing;
+        assert(cdns_xspi_mem_op_execute(&op) == -EPROTO && requests == fail_request);
+    }
+    op = crossing;
+    requests = 0;
+    assert(!cdns_xspi_mem_op_execute(&op) && requests == 3 && probes == 2);
+    free(start);
+    return 0;
+}
+'''
+        self.compile_run(code, flags=('-I', str(TFA_SOURCE / 'include')))
+
+    def test_vm_transition_cleans_data_before_invalidating_instructions(self):
+        code = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <sys/queue.h>
+typedef unsigned TEE_Result;
+typedef uintptr_t vaddr_t;
+#define TEE_SUCCESS 0
+#define TEE_ERROR_BAD_PARAMETERS 1
+#define TEE_MATTR_UW 1u
+#define TEE_MATTR_PW 2u
+#define TEE_MATTR_URX 4u
+#define TEE_MATTR_PROT_MASK 7u
+enum { DCACHE_AREA_CLEAN, ICACHE_INVALIDATE };
+struct vm_region {
+    vaddr_t va;
+    size_t size;
+    unsigned attr;
+    void *mobj;
+    TAILQ_ENTRY(vm_region) link;
+};
+struct user_mode_ctx { void *ts_ctx; };
+static struct { void *ctx; } tsd;
+static struct vm_region region = { .va=4096, .size=4096 };
+static struct user_mode_ctx user = { .ts_ctx=&region };
+static unsigned next, rejected;
+#define thread_get_tsd() (&tsd)
+static TEE_Result split_vm_range(struct user_mode_ctx *ctx, vaddr_t va,
+                                 size_t len, void *unused, struct vm_region **r)
+{
+    assert(ctx == &user && va == region.va && len == region.size && !unused);
+    *r = &region;
+    return rejected;
+}
+static bool mobj_is_paged(void *obj) { assert(!obj); return false; }
+static bool tee_pager_set_um_region_attr(struct user_mode_ctx *ctx, vaddr_t addr,
+                                        size_t size, unsigned prot)
+{ (void)ctx; (void)addr; (void)size; (void)prot; assert(false); return false; }
+static void panic(void) { assert(false); }
+static void vm_set_ctx(void *ctx)
+{
+    assert(ctx == user.ts_ctx && region.attr == TEE_MATTR_URX && next++ == 0);
+}
+static void cache_op_inner(int op, void *addr, size_t size)
+{
+    if (op == DCACHE_AREA_CLEAN)
+        assert(next++ == 1 && (uintptr_t)addr == region.va && size == region.size);
+    else
+        assert(op == ICACHE_INVALIDATE && next++ == 2 && !addr && !size);
+}
+static void merge_vm_range(struct user_mode_ctx *ctx, vaddr_t addr, size_t size)
+{ assert(ctx == &user && addr == region.va && size == region.size && next++ == 3); }
+'''
+        code += function('core/mm/vm.c', 'vm_set_prot') + '\n'
+        code += r'''
+int main(void)
+{
+    tsd.ctx = user.ts_ctx;
+    region.attr = TEE_MATTR_PW;
+    rejected = 2;
+    assert(vm_set_prot(&user, region.va, region.size, TEE_MATTR_URX) == 2);
+    assert(region.attr == TEE_MATTR_PW && !next);
+    rejected = 0;
+    assert(!vm_set_prot(&user, region.va, region.size, TEE_MATTR_URX));
+    assert(next == 4);
+    return 0;
+}
+'''
+        self.compile_run(code)
+
+    def test_stmm_communication_wire_values_checked_before_dispatch(self):
+        code = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <optee_msg.h>
+#include <pta_stmm.h>
+#define CFG_WITH_STMM_SP
+#define READ_ONCE(value) (value)
+#define TEE_NUM_PARAMS 4
+#define TEE_PARAM_TYPE_NONE 0
+#define TEE_PARAM_TYPE_VALUE_INPUT 1
+#define TEE_PARAM_TYPE_MEMREF_INPUT 5
+#define TEE_PARAM_TYPES(a,b,c,d) ((a) | ((b) << 4) | ((c) << 8) | ((d) << 12))
+#define TEE_SUCCESS 0U
+#define TEE_ERROR_BAD_PARAMETERS 0xffff0006U
+#define TEE_ERROR_EXCESS_DATA 0xffff0004U
+#define TEE_ORIGIN_TEE 3U
+#define TEE_TIMEOUT_INFINITE UINT32_MAX
+#define NSAPP_IDENTITY NULL
+typedef uint32_t TEE_Result, TEE_ErrorOrigin;
+'''
+        header = (SOURCE / 'core/include/kernel/tee_ta_manager.h').read_text()
+        start = header.index('struct param_val {')
+        end = header.index('struct user_ta_ctx;', start)
+        code += 'struct mobj;\n' + header[start:end]
+        code += r'''
+struct ts_ctx { bool is_stmm; };
+struct tee_ta_session { struct { struct ts_ctx *ctx; } ts_sess; };
+static struct ts_ctx ctx = { .is_stmm = true };
+static struct tee_ta_session session = { .ts_sess = { &ctx } };
+static int tee_open_sessions;
+static unsigned references, invocations, copybacks;
+static uint32_t expected_pa, expected_length;
+static void bm_timestamp(void) {}
+static bool __attribute__((unused)) is_stmm_ctx(struct ts_ctx *c)
+{ return c && c->is_stmm; }
+static TEE_Result set_tmem_param(const struct optee_msg_param_tmem *p,
+                                uint64_t attr, struct param_mem *mem)
+{ (void)p; (void)attr; (void)mem; abort(); }
+static struct tee_ta_session *tee_ta_get_session(uint32_t id, bool exclusive, int *list)
+{
+    assert(id == 1 && exclusive && list == &tee_open_sessions && !references++);
+    return &session;
+}
+static void tee_ta_put_session(struct tee_ta_session *s)
+{ assert(s == &session && references-- == 1); }
+static TEE_Result tee_ta_invoke_command(TEE_ErrorOrigin *origin, struct tee_ta_session *s,
+                                        const void *id, uint32_t timeout, uint32_t cmd,
+                                        struct tee_ta_param *p)
+{
+    assert(*origin == TEE_ORIGIN_TEE && s == &session && !id);
+    assert(timeout == TEE_TIMEOUT_INFINITE && cmd == PTA_STMM_CMD_COMMUNICATE);
+    assert(p->u[0].val.a == expected_pa && p->u[0].val.b == expected_length);
+    invocations++;
+    return TEE_SUCCESS;
+}
+static void copy_out_param(struct tee_ta_param *p, uint32_t n,
+                           struct optee_msg_param *params, uint64_t *attrs)
+{ assert(p && n == 2 && params && attrs && !references); copybacks++; }
+static void cleanup_shm_refs(const uint64_t *attrs, struct tee_ta_param *p, uint32_t n)
+{ assert(attrs && p && n == 2 && !references); }
+'''
+        for name in ('copy_in_params', 'entry_invoke_command'):
+            code += function('core/tee/entry_std.c', name) + '\n'
+        code += r'''
+int main(void)
+{
+    struct optee_msg_arg *arg = calloc(1, OPTEE_MSG_GET_ARG_SIZE(2));
+    assert(arg);
+    arg->func = PTA_STMM_CMD_COMMUNICATE;
+    arg->session = 1;
+    arg->params[0].attr = OPTEE_MSG_ATTR_TYPE_VALUE_INOUT;
+    arg->params[1].attr = OPTEE_MSG_ATTR_TYPE_VALUE_OUTPUT;
+    arg->params[0].u.value.a = expected_pa = 0x100000;
+    arg->params[0].u.value.b = expected_length = 0x14000;
+    entry_invoke_command(arg, 2);
+    assert(arg->ret == TEE_SUCCESS && invocations == 1 && copybacks == 1);
+
+    arg->params[0].u.value.b |= UINT64_C(1) << 32;
+    entry_invoke_command(arg, 2);
+    assert(arg->ret == TEE_ERROR_EXCESS_DATA && arg->ret_origin == TEE_ORIGIN_TEE);
+    assert(invocations == 1 && copybacks == 1 && !references);
+
+    arg->params[0].u.value.b = expected_length;
+    arg->params[0].u.value.a |= UINT64_C(1) << 32;
+    entry_invoke_command(arg, 2);
+    assert(arg->ret == TEE_ERROR_BAD_PARAMETERS && invocations == 1 && copybacks == 1);
+
+    ctx.is_stmm = false;
+    arg->params[0].u.value.b |= UINT64_C(1) << 32;
+    entry_invoke_command(arg, 2);
+    assert(arg->ret == TEE_SUCCESS && invocations == 2 && copybacks == 2 && !references);
+    free(arg);
+    return 0;
+}
+'''
+        self.compile_run(code, headers={'compiler.h': '', 'types_ext.h': '', 'util.h': UTIL},
+                         flags=('-I', str(SOURCE / 'core/include'),
+                                '-isystem', str(SOURCE / 'core/arch/arm/include')))
+
+    def test_communication_abort_destroys_context_and_reopen_loads_clean_state(self):
+        code = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/queue.h>
+typedef uint32_t TEE_Result, TEE_UUID, TEE_ErrorOrigin;
+typedef uintptr_t vaddr_t;
+typedef unsigned TEE_Identity;
+#define ARM64
+#define __maybe_unused __attribute__((unused))
+#define TEE_SUCCESS 0
+#define TEE_ERROR_TARGET_DEAD 1
+#define TEE_ERROR_BAD_PARAMETERS 2
+#define TEE_ERROR_EXCESS_DATA 3
+#define TEE_ERROR_ITEM_NOT_FOUND 4
+#define TEE_ERROR_OUT_OF_MEMORY 5
+#define TEE_ERROR_BUSY 6
+#define TEE_ORIGIN_TEE 7
+#define TEE_ERROR_SHORT_BUFFER 9
+#define PTA_STMM_CMD_COMMUNICATE 8
+#define __FFA_MSG_SEND_DIRECT_REQ 0xc400006fU
+#define FFA_PARAM_MBZ 0
+#define TEE_PARAM_TYPES(a,b,c,d) 0x23
+#define TA_FLAG_SINGLE_INSTANCE 1
+#define TA_FLAG_MULTI_SESSION 2
+#define TA_FLAG_INSTANCE_KEEP_ALIVE 4
+#define MEM_AREA_RAM_NSEC 1
+#define EMSG(...) ((void)0)
+#define DMSG(...) ((void)0)
+struct ts_ctx;
+struct ts_session { struct ts_ctx *ctx; int handle_svc; };
+struct ts_ops {
+    TEE_Result (*enter_invoke_cmd)(struct ts_session *, uint32_t);
+    void (*destroy)(struct ts_ctx *);
+    int handle_svc;
+};
+struct ts_ctx { const struct ts_ops *ops; TEE_UUID uuid; };
+struct tee_ta_ctx {
+    struct ts_ctx ts_ctx;
+    int flags, busy_cv;
+    size_t ref_count;
+    bool panicked;
+    TAILQ_ENTRY(tee_ta_ctx) link;
+};
+struct tee_ta_param {
+    uint32_t types;
+    union { struct { uint32_t a,b; } val; } u[4];
+};
+struct tee_ta_session {
+    struct ts_session ts_sess;
+    struct tee_ta_param *param;
+    unsigned err_origin;
+    TAILQ_ENTRY(tee_ta_session) link;
+};
+TAILQ_HEAD(tee_ta_session_head, tee_ta_session);
+struct user_ta_ctx { struct { bool is_initializing; } uctx; struct tee_ta_session_head open_sessions; };
+struct user_mode_ctx { struct ts_ctx *ts_ctx; };
+struct stmm_ctx {
+    struct tee_ta_ctx ta_ctx;
+    struct user_mode_ctx uctx;
+    struct { uint64_t x[8]; } regs;
+    bool is_initializing;
+    vaddr_t ns_comm_buf_addr;
+    unsigned ns_comm_buf_size;
+    unsigned char shared[16];
+};
+#define to_ta_session(s) ((struct tee_ta_session *)(s))
+#define ts_to_ta_ctx(s) ((struct tee_ta_ctx *)(s))
+#define to_stmm_ctx(s) ((struct stmm_ctx *)(s))
+static struct user_ta_ctx *to_user_ta_ctx(struct ts_ctx *ctx)
+{ (void)ctx; assert(false); return NULL; }
+static TAILQ_HEAD(contexts, tee_ta_ctx) tee_ctxes = TAILQ_HEAD_INITIALIZER(tee_ctxes);
+static struct tee_ta_session_head sessions = TAILQ_HEAD_INITIALIZER(sessions);
+static int tee_ta_mutex, tee_ta_init_cv;
+static const TEE_UUID stmm_uuid = 42;
+static const unsigned stmm_pta_id = 2, stmm_id = 1;
+static const struct ts_ops stmm_sp_ops;
+static struct ts_session *current;
+static unsigned loads, destroys, enters, translations;
+static bool transport_fault, busy;
+static unsigned char client[16];
+static void mutex_lock(int *m) { assert(m == &tee_ta_mutex && !(*m)++); }
+static void mutex_unlock(int *m) { assert(m == &tee_ta_mutex && (*m)-- == 1); }
+static void condvar_init(int *v) { *v = 0; }
+static void condvar_destroy(int *v) { assert(!*v); }
+static void condvar_wait(int *cv, int *m) { (void)cv; (void)m; assert(false); }
+static void pgt_flush_ctx(struct ts_ctx *ctx) { assert(ctx); }
+static void nsec_sessions_list_head(struct tee_ta_session_head **head) { *head = &sessions; }
+static bool is_user_ta_ctx(struct ts_ctx *ctx) { assert(ctx); return false; }
+static struct tee_ta_ctx *tee_ta_context_find(const TEE_UUID *uuid)
+{
+    struct tee_ta_ctx *ctx;
+    TAILQ_FOREACH(ctx, &tee_ctxes, link)
+        if (ctx->ts_ctx.uuid == *uuid)
+            return ctx;
+    return NULL;
+}
+static int check_client(struct tee_ta_session *s, const TEE_Identity *id)
+{ assert(s && id); return 0; }
+static bool check_params(struct tee_ta_session *s, struct tee_ta_param *p)
+{ assert(s && p); return true; }
+static void tee_ta_set_busy(struct tee_ta_ctx *ctx) { assert(ctx && !busy); busy = true; }
+static void tee_ta_clear_busy(struct tee_ta_ctx *ctx) { assert(ctx && busy); busy = false; }
+static void set_invoke_timeout(struct tee_ta_session *s, uint32_t time)
+{ assert(s && time == 0); }
+static int vm_info_init(struct user_mode_ctx *ctx) { assert(ctx->ts_ctx); return 0; }
+static void vm_set_ctx(struct ts_ctx *ctx) { assert(!ctx && !current); }
+static void tee_pager_rem_um_regions(struct user_mode_ctx *uctx) { assert(uctx->ts_ctx); }
+static void vm_info_final(struct user_mode_ctx *uctx) { assert(uctx->ts_ctx); destroys++; }
+static void ts_push_current_session(struct ts_session *s) { assert(!current); current = s; }
+static void ts_pop_current_session(void) { assert(current); current = NULL; }
+static void *phys_to_virt(uint64_t pa, int type, size_t len)
+{
+    assert(!current && type == MEM_AREA_RAM_NSEC && len == sizeof(client));
+    translations++;
+    return pa == 123 ? client : NULL;
+}
+static TEE_Result load_stmm(struct stmm_ctx *ctx, struct tee_ta_param *param)
+{
+    assert(ctx->is_initializing && current->ctx == &ctx->ta_ctx.ts_ctx && param);
+    assert(!ctx->ta_ctx.panicked && !ctx->regs.x[0]);
+    for (unsigned i=0; i<sizeof(ctx->shared); ++i)
+        assert(!ctx->shared[i]);
+    ctx->ns_comm_buf_addr = (vaddr_t)ctx->shared;
+    ctx->ns_comm_buf_size = sizeof(ctx->shared);
+    loads++;
+    return TEE_SUCCESS;
+}
+static TEE_Result stmm_enter_user_mode(struct stmm_ctx *ctx)
+{
+    enters++;
+    assert(current->ctx == &ctx->ta_ctx.ts_ctx && busy);
+    assert(ctx->regs.x[0] == __FFA_MSG_SEND_DIRECT_REQ && ctx->regs.x[1] == 0x20001);
+    assert(ctx->regs.x[3] == ctx->ns_comm_buf_addr && ctx->regs.x[4] == sizeof(client));
+    assert(!memcmp(ctx->shared, client, sizeof(client)));
+    if (transport_fault) {
+        memset(ctx->shared, 0xde, sizeof(ctx->shared));
+        ctx->ta_ctx.panicked = true;
+        return TEE_ERROR_TARGET_DEAD;
+    }
+    for (unsigned i = 0; i < sizeof(ctx->shared); i++)
+        ctx->shared[i] ^= 0xa5;
+    ctx->regs.x[4] = 17;
+    return TEE_SUCCESS;
+}
+'''
+        for name in ('stmm_alloc_ctx', 'stmm_init_session', 'stmm_enter_invoke_cmd', 'stmm_ctx_destroy'):
+            code += function('core/arch/arm/kernel/stmm_sp.c', name) + '\n'
+        for name in ('destroy_context', 'destroy_ta_ctx_from_session',
+                     'tee_ta_init_session_with_context', 'tee_ta_invoke_command'):
+            code += function('core/kernel/tee_ta_manager.c', name) + '\n'
+        code += r'''
+static const struct ts_ops stmm_sp_ops = {
+    .enter_invoke_cmd=stmm_enter_invoke_cmd, .destroy=stmm_ctx_destroy,
+};
+static TEE_Result invoke(struct tee_ta_session *s, struct tee_ta_param *p)
+{
+    TEE_ErrorOrigin origin = 0;
+    TEE_Identity client_id = 0;
+    TEE_Result result = tee_ta_invoke_command(&origin, s, &client_id, 0,
+                                             PTA_STMM_CMD_COMMUNICATE, p);
+    assert(!current && !busy && !tee_ta_mutex);
+    if (result == TEE_ERROR_TARGET_DEAD)
+        assert(origin == TEE_ORIGIN_TEE);
+    return result;
+}
+int main(void)
+{
+    struct tee_ta_session old = {0}, fresh = {0};
+    struct tee_ta_param p = {.types=0x23, .u={{.val={123,sizeof(client)}}}};
+    TAILQ_INSERT_TAIL(&sessions, &old, link);
+    assert(!stmm_init_session(&stmm_uuid, &old, &p));
+    assert(tee_ta_init_session_with_context(&fresh, &stmm_uuid) == TEE_ERROR_BUSY);
+    p.u[0].val.b++;
+    assert(invoke(&old, &p) == TEE_ERROR_EXCESS_DATA && !translations && !enters);
+    p.u[0].val.b = sizeof(client);
+    p.u[0].val.a = 456;
+    assert(invoke(&old, &p) == TEE_ERROR_BAD_PARAMETERS && !enters);
+    p.u[0].val.a = 123;
+    memset(client, 0x79, sizeof(client));
+    transport_fault = true;
+    assert(invoke(&old, &p) == TEE_ERROR_TARGET_DEAD && enters == 1 && destroys == 1);
+    for (unsigned i=0; i<sizeof(client); ++i)
+        assert(client[i] == 0x79);
+    assert(!p.u[1].val.a && !old.ts_sess.ctx && !old.param && TAILQ_EMPTY(&tee_ctxes));
+    assert(invoke(&old, &p) == TEE_ERROR_TARGET_DEAD && enters == 1 && destroys == 1);
+    assert(tee_ta_init_session_with_context(&fresh, &stmm_uuid) == TEE_ERROR_ITEM_NOT_FOUND);
+    TAILQ_INSERT_TAIL(&sessions, &fresh, link);
+    assert(!stmm_init_session(&stmm_uuid, &fresh, &p));
+    assert(loads == 2 && enters == 1);
+    transport_fault = false;
+    for (unsigned i = 0; i < sizeof(client); i++)
+        client[i] = (unsigned char)i;
+    assert(!invoke(&fresh, &p) && enters == 2 && p.u[1].val.a == 17);
+    struct tee_ta_param retry = p;
+    retry.u[1].val.a = 0;
+    assert(invoke(&old, &retry) == TEE_ERROR_TARGET_DEAD && enters == 2 && destroys == 1);
+    assert(!retry.u[1].val.a && !old.param && fresh.ts_sess.ctx);
+    for (unsigned i=0; i<sizeof(client); ++i)
+        assert(client[i] == (i ^ 0xa5));
+    destroy_ta_ctx_from_session(&fresh);
+    assert(destroys == 2 && !fresh.ts_sess.ctx && TAILQ_EMPTY(&tee_ctxes));
+    return 0;
+}
+'''
+        self.compile_run(code, flags=('-Wno-unused-variable',))
 
     def compile_run(self, code, sources=(), headers=None, flags=()):
         with tempfile.TemporaryDirectory(prefix='optee-component-') as directory:
@@ -406,8 +1016,10 @@ UTIL = '''#pragma once
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, required=True)
+    parser.add_argument('--tfa-source', type=Path, help='test the selected CIX xSPI sources')
     args, remaining = parser.parse_known_args()
     SOURCE = args.source.resolve()
+    TFA_SOURCE = args.tfa_source
     # Discovery skips this suite; explicit invocation selects its source tree.
     ComponentTests.__unittest_skip__ = False
     unittest.main(argv=[__file__, *remaining])

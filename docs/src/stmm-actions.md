@@ -233,3 +233,31 @@ verify all evidence to durable storage before expiry. Full-image, signatures,
 fixture/auth derivation and failed-cut artifacts must be added before those
 workloads are enabled. Keep complete candidate/control pairs and ordinal plans
 together. An artifact-upload failure is a failed workflow dependency.
+
+## Maintained EDK2 202608 / Radxa 1.3.1
+
+The O6 RELEASE checkpoint `8c3ea084af5c479270baec3c0bc135d23bb882c7`
+passed hosted input validation and native compilation with harness
+`edc241675fcc96ea669a870c14687aa26f6d1445`. The 2 MiB FD has SHA-256
+`aefad444673071df5203d382d07dd039d3bb1d38984cd51c89fb43fb7626432a`.
+It is byte-identical to the frozen FD and to the FD extracted from the signed
+full flash image with SHA-256
+`e5539fb459f6c2637dd5e38a2b0ce915433606a2ca8b5f54870a31a08074b209`.
+The full-flash trusted and UEFI FIP chains and the OTA UEFI FIP chain were
+reverified. The packaged BL1 matched the vendor signature receipt.
+[Hosted compilation](https://github.com/orion-unofficial/edk2-cix/actions/runs/44005820404)
+
+Publication CI passed source-model, lint, minimised-clone and remote-coherence
+checks on the published harness. The Radxa 1.3.1 replay covers the stock O6
+and O6N releases. The minimised-clone job rendered the default 1.3.2 target.
+[Publication checks](https://github.com/orion-unofficial/edk2-cix/actions/runs/43990431142/attempts/2)
+
+The maintained OP-TEE C sources produced the same FF-A 1.2 handoff bytes and
+entry registers as the retained modern fixture. This establishes producer
+parity for the fixture's modeled memory layout. The checkpoint remains
+`integrated-unqualified`. The earlier authenticated-variable, cold persistence
+and paired NOR/FTW results apply to their recorded inputs. Integrated runtime
+acceptance needs the maintained signed-image payload and C handoff, the pinned
+emulator dependencies, the exact authentication inputs and vendor control, and
+the preserved flash seed and ordinal plan. The paired comparison must include
+the 40 inherited failures at ordinals 686 through 725.
