@@ -195,10 +195,16 @@ int main(void) {
 
     def test_main_form_retrieve_accepts_the_declared_numeric_question(self):
         platform = 'edk2-platforms/Platform/Radxa/Platforms/CIX/Sky1/Drivers/PlatformConfigDxe/'
-        vfr = source('src/' + platform + 'PlatformConfigHii.vfr')
         header = source('src/' + platform + 'PlatformConfigHii.h')
         question = re.search(r'QUESTION_STATE_AFTER_G3_ID\s+(0x[0-9a-fA-F]+)', header).group(1)
-        self.assertRegex(vfr, r'(?s)oneof varid\s*= PlatformSetupVar.StateAfterG3,.*?questionid\s*= QUESTION_STATE_AFTER_G3_ID,.*?flags\s*= NUMERIC_SIZE_1 \| INTERACTIVE')
+        for overlay in ('custom/overlay/', 'custom/overlay-experimental-uefi-settings/'):
+            with self.subTest(overlay=overlay):
+                vfr = source(overlay + platform + 'PlatformConfigHii.vfr')
+                oneof = re.search(r'oneof varid\s*= PlatformSetupVar\.StateAfterG3,(.*?)endoneof;', vfr, re.S)
+                self.assertIsNotNone(oneof)
+                self.assertRegex(oneof[1], r'questionid\s*= QUESTION_STATE_AFTER_G3_ID,')
+                self.assertRegex(oneof[1], r'flags\s*= NUMERIC_SIZE_1 \| INTERACTIVE \| RESET_REQUIRED,')
+                self.assertEqual(re.findall(r'value\s*= (\d+),', oneof[1]), ['0', '1'])
         callback_path = 'custom/overlay/' + platform + 'PlatformConfigDxe.c'
         body = PRELUDE + r'''
 #define EFI_UNSUPPORTED 3
@@ -265,8 +271,18 @@ static UI_MENU_SELECTION *gCurrentSelection;
 static int gCallbackReconnect,gResetRequiredFormLevel,gResetRequiredSystemLevel;
 #define EvaluateExpressionList(...) 0
 static int mock_success(void) { return 0; }
-#define SetQuestionValue(...) mock_success()
-#define GetQuestionValue(...) ((void)0)
+static UINT8 edit_value;
+static unsigned edit_writes, edit_reads;
+static int set_edit(FORM_BROWSER_STATEMENT *question, int target) {
+  assert(target == GetSetValueWithEditBuffer && question->HiiValue.Type == 0);
+  edit_value=question->HiiValue.Value.u8; edit_writes++; return EFI_SUCCESS;
+}
+static void get_edit(FORM_BROWSER_STATEMENT *question, int target) {
+  assert(target == GetSetValueWithEditBuffer && question->HiiValue.Type == 0);
+  question->HiiValue.Value.u8=edit_value; edit_reads++;
+}
+#define SetQuestionValue(fs,f,q,target) set_edit(q,target)
+#define GetQuestionValue(fs,f,q,target) get_edit(q,target)
 #define ValueChangedValidation(...) 0
 #define IsQuestionValueChanged(...) ((void)0)
 #define GetToken(...) NULL
@@ -295,7 +311,14 @@ int main(void) {
  EFI_STATUS open=ProcessCallBackFunction(&selection,&fs,&form,NULL,EFI_BROWSER_ACTION_FORM_OPEN,FALSE);
  EFI_STATUS retrieve=ProcessCallBackFunction(&selection,&fs,&form,NULL,EFI_BROWSER_ACTION_RETRIEVE,FALSE);
  fprintf(stderr,"StateAfterG3 id=0x%x type=%u FORM_OPEN=%d RETRIEVE=%d\n",question.QuestionId,question.HiiValue.Type,open,retrieve);
- assert(open==EFI_SUCCESS);assert(retrieve==EFI_SUCCESS);
+ assert(open==EFI_SUCCESS && retrieve==EFI_SUCCESS && edit_reads==1 && edit_writes==0);
+ for (int value=1;value>=0;value--) {
+  question.HiiValue.Value.u8=value;
+  assert(ProcessCallBackFunction(&selection,&fs,&form,&question,EFI_BROWSER_ACTION_CHANGING,FALSE)==EFI_SUCCESS);
+  assert(edit_value==value && edit_writes==(unsigned)(2-value));
+  assert(ProcessCallBackFunction(&selection,&fs,&form,&question,EFI_BROWSER_ACTION_CHANGED,FALSE)==EFI_SUCCESS);
+  assert(edit_value==value && edit_writes==(unsigned)(2-value));
+ }
  EFI_IFR_TYPE_VALUE value={.u8=0x5a};
  EFI_BROWSER_ACTION_REQUEST request=EFI_BROWSER_ACTION_REQUEST_EXIT;
  const int actions[]={EFI_BROWSER_ACTION_FORM_OPEN,EFI_BROWSER_ACTION_FORM_CLOSE,
@@ -303,6 +326,7 @@ int main(void) {
                       EFI_BROWSER_ACTION_CHANGING};
  for (size_t i=0;i<sizeof(actions)/sizeof(actions[0]);i++) {
   assert(PlatformConfigCallback(&access,actions[i],question.QuestionId,0,NULL,NULL)==EFI_UNSUPPORTED);
+  assert(PlatformConfigCallback(&access,actions[i],question.QuestionId,0,&value,&request)==EFI_UNSUPPORTED);
   assert(PlatformConfigCallback(&access,actions[i],question.QuestionId,4,&value,&request)==EFI_UNSUPPORTED);
   assert(PlatformConfigCallback(&access,actions[i],0xdead,4,&value,&request)==EFI_UNSUPPORTED);
   assert(value.u8==0x5a && request==EFI_BROWSER_ACTION_REQUEST_EXIT);

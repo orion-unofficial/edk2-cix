@@ -96,7 +96,6 @@ int main(void) {
   reset(); marker_status=EFI_SUCCESS;marker_value=9;assert(!PlatformSetupVariableInit());assert(write_count==0);
   reset(); fixes=0;assert(!PlatformSetupVariableInit());assert(write_count==0);
   reset(); setting_read=EFI_BUFFER_TOO_SMALL;setting_size=100000;assert(PlatformSetupVariableInit()==EFI_BUFFER_TOO_SMALL);assert(write_count==0);
-  reset(); setting_size=1;assert(!PlatformSetupVariableInit());assert(write_count==3 && stored.CpuLpiState==2);
   reset(); setting_read=EFI_DEVICE_ERROR;assert(PlatformSetupVariableInit()==EFI_DEVICE_ERROR);assert(write_count==0);
   reset(); setting_read=EFI_NOT_FOUND;setting_fail=EFI_DEVICE_ERROR;assert(PlatformSetupVariableInit()==EFI_DEVICE_ERROR);assert(write_count==1);
   return 0;

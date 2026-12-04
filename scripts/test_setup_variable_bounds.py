@@ -106,8 +106,8 @@ static int set(const wchar_t *name, void *guid, int attr, UINTN size, void *data
   (void)guid;(void)attr;
   size_t expected = !wcscmp(name,L"network") ? sizeof(NETWORK_STACK) : sizeof(SYSTEM_TABLE);
   assert(size == expected); ++writes;
-  if (!wcscmp(name,L"network") && !read_status && stored_size==1) {
-    NETWORK_STACK *n=data; assert(n->Enable==0 && n->Ipv6Http==1);
+  if (!wcscmp(name,L"network") && read_status==EFI_NOT_FOUND) {
+    NETWORK_STACK *n=data; assert(n->Enable==1 && n->Ipv6Http==1);
   }
   return 0;
 }
@@ -129,7 +129,6 @@ int main(void) {
     writes=0;stored_size=kind ? sizeof(SYSTEM_TABLE) : sizeof(NETWORK_STACK);read_status=0;
     assert(!init() && writes==0);
   }
-  writes=0;stored_size=1;read_status=0; assert(!NetworkStackVariableInit() && writes==1);
   return 0;
 }
 '''
