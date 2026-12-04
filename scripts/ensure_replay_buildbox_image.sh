@@ -13,10 +13,12 @@ image_name="${EDK2_CIX_REPLAY_IMAGE_NAME:-}"
 container_runtime="${EDK2_CIX_CONTAINER_RUNTIME:-}"
 container_platform="${EDK2_CIX_BUILDBOX_PLATFORM:-}"
 dockerfile_path="${repo_root}/containers/replay-bookworm/Dockerfile"
+rolling_provenance=""
 
 usage() {
     cat <<'EOF'
 usage: scripts/ensure_replay_buildbox_image.sh [--image <tag>] [--platform linux/amd64|linux/arm64]
+       scripts/ensure_replay_buildbox_image.sh --rolling-provenance <file> [--platform linux/amd64|linux/arm64]
 EOF
 }
 
@@ -29,6 +31,10 @@ while (( $# > 0 )); do
         --platform)
             shift
             container_platform="$1"
+            ;;
+        --rolling-provenance)
+            shift
+            rolling_provenance="${1:?Missing rolling provenance path}"
             ;;
         -h|--help)
             usage
@@ -107,6 +113,50 @@ fi
 status() {
     printf '[replay-image] %s\n' "$*" >&2
 }
+
+if [[ -n "$rolling_provenance" ]]; then
+    # Refer to the pulled base by digest so its tag cannot drift between pull and build.
+    rolling_base="docker.io/library/debian:bookworm"
+    rolling_image="edk2-cix-replay-rolling-bookworm:${replay_host_arch}"
+    "$container_runtime" pull --platform "$container_platform" "$rolling_base" >&2
+    resolved_base="$("$container_runtime" image inspect --format '{{index .RepoDigests 0}}' "$rolling_base")"
+    if [[ ! "$resolved_base" =~ @sha256:[0-9a-f]{64}$ ]]; then
+        status "Missing digest for ${rolling_base}: ${resolved_base}"
+        exit 1
+    fi
+    iid_dir="$(mktemp -d)"
+    trap 'rm -f -- "$iid_dir/image-id"; rmdir -- "$iid_dir"' EXIT
+    "$container_runtime" build --no-cache --platform "$container_platform" --tag "$rolling_image" \
+        --iidfile "$iid_dir/image-id" \
+        --build-arg "BASE_IMAGE=${resolved_base}" --build-arg "REPLAY_HOST_ARCH=${replay_host_arch}" \
+        --file "${dockerfile_path}.rolling" "${repo_root}/containers/replay-bookworm" >&2
+    image_id="$(cat "$iid_dir/image-id")"
+    if [[ ! "$image_id" =~ ^(sha256:)?[0-9a-f]{64}$ ]]; then
+        status "Missing image ID for ${rolling_image}: ${image_id}"
+        exit 1
+    fi
+    "$container_runtime" image inspect "$image_id" >/dev/null
+    {
+        printf 'platform=%s\nbase=%s\nimage_id=%s\n' "$container_platform" "$resolved_base" "$image_id"
+        "$container_runtime" run --rm -i --platform "$container_platform" --entrypoint /bin/sh "$image_id" -es <<'TOOLS'
+tool_prefix=""
+if [ "$(dpkg --print-architecture)" = amd64 ]; then tool_prefix="aarch64-linux-gnu-"; fi
+for tool in gcc ld "${tool_prefix}gcc" "${tool_prefix}ld" iasl openssl nasm; do
+    path="$(command -v "$tool")"
+    sha256sum "$path"
+done
+gcc --version
+"${tool_prefix}gcc" --version
+"${tool_prefix}ld" --version
+iasl -v
+openssl version
+nasm -v
+dpkg-query -W
+TOOLS
+    } >>"$rolling_provenance"
+    printf '%s\n' "$image_id"
+    exit 0
+fi
 
 fingerprint="$(
     {

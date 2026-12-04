@@ -159,6 +159,13 @@ runs in CI. To replay a package you already have, pass
 when selecting an older release. For a raw `cix_flash_all.bin`, also pass `REPLAY_BUILD_OPTIONS=/path/to/BuildOptions`
 when available.
 
+Use `make rolling-bookworm-replay FIRMWARE_BOARD=O6` to test the same reference
+payload and strict validators with current Debian Bookworm packages. The
+experiment uses a separate rendered worktree and cache, and records the base
+digest, image ID, package versions and compiler identities under
+`.cache/edk2-cix/firmware/buildbox-replay-rolling-bookworm/build-validation`.
+The default profile and CI use the dated snapshot.
+
 The replay-capable EDK2 202208 source records timestamp, certificate, package,
 and validation-profile data for Radxa `1.2.1`, `1.2.2`, `1.2.3`, `1.2.4`,
 `1.3.0`, `1.3.1`, `1.3.2`, and `1.3.3` for both O6 and O6N. Reuse is content-addressed: the

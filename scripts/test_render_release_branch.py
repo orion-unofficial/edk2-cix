@@ -61,7 +61,7 @@ prepare-replay-buildbox-image:
 \t@printf 'fixture standalone image preparation\\n' >&2
 firmware-build firmware-stage zip targz buildbox-firmware-build build-all buildbox-zip buildbox-targz buildbox-firmware-stage deterministic-replay:
 \t@printf '%s\\n' '$(CURDIR)' '$(MAKECMDGOALS)' '$(V)' '$(SIGNING_CERT_SOURCE_DIR)' > "$(FIXTURE_RESULT)"
-\t@printf '%s\\n' '$(FIPTOOL_DISTRO_STAMP)' '$(FIRMWARE_VALIDATION_REPORT_ROOT)' '$(BUILDBOX_HOST_TMPDIR)' '$(DETERMINISTIC_REPLAY_ROOT)' '$(DETERMINISTIC_REPLAY_MOUNT_ROOT)' '$(CCACHE_DIR)' '$(CCACHE_WRAPPER_ROOT)' '$(EDK2_CIX_BUILDBOX_NAME_FILE)' '$(EDK2_CIX_BUILD_LOCK_ROOT)' '$(DETERMINISTIC_REPLAY_IMAGE)' > "$(FIXTURE_CACHE_ARGS)"
+\t@printf '%s\\n' '$(FIPTOOL_DISTRO_STAMP)' '$(FIRMWARE_VALIDATION_REPORT_ROOT)' '$(BUILDBOX_HOST_TMPDIR)' '$(DETERMINISTIC_REPLAY_ROOT)' '$(DETERMINISTIC_REPLAY_MOUNT_ROOT)' '$(CCACHE_DIR)' '$(CCACHE_WRAPPER_ROOT)' '$(EDK2_CIX_BUILDBOX_NAME_FILE)' '$(EDK2_CIX_BUILD_LOCK_ROOT)' '$(DETERMINISTIC_REPLAY_IMAGE)' '$(DETERMINISTIC_REPLAY_DEP_PROFILE)' > "$(FIXTURE_CACHE_ARGS)"
 \t@printf 'fixture delegate stderr\\n' >&2
 \t@exit $(FIXTURE_EXIT)
 """)

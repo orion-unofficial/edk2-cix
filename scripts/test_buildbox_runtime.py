@@ -39,9 +39,14 @@ with log.open("a") as f:
     print(json.dumps(args), file=f)
 state = json.loads(state_file.read_text()) if state_file.exists() else {}
 if args[0] == "build":
+    if "--iidfile" in args:
+        Path(args[args.index("--iidfile") + 1]).write_text("sha256:" + "b" * 64)
     sys.exit(0)
 elif args[:2] == ["image", "inspect"]:
-    print("fixture-image")
+    if any(".RepoDigests" in arg for arg in args):
+        print("debian@sha256:" + "a" * 64)
+    else:
+        print("fixture-image")
 elif args[:2] == ["container", "inspect"]:
     sys.exit(0 if args[-1] in state else 1)
 elif args[0] == "inspect":
@@ -58,6 +63,9 @@ elif args[0] == "inspect":
         label = re.search(r'"([^"]+)"', query)
         print(container["labels"].get(label[1], "") if label else "fixture-image")
 elif args[0] == "run":
+    if "--rm" in args:
+        print("fixture tool identities")
+        sys.exit(0)
     mounts, labels = {}, {}
     for i, arg in enumerate(args[:-1]):
         if arg == "-v":
@@ -107,7 +115,7 @@ elif args[0] == "exec":
         if certs.startswith("/"):
             assert mapped(certs).is_dir(), certs
         (raw / "cix_flash_all.bin").write_text(values["ARTEFACT_MODE"] + "/" + values.get("ENABLE_FIRMWARE_FIXES", ""))
-elif args[0] not in ("info", "version"):
+elif args[0] not in ("info", "version", "pull"):
     sys.exit(f"unexpected fixture runtime command: {args}")
 ''')
     engine.chmod(0o755)

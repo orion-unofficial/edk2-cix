@@ -168,7 +168,7 @@ define PRINT_HELP_SHELL_PROLOGUE
 		}
 endef
 
-.PHONY: firmware help help-vars help-dev help-dev-source help-dev-verify help-dev-maintenance help-source-targets build build-all deterministic-replay install zip targz clean realclean prune buildbox-firmware-build buildbox-firmware-stage docs-build docs-workflow-local \
+.PHONY: firmware help help-vars help-dev help-dev-source help-dev-verify help-dev-maintenance help-source-targets build build-all deterministic-replay rolling-bookworm-replay install zip targz clean realclean prune buildbox-firmware-build buildbox-firmware-stage docs-build docs-workflow-local \
 	test test-local lint \
 	extract-vendor-delta render-release-branch uplift-edk2-release uplift-radxa-release select-unofficial-line integrate-source-release import-changes import-unofficial-commits inspect-import-conflicts resolve-conflicts \
 	propagate-release-branches promote-unofficial-compatibility promote-unofficial-release update-release-tags \
@@ -188,6 +188,7 @@ help:
 	print_help_line 'make PROFILE=latest' 'Build from the maintained EDK2 $(word 2,$(POLICY_RELEASE_DEFAULTS))/Radxa $(word 3,$(POLICY_RELEASE_DEFAULTS)) source stack. Opinionated fixes remain disabled unless ENABLE_FIRMWARE_FIXES=true is also set.'; \
 	print_help_line 'make build' 'Build one firmware image in buildbox for the selected board and source target.'; \
 	print_help_line 'make deterministic-replay' 'Render the replay-capable vendor source target and run byte-identical replay for the selected board.'; \
+	print_help_line 'make rolling-bookworm-replay' 'Run the same byte checks in an isolated experiment with current Bookworm packages.'; \
 	print_help_line 'make install' 'Build one firmware payload in buildbox, safety-check it on the local host, then install it for the selected board and source target.'; \
 	print_help_line 'make build-all' 'Build a distributable archive in buildbox containing all supported firmware build variants for the selected board and source target.'; \
 	print_help_note 'See make help-source-targets for the available and default source targets.'; \
@@ -639,21 +640,34 @@ build-all:
 
 # Serialize callers sharing the replay cache while the retained Makefile
 # continues to acquire its own workspace lock.
-deterministic-replay:
+deterministic-replay rolling-bookworm-replay:
 	@set -eu; \
 	printf '[replay] Preparing replay-capable source target: %s\n' "$(REPLAY_SOURCE_TARGET)" >&2; \
 	if [ "$(FIRST_OUTPUT_PROBE)" = "1" ]; then exit 0; fi; \
 	if [ -n "$(REPLAY_WORKTREE_FILE)" ]; then : >"$(REPLAY_WORKTREE_FILE)"; fi; \
+	namespace="$${EDK2_CIX_WORKTREE_NAMESPACE:-}"; \
 	cache_root="$(FIRMWARE_CACHE_ROOT)"; \
 	mkdir -p "$$cache_root"; \
 	cache_root="$$(cd "$$cache_root" && pwd -P)"; \
 	buildbox_root="$$cache_root/buildbox-replay"; \
+	report_root="$$cache_root/build-validation"; \
+	if [ "$@" = rolling-bookworm-replay ]; then \
+		if [ "$(or $(strip $(FIRMWARE_DISTRO)),bookworm)" != bookworm ]; then \
+			printf '%s\n' '[replay] rolling-bookworm-replay requires Bookworm.' >&2; exit 2; \
+		fi; \
+		if [ "$(REPLAY_DOWNLOAD)" = 0 ] && [ -z "$(REPLAY_INPUT)" ]; then \
+			printf '%s\n' '[replay] rolling-bookworm-replay requires a published payload via REPLAY_INPUT or download.' >&2; exit 2; \
+		fi; \
+		namespace="rolling-bookworm$${namespace:+-$$namespace}"; \
+		buildbox_root="$$cache_root/buildbox-replay-rolling-bookworm"; \
+		report_root="$$buildbox_root/build-validation"; \
+	fi; \
 	replay_input="$(REPLAY_INPUT)"; \
 	replay_build_options="$(REPLAY_BUILD_OPTIONS)"; \
 	replay_build_date="$(REPLAY_BUILD_DATE)"; \
 	replay_version="$(REPLAY_VERSION)"; \
 	mkdir -p "$$buildbox_root" "$$cache_root/replay/downloads"; \
-	wt="$$(DEBUG="$(DEBUG)" RELEASE="$(REPLAY_SOURCE_TARGET)" V="$(V)" $(PYTHON) scripts/render_release_branch.py --ensure-worktree --print-worktree --v "$(V)")"; \
+	wt="$$(EDK2_CIX_WORKTREE_NAMESPACE="$$namespace" DEBUG="$(DEBUG)" RELEASE="$(REPLAY_SOURCE_TARGET)" V="$(V)" $(PYTHON) scripts/render_release_branch.py --ensure-worktree --print-worktree --v "$(V)")"; \
 	if [ -n "$(REPLAY_WORKTREE_FILE)" ]; then printf '%s\n' "$$wt" >"$(REPLAY_WORKTREE_FILE)"; fi; \
 	if [ "$(REPLAY_CHECK_BASELINES)" = 1 ]; then $(PYTHON) "$$wt/scripts/test_offline_audit_baselines.py"; fi; \
 	$(call check_bootloader1,inputs,deterministic-replay,upstream,) $(if $(strip $(REPLAY_BL1_REPORT)),--report "$(REPLAY_BL1_REPORT)"); \
@@ -689,10 +703,11 @@ deterministic-replay:
 	printf '[replay] Running deterministic replay in %s with cache %s\n' "$$wt" "$$buildbox_root" >&2; \
 	EDK2_CIX_BUILD_LOCK_ROOT="$$buildbox_root/locks" \
 	scripts/with_repo_lock.sh $(MAKE) --no-print-directory __locked-replay \
-		LOCKED_WORKTREE="$$wt" LOCKED_FIRMWARE_CACHE="$$cache_root" LOCKED_REPLAY_BUILDBOX="$$buildbox_root" \
+		LOCKED_WORKTREE="$$wt" LOCKED_REPLAY_REPORT_ROOT="$$report_root" LOCKED_REPLAY_BUILDBOX="$$buildbox_root" LOCKED_REPLAY_TARGET="$@" \
 		LOCKED_REPLAY_ROOT="$$buildbox_root/replay/$$replay_key" REPLAY_INPUT="$$replay_input" \
 		REPLAY_BUILD_OPTIONS="$$replay_build_options" REPLAY_BUILD_DATE="$$replay_build_date"; \
 	$(call check_bootloader1,outputs,deterministic-replay,upstream,) $(if $(strip $(REPLAY_BL1_REPORT)),--report "$(REPLAY_BL1_REPORT)"); \
+	if [ "$@" = rolling-bookworm-replay ]; then exit 0; fi; \
 	DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/mirror_build_outputs.py \
 		--repo-root "$(CURDIR)" \
 		--worktree "$$wt" \
@@ -711,8 +726,23 @@ __locked-replay:
 	@set -eu; \
 	scripts/with_repo_lock.sh --held; \
 	buildbox_root="$(LOCKED_REPLAY_BUILDBOX)"; \
+	report_root="$(LOCKED_REPLAY_REPORT_ROOT)"; \
 	distro="$(or $(strip $(FIRMWARE_DISTRO)),bookworm)"; \
-	if [ "$$distro" = bookworm ]; then \
+	provenance=; \
+	if [ "$(LOCKED_REPLAY_TARGET)" = rolling-bookworm-replay ]; then \
+		mkdir -p "$$report_root"; \
+		report_root="$$(mktemp -d "$$report_root/$(FIRMWARE_BOARD)-$(REPLAY_VERSION).XXXXXX")"; \
+		provenance="$$report_root/environment.txt"; \
+		{ printf 'build=%s\n' "$$(git rev-parse HEAD)"; \
+		  printf 'source_tree=%s\n' "$$(git -C "$(LOCKED_WORKTREE)" rev-parse 'HEAD^{tree}')"; \
+		  printf 'board=%s\nversion=%s\n' "$(FIRMWARE_BOARD)" "$(REPLAY_VERSION)"; \
+		  if [ -f "$(REPLAY_INPUT)" ]; then shasum -a 256 "$(REPLAY_INPUT)"; fi; \
+		} >"$$provenance"; \
+		image="$$(EDK2_CIX_BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" scripts/ensure_replay_buildbox_image.sh --rolling-provenance "$$provenance")"; \
+		export EDK2_CIX_IASL_RELEASE=20200925 EDK2_CIX_BUILDBOX_NAME=; \
+		export EDK2_CIX_REPLAY_BUILDBOX_IMAGE="$$image" EDK2_CIX_REPLAY_BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" EDK2_CIX_REPLAY_DEP_PROFILE=firmware; \
+		set -- -o prepare-replay-buildbox-image "DETERMINISTIC_REPLAY_IMAGE=$$image" DETERMINISTIC_REPLAY_DEP_PROFILE=firmware CCACHE_DISABLE=1; \
+	elif [ "$$distro" = bookworm ]; then \
 		image="$$(EDK2_CIX_VERBOSE="$(V)" EDK2_CIX_BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" scripts/ensure_replay_buildbox_image.sh)"; \
 		set -- -o prepare-replay-buildbox-image "DETERMINISTIC_REPLAY_IMAGE=$$image"; \
 	else \
@@ -730,13 +760,15 @@ __locked-replay:
 		CCACHE_WRAPPER_ROOT="/hosttmp/ccache-toolchain" \
 		CIX_RELEASE_CACHE_ROOT="/hosttmp/cix-release" \
 		FIPTOOL_DISTRO_STAMP="$$buildbox_root/fiptool/.buildbox-distro" \
-		FIRMWARE_VALIDATION_REPORT_ROOT="$(LOCKED_FIRMWARE_CACHE)/build-validation" \
+		FIRMWARE_VALIDATION_REPORT_ROOT="$$report_root" \
 		DETERMINISTIC_REPLAY_ROOT="$(LOCKED_REPLAY_ROOT)" \
 		DETERMINISTIC_REPLAY_MOUNT_ROOT="$$buildbox_root" \
 		REPLAY_VERSION="$(REPLAY_VERSION)" \
 		REPLAY_INPUT="$(REPLAY_INPUT)" \
 		REPLAY_BUILD_OPTIONS="$(REPLAY_BUILD_OPTIONS)" \
-		REPLAY_BUILD_DATE="$(REPLAY_BUILD_DATE)"
+		REPLAY_BUILD_DATE="$(REPLAY_BUILD_DATE)" || result=$$?; \
+	if [ -n "$$provenance" ]; then printf 'replay_exit=%s\n' "$${result:-0}" >>"$$provenance"; fi; \
+	exit "$${result:-0}"
 
 install:
 	$(call run_release_make,buildbox-firmware-stage,install)

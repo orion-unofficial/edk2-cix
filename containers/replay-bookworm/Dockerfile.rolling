@@ -1,0 +1,17 @@
+ARG BASE_IMAGE=debian:bookworm
+FROM ${BASE_IMAGE}
+
+ARG REPLAY_HOST_ARCH
+COPY packages.bookworm-amd64.txt packages.bookworm-arm64.txt /tmp/replay-packages/
+
+RUN set -eux; \
+    case "${REPLAY_HOST_ARCH}" in \
+        amd64) dpkg --add-architecture arm64; set -- binfmt-support qemu-user-static ;; \
+        arm64) set -- ;; \
+        *) exit 2 ;; \
+    esac; \
+    set -- "$@" ccache curl dos2unix dpkg-dev python3-cryptography python3-pyelftools; \
+    apt-get -o APT::Update::Error-Mode=any -o Acquire::Retries=2 update; \
+    grep -Ev '^\s*(#|$)' "/tmp/replay-packages/packages.bookworm-${REPLAY_HOST_ARCH}.txt" | cut -d= -f1 | \
+        xargs -r apt-get install -y --no-install-recommends "$@"; \
+    rm -rf /var/lib/apt/lists/* /tmp/replay-packages
