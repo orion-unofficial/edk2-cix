@@ -79,6 +79,14 @@ Radxa sources. A generic older checkpoint plus a new version string is not a
 valid replacement. Input provenance and exact vendor-payload checks reject
 such aliases before they can produce a misleading firmware label.
 
+## Uplift checkpoints to a new EDK2 base
+
+Use the [EDK2 stable-release uplift](../../MAINTENANCE.md#upstream-edk2-stable-release-uplift)
+to create a checkpoint for one Radxa release or enumerate all maintained
+release pairs. A historical line can receive checkpoints independently of
+its former development tip. After qualification, use `PROMOTE_EXISTING=1`
+to select an existing checkpoint for an active line.
+
 ## Correct a checkpoint
 
 Prepare and validate a descendant containing only reviewed source changes, then

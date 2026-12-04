@@ -25,6 +25,7 @@ from reconstruction_common import (
     git,
     main_wrapper,
     ref_exists,
+    ref_manifest_records,
     refresh_ref_record,
     repo_root,
     rev_parse,
@@ -32,7 +33,13 @@ from reconstruction_common import (
     truthy,
     unofficial_release_tag_for_branch,
 )
-from source_porting import apply_source_delta_to_base, normalise_source_tree
+from radxa_source_compatibility import adapt_source_libraries
+from source_porting import (
+    apply_source_delta_to_base,
+    materialised_base_commit,
+    require_source_port_handoff,
+    resume_source_delta_tree,
+)
 
 
 HELP = """promote-unofficial-compatibility
@@ -63,7 +70,9 @@ propagation across every retained upstream base.
 """
 
 
-def record_compatibility_ref(repo: Path, ref: str, edk2_base: str) -> None:
+def record_compatibility_ref(
+    repo: Path, ref: str, edk2_base: str, provenance: dict[str, str] | None = None,
+) -> None:
     refresh_ref_record(
         repo,
         "refs-unofficial.json",
@@ -72,6 +81,7 @@ def record_compatibility_ref(repo: Path, ref: str, edk2_base: str) -> None:
             "edk2_base": edk2_base,
             "immutable": False,
             "type": "unofficial-edk2-compatibility",
+            **(provenance or {}),
         },
     )
 
@@ -151,9 +161,9 @@ def repair_or_report_existing(
     return True
 
 
-def main() -> None:
+def main(argv: list[str] | None = None, *, materialised_bases: dict[str, str] | None = None) -> None:
     started = time.monotonic()
-    args = parser().parse_args()
+    args = parser().parse_args(argv)
     repo = repo_root(Path(__file__))
     verbose = truthy(args.v)
     write = truthy(args.write)
@@ -176,26 +186,24 @@ def main() -> None:
     check_immutable_refs(repo)
     target_ref = f"source/unofficial/{edk2_base}"
     tag = unofficial_release_tag_for_branch(target_ref)
-    if not allow_replace and repair_or_report_existing(
-        repo,
-        target_ref=target_ref,
-        tag=tag,
-        write=write,
-        verbose=verbose,
-    ):
-        if write:
-            record_compatibility_ref(repo, target_ref, edk2_base)
-        return
-
     from_ref = args.from_ref.strip() or f"source/unofficial/{from_edk2_base}"
-    if args.resolved_ref and not ref_exists(repo, args.resolved_ref):
-        raise ReconstructionError(
-            f"RESOLVED_REF/REF is unavailable locally: {args.resolved_ref}"
-        )
     if not ref_exists(repo, from_ref):
         raise ReconstructionError(f"FROM_REF is unavailable locally: {from_ref}")
-
     source_oid = rev_parse(repo, from_ref)
+    provenance = {
+        "from_edk2_base": from_edk2_base,
+        "previous_unofficial_object_id": source_oid,
+    }
+    if args.resolved_ref:
+        provenance["resolution_object_id"] = rev_parse(repo, args.resolved_ref)
+    if not allow_replace and ref_exists(repo, target_ref):
+        records = [record for record in ref_manifest_records(repo, "refs-unofficial.json")
+                   if record.get("ref") == target_ref]
+        if len(records) != 1 or any(records[0].get(key) != value for key, value in provenance.items()):
+            raise ReconstructionError(f"{target_ref}: recorded compatibility source differs from the requested inputs")
+        repair_or_report_existing(repo, target_ref=target_ref, tag=tag, write=write, verbose=verbose)
+        return
+
     message = (
         f"source: promote unofficial EDK2 compatibility to {edk2_base}\n\n"
         f"Source-Base: {cache_base_ref(edk2_base)}\n"
@@ -203,26 +211,18 @@ def main() -> None:
         f"Source-Ported-Input: {from_ref}\n"
         f"Source-Ported-Input-Object: {source_oid}\n"
     )
+    label = f"unofficial-compatibility-{edk2_base}"
     if args.resolved_ref:
-        resolved = rev_parse(repo, args.resolved_ref)
+        resolved = provenance["resolution_object_id"]
         message += f"Source-Port-Resolution: {resolved}\n"
-        changed = [
-            line
-            for line in git(
-                repo,
-                "diff",
-                "--name-only",
-                cache_base_ref(edk2_base),
-                resolved,
-            ).stdout.splitlines()
-            if line
-        ]
-        tree, _result = normalise_source_tree(
-            repo,
-            tree=tree_id(repo, resolved),
-            label=f"unofficial-compatibility-{edk2_base}",
-            verbose=verbose,
-            paths=changed,
+        base_ref = cache_base_ref(edk2_base)
+        stage = require_source_port_handoff(repo, resolved, label=label, source_ref=from_ref, new_base_ref=base_ref)
+        new_base = materialised_base_commit(
+            repo, base_ref, label=label, verbose=verbose, materialised_bases=materialised_bases,
+        )
+        tree = resume_source_delta_tree(
+            repo, resolved=resolved, stage=stage, source_ref=from_ref, new_base_ref=base_ref,
+            new_base_commit=new_base, label=label, resume_variable="RESOLVED_REF", verbose=verbose,
         )
         candidate = git(repo, "commit-tree", tree, "-m", message).stdout.strip()
     else:
@@ -232,12 +232,15 @@ def main() -> None:
             source_ref=from_ref,
             new_base_ref=cache_base_ref(edk2_base),
             message=message,
-            label=f"unofficial-compatibility-{edk2_base}",
+            label=label,
+            materialised_bases=materialised_bases,
             source_owned_paths=BUILD_INFRA_OVERLAY_PATHS,
             normalise_source=True,
             resume_variable="RESOLVED_REF",
             verbose=verbose,
         )
+
+    candidate = adapt_source_libraries(repo, candidate)
 
     old_target = ref_oid(repo, target_ref) or ZERO_OID
     old_tag = ref_oid(repo, tag, tag=True) or ZERO_OID
@@ -260,7 +263,7 @@ def main() -> None:
     if ref_exists(repo, target_ref):
         ensure_target_not_checked_out_dirty(repo, target_ref)
     transaction_update_refs(repo, updates)
-    record_compatibility_ref(repo, target_ref, edk2_base)
+    record_compatibility_ref(repo, target_ref, edk2_base, provenance)
     print(
         "promoted unofficial EDK2 compatibility source to "
         f"{edk2_base} in {format_duration(time.monotonic() - started)}"

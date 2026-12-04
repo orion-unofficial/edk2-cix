@@ -91,6 +91,13 @@
       "tree_id": "4180669ffc4475c49cc745e0a9594ee49d7c0f13"
     },
     {
+      "object_id": "810ed17a41f0dd5794bc8c624f913367b8329edd",
+      "ported_from": "source/port/radxa/1.2.1/edk2-stable202608",
+      "ported_from_object_id": "fb932e5de114620bdae799db355e1cc274b48e0c",
+      "ref": "source/port/radxa/1.2.1/edk2-stable202611",
+      "tree_id": "f51faf0865d2b23cf65b954caad066689706107b"
+    },
+    {
       "object_id": "3c23f51136ebd7d5c3450f08a7bc129cfd53850c",
       "ref": "source/port/radxa/1.2.2/edk2-stable202211",
       "tree_id": "24c349881e3e111ac6716430c78eb133b7eb6a38"
@@ -177,6 +184,13 @@
       "object_id": "e75c14e3423ebed28df2eea4fb2a845829bae603",
       "ref": "source/port/radxa/1.2.2/edk2-stable202608",
       "tree_id": "6dc92f0feb61a6831cd6577f3f134feb85854b19"
+    },
+    {
+      "object_id": "349e236028e4a7b87e5b71831a8be08c1804b914",
+      "ported_from": "source/port/radxa/1.2.2/edk2-stable202608",
+      "ported_from_object_id": "e75c14e3423ebed28df2eea4fb2a845829bae603",
+      "ref": "source/port/radxa/1.2.2/edk2-stable202611",
+      "tree_id": "bcd8c2b67094d27905bfed914171fb3a4352a620"
     },
     {
       "object_id": "751f761776e535b8d07b9dceaf3721e1fccf9559",
@@ -267,6 +281,13 @@
       "tree_id": "1b6c98de942aa449868a07ff029ea26690215a58"
     },
     {
+      "object_id": "fb0c3cdab9ef462e70fc71b33fd6ef23cb803274",
+      "ported_from": "source/port/radxa/1.2.3/edk2-stable202608",
+      "ported_from_object_id": "40fca9173712853d13cbaa79a26198fea47918a5",
+      "ref": "source/port/radxa/1.2.3/edk2-stable202611",
+      "tree_id": "37dbfe246833ed7587cffb8d1a1a68440a580347"
+    },
+    {
       "object_id": "2da201cbaf10c0694bb8363b3b4d2d9880dac2d0",
       "ref": "source/port/radxa/1.2.4/edk2-stable202211",
       "tree_id": "c2c7f7e4e0be4fe53461d0e8e887828dfad6b954"
@@ -353,6 +374,14 @@
       "object_id": "5033ebfe4e38bb163098ffe2fbd14526bc48bf12",
       "ref": "source/port/radxa/1.2.4/edk2-stable202608",
       "tree_id": "3098e157ece8f8da8343e9247cfa62eb7ef9009f"
+    },
+    {
+      "object_id": "0358f68c76214f73faff720ad223344708aa2123",
+      "ported_from": "source/port/radxa/1.2.4/edk2-stable202608",
+      "ported_from_object_id": "5033ebfe4e38bb163098ffe2fbd14526bc48bf12",
+      "ref": "source/port/radxa/1.2.4/edk2-stable202611",
+      "resolution_object_id": "0021a0afc901a85fd7d12713e786f73dd464e8e2",
+      "tree_id": "9219ca3559e88527bb3fabde31c0c2551bbb4dae"
     },
     {
       "base_ref": "source/cache/base/edk2/edk2-stable202211",
@@ -497,6 +526,13 @@
       "vendor": "radxa"
     },
     {
+      "object_id": "051327f3c2cf439ca06ac4bf3986c875d9c9ddef",
+      "ported_from": "source/port/radxa/1.3.0/edk2-stable202608",
+      "ported_from_object_id": "2f085466f19fdd9759d552bbec293eb960910fc9",
+      "ref": "source/port/radxa/1.3.0/edk2-stable202611",
+      "tree_id": "101f925dd64ac61bea69fc4fbf13775fcafc5ef1"
+    },
+    {
       "base_ref": "source/cache/base/edk2/edk2-stable202211",
       "edk2_base": "edk2-stable202211",
       "format": "materialised source tree",
@@ -611,6 +647,13 @@
       "tree_id": "edb9a80aadc2526cfd92c7f5f4d630ccbb29d454"
     },
     {
+      "object_id": "f20721951071fec403202b6959fba7ac11d8b697",
+      "ported_from": "source/port/radxa/1.3.1/edk2-stable202608",
+      "ported_from_object_id": "9b1007a548239f4d9f65ad12cb1ecde7cb2c8780",
+      "ref": "source/port/radxa/1.3.1/edk2-stable202611",
+      "tree_id": "5fea134a4644e442235183d8ad919a315545cb64"
+    },
+    {
       "object_id": "5e45c07a9fac2f4f489b6faf1648ff95ac9f781e",
       "ported_from": "source/port/radxa/1.3.1/edk2-stable202608",
       "ref": "source/port/radxa/1.3.2/edk2-stable202608",
@@ -619,12 +662,26 @@
       "vendor_delta_to": "source/vendor/radxa/1.3.2/edk2-stable202208"
     },
     {
+      "object_id": "e66a237e29c72dbcb33b592b1c89b250394d6ec3",
+      "ported_from": "source/port/radxa/1.3.2/edk2-stable202608",
+      "ported_from_object_id": "5e45c07a9fac2f4f489b6faf1648ff95ac9f781e",
+      "ref": "source/port/radxa/1.3.2/edk2-stable202611",
+      "tree_id": "1b69f377fa50fb81f70ec38ba235e356bf2cb93b"
+    },
+    {
       "object_id": "3c7c139b1fc1709598e1b6cc4360758a41129cc8",
       "ported_from": "source/port/radxa/1.3.2/edk2-stable202608",
       "ref": "source/port/radxa/1.3.3/edk2-stable202608",
       "tree_id": "0b49fdcc5f9fd260a3b184fb75b8003c05e4a10b",
       "vendor_delta_from": "source/vendor/radxa/1.3.2/edk2-stable202208",
       "vendor_delta_to": "source/vendor/radxa/1.3.3/edk2-stable202208"
+    },
+    {
+      "object_id": "b37b35b5043025b9aabae3dbbcc78fb7798b1a00",
+      "ported_from": "source/port/radxa/1.3.3/edk2-stable202608",
+      "ported_from_object_id": "3c7c139b1fc1709598e1b6cc4360758a41129cc8",
+      "ref": "source/port/radxa/1.3.3/edk2-stable202611",
+      "tree_id": "e560ac4aedd6f6ccfeda43f7f9309255f2127933"
     },
     {
       "object_id": "1270744166bac1bbe690145fff5a44a8e78e10fb",

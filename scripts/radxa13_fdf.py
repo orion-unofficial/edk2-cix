@@ -41,8 +41,6 @@ DUAL_BOARD_RELEASES = ("1.3.2", "1.3.3")
 
 def supported_family(repo: Path, edk2: str, radxa: str) -> bool:
     """Use the build catalog, never candidate metadata, to bound this family."""
-    if radxa == "1.3.2" and edk2 not in ("202208", "202608"):
-        return False
     if radxa not in ("1.3.0", "1.3.1", *DUAL_BOARD_RELEASES):
         return False
     configured = {row["edk2_ref"] for row in load_json(repo, "config/refs-edk2.json")["releases"]}

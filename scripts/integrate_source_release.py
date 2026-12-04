@@ -37,7 +37,13 @@ from reconstruction_common import (
     version_key,
 )
 from render_release_branch import gitlinks, materialise_submodules
-from source_porting import apply_source_delta_to_base
+from radxa_source_compatibility import adapt_source_libraries
+from source_porting import (
+    apply_source_delta_to_base,
+    materialised_base_commit,
+    require_source_port_handoff,
+    resume_source_delta_tree,
+)
 from source_policy import enforce_no_lfs_pointers, enforce_source_tree_policy
 from import_workflow import ensure_target_not_checked_out_dirty
 
@@ -359,6 +365,10 @@ def existing_immutable_target(
                 "fetch the matching release tag or use a different RELEASE"
             )
 
+    for key in ("ported_from", "ported_from_object_id", "resolution_object_id"):
+        if meta.get(key) and meta[key] != record.get(key):
+            raise ReconstructionError(f"{target}: incompatible {key}: recorded {record.get(key)!r}, requested {meta[key]!r}")
+
     return {
         "target": target,
         "object_id": object_id,
@@ -441,7 +451,7 @@ def compact_record_for_manifest(data: dict, record: dict) -> dict:
             if compact.get(key) == value:
                 compact.pop(key)
     if RADXA_SOURCE_RE.match(str(compact.get("ref", ""))):
-        for key in ("base_ref", "edk2_base", "format", "ported_from", "radxa_release", "type", "vendor"):
+        for key in ("base_ref", "edk2_base", "format", "radxa_release", "type", "vendor"):
             compact.pop(key, None)
     return compact
 
@@ -604,6 +614,9 @@ def ported_radxa_source_snapshot(
     from_edk2_base: str,
     to_edk2_base: str,
     verbose: bool,
+    *,
+    resolved: str = "",
+    materialised_bases: dict[str, str] | None = None,
 ) -> str:
     old_base_ref = cache_base_ref(from_edk2_base)
     new_base_ref = cache_base_ref(to_edk2_base)
@@ -614,13 +627,26 @@ def ported_radxa_source_snapshot(
         f"Source-Ported-Input: {source_ref}\n"
         "Source-Model: materialised Radxa ported vendor source tree\n"
     )
+    label = f"radxa-{release}-{normalise_edk2_base(to_edk2_base)}"
+    if resolved:
+        stage = require_source_port_handoff(repo, resolved, label=label, source_ref=source_ref, new_base_ref=new_base_ref)
+        new_base = materialised_base_commit(
+            repo, new_base_ref, label=label, verbose=verbose, materialised_bases=materialised_bases,
+        )
+        tree = resume_source_delta_tree(
+            repo, resolved=resolved, stage=stage, source_ref=source_ref,
+            new_base_ref=new_base_ref, new_base_commit=new_base, label=label,
+            resume_variable="REF", verbose=verbose,
+        )
+        return git(repo, "commit-tree", tree, "-m", message).stdout.strip()
     return apply_source_delta_to_base(
         repo,
         old_base_ref=old_base_ref,
         source_ref=source_ref,
         new_base_ref=new_base_ref,
         message=message,
-        label=f"radxa-{release}-{normalise_edk2_base(to_edk2_base)}",
+        label=label,
+        materialised_bases=materialised_bases,
         normalise_source=True,
         verbose=verbose,
     )
@@ -726,8 +752,8 @@ def integrate_checkpoint_correction(repo: Path, args: argparse.Namespace) -> Non
     clear_metadata_caches()
 
 
-def main() -> None:
-    args = parser().parse_args()
+def main(argv: list[str] | None = None, *, materialised_bases: dict[str, str] | None = None) -> None:
+    args = parser().parse_args(argv)
     missing = validate(args)
     if missing:
         print(HELP)
@@ -793,10 +819,11 @@ def main() -> None:
     else:
         edk2_base = normalise_edk2_base(args.edk2_base)
         target, record_type = radxa_target_ref(repo, args.release, edk2_base, args.radxa_source)
-        if args.ref:
-            source = args.ref
-        elif record_type == "ported-vendor-source" and args.from_edk2_base:
+        porting = record_type == "ported-vendor-source" and bool(args.from_edk2_base)
+        if porting:
             source = radxa_source_ref_for_base(repo, args.release, args.from_edk2_base)
+        elif args.ref:
+            source = args.ref
         else:
             source = "<materialised-vendor-ref>"
         base_ref = cache_base_ref(edk2_base)
@@ -811,7 +838,12 @@ def main() -> None:
                 "edk2_base": edk2_base,
                 "base_ref": base_ref,
                 "format": "materialised source tree",
-                "_from_edk2_base": normalise_edk2_base(args.from_edk2_base) if args.from_edk2_base else "",
+                **({
+                    "ported_from": source,
+                    "ported_from_object_id": rev_parse(repo, source),
+                    "resolution_object_id": rev_parse(repo, args.ref) if args.ref else "",
+                } if porting else {}),
+                "_from_edk2_base": normalise_edk2_base(args.from_edk2_base) if porting else "",
                 "_from_base_ref": cache_base_ref(args.from_edk2_base) if args.from_edk2_base else "",
             },
         ))
@@ -855,7 +887,7 @@ def main() -> None:
                 resolve_ref_or_generated_cache(repo, base_ref)
                 if not ref_exists(repo, source):
                     raise ReconstructionError(f"Radxa source ref is unavailable locally: {source}")
-                generated_port = meta.get("type") == "ported-vendor-source" and meta.get("_from_edk2_base") and not args.ref
+                generated_port = bool(meta.get("_from_edk2_base"))
                 if generated_port:
                     materialised_source = ported_radxa_source_snapshot(
                         repo,
@@ -863,10 +895,12 @@ def main() -> None:
                         args.release,
                         str(meta["_from_edk2_base"]),
                         str(meta["edk2_base"]),
-                        verbose,
+                        verbose, resolved=args.ref, materialised_bases=materialised_bases,
                     )
                 else:
                     materialised_source = source
+                if generated_port:
+                    materialised_source = adapt_source_libraries(repo, materialised_source)
                 if truthy(args.materialise) and not generated_port:
                     materialised_source = materialise_vendor_ref(repo, source, args.release, verbose)
                 if ref_exists(repo, target) and not allow_replace:

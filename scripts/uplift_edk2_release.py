@@ -10,36 +10,43 @@ import sys
 import time
 from pathlib import Path
 
+import integrate_source_release
+import promote_unofficial_compatibility
+import promote_unofficial_release
+from promote_unofficial_release import previous_unofficial_source, release_line
+
 from reconstruction_common import (
+    CACHE_BASE_EDK2_PREFIX,
+    EDK2_REFS_MANIFEST,
+    RADXA_REFS_MANIFEST,
+    UNOFFICIAL_REFS_MANIFEST,
     ReconstructionError,
+    load_json,
+    radxa_source_ref,
+    ref_manifest_records,
+    source_target_ref_records,
+    version_key,
     check_immutable_refs,
     clear_metadata_caches,
     format_duration,
     main_wrapper,
     ref_exists,
     release_for_edk2_ref,
+    release_entry,
+    release_metadata_ref,
+    tree_id,
     repo_root,
     truthy,
     unofficial_line_policies,
+    unofficial_rendered_tree,
     unofficial_source_policy,
 )
 
 
 HELP = """uplift-edk2-release
 
-Runs the mechanical stages for a new upstream EDK2 stable release:
-
-  1. record source/base/edk2/<EDK2_BASE>
-  2. record source/base/edk2-platforms/<EDK2_BASE>
-  3. record source/base/edk2-non-osi/<EDK2_BASE>
-  4. port the retained EDK2 compatibility source to the new EDK2 base
-  5. record source/unofficial/<EDK2_BASE> and its compatibility tag
-  6. port the selected Radxa release to the new EDK2 base
-  7. promote the selected Unofficial line onto the new Radxa port
-  8. record source/unofficial/<RADXA_RELEASE>/<EDK2_BASE>
-  9. move source/unofficial/<LINE>/current
- 10. render the selected line's custom source target for the new release
- 11. run verify-build-matrix
+Imports the EDK2 components and retained compatibility source once, then ports
+each selected Radxa source and its corresponding Unofficial checkpoint.
 
 Required variables:
   EDK2_BASE=<edk2-stableYYYYMM>
@@ -49,11 +56,12 @@ Optional variables:
   FROM_EDK2_BASE=<edk2-stableYYYYMM>
       Previous EDK2 base used to compute Radxa/unofficial deltas.
       Default: config/policies.json unofficial_source_policy current_edk2_release.
-  RADXA_RELEASE=<release>
-      Radxa source release to carry forward.
+  RADXA_RELEASE=<release>|all
+      Carry forward one release, all releases in LINE, or all lines.
       Default: config/policies.json unofficial_source_policy current_radxa_release.
   LINE=<major.minor>
-      Unofficial development line to rebase. Default: the policy-selected line.
+      Restrict selection to this line. With RADXA_RELEASE=all, the default
+      is all lines. With no release, the default is the policy-selected line.
   CIX_RELEASE=<release>
       CIX release component set used by the rendered source target.
       Default: config/policies.json unofficial_source_policy current_cix_release.
@@ -70,9 +78,19 @@ Optional variables:
       Resolved Radxa source-port commit from a conflict handoff.
   UNOFFICIAL_REF=<ref>
       Resolved unofficial source-port commit from a conflict handoff.
+  RESUME_RADXA_RELEASE=<release>
+      Required with RADXA_REF or UNOFFICIAL_REF in a bulk uplift.
+  UNOFFICIAL_REF_STAGE=auto|source|overlay|final
+      Stage represented by the Unofficial resolution. Use final for a
+      reviewed complete tree. Default: auto.
   FROM_REF=<ref>
-      Source tree to promote for the unofficial stage.
-      Default: the policy-selected source/unofficial/<LINE>/current ref.
+      Override the previous Unofficial source in single-release mode.
+  UPDATE_CURRENT=0|1 / UPDATE_POLICY=0|1
+      Advance the line tip and policy for a single active release.
+      Bulk and historical selections default to 0 for both.
+  PROMOTE_EXISTING=0|1
+      Select one existing checkpoint and skip integration and porting.
+      Requires explicit UPDATE_CURRENT=1 and/or UPDATE_POLICY=1.
   RELEASE=<source-target>
       Rendered source target to refresh. Default is derived from EDK2_BASE,
       CIX_RELEASE, and RADXA_RELEASE.
@@ -90,8 +108,8 @@ Optional variables:
       Passed to render-release-branch when refreshing an existing cache branch.
       Default: 1 for this orchestrated uplift.
   ALLOW_REPLACE=0|1
-      Permit primitive integration commands to replace existing refs instead of
-      skipping completed stages.
+      Existing refs are verified and reused. Corrections use the separate
+      source-release maintenance workflow.
   V=0|1
       Print delegated commands and git operations.
 
@@ -115,6 +133,11 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--compatibility-ref", default=os.environ.get("COMPATIBILITY_REF", ""))
     p.add_argument("--radxa-ref", default=os.environ.get("RADXA_REF", ""))
     p.add_argument("--unofficial-ref", default=os.environ.get("UNOFFICIAL_REF", ""))
+    p.add_argument("--resume-radxa-release", default=os.environ.get("RESUME_RADXA_RELEASE", ""))
+    p.add_argument("--unofficial-ref-stage", default=os.environ.get("UNOFFICIAL_REF_STAGE", "auto"))
+    p.add_argument("--update-current", default=os.environ.get("UPDATE_CURRENT", ""))
+    p.add_argument("--update-policy", default=os.environ.get("UPDATE_POLICY", ""))
+    p.add_argument("--promote-existing", default=os.environ.get("PROMOTE_EXISTING", "0"))
     p.add_argument("--from-ref", default=os.environ.get("FROM_REF", ""))
     p.add_argument("--release", default=os.environ.get("RELEASE", ""))
     p.add_argument("--skip-render", default=os.environ.get("SKIP_RENDER", "0"))
@@ -137,27 +160,49 @@ def normalise_edk2_base(value: str) -> str:
     return "edk2-stable" + value
 
 
-def policy_defaults(repo: Path, requested_line: str = "") -> dict[str, str]:
-    policy = unofficial_source_policy(repo)
-    default_line, lines = unofficial_line_policies(policy)
-    line = requested_line.strip() or default_line
-    if not line:
-        raise ReconstructionError(
-            "LINE is required when config/policies.json has no selected Unofficial line"
+def release_inventory(repo: Path, from_edk2_base: str, lines: dict) -> set[str]:
+    # Stock qualification records find missing predecessor pairs as well as
+    # complete pairs. Older vendor-only snapshots do not enter a modern uplift.
+    policy = load_json(repo, "config/policies.json")
+    inventory = set(policy.get("firmware_qualification_policy", {}).get("stock_radxa_releases", []))
+    inventory.update(record["current_radxa_release"] for record in lines.values()
+                     if record.get("current_radxa_release"))
+    for manifest in (RADXA_REFS_MANIFEST, UNOFFICIAL_REFS_MANIFEST):
+        inventory.update(
+            record["radxa_release"]
+            for record in ref_manifest_records(repo, manifest)
+            if record.get("edk2_base") == from_edk2_base and record.get("radxa_release")
+            and record.get("type") in {"ported-vendor-source", "unofficial-release-checkpoint"}
         )
-    if line not in lines:
-        available = ", ".join(sorted(lines)) or "<none>"
-        raise ReconstructionError(
-            f"unknown Unofficial line {line!r}; configured lines: {available}"
-        )
-    selected = lines[line]
-    defaults = {
-        key: str(value).strip()
-        for key, value in selected.items()
-        if value is not None
-    }
-    defaults["line"] = line
-    return defaults
+    return inventory
+
+
+def select_releases(repo: Path, args: argparse.Namespace, from_edk2_base: str,
+                    default_line: str, lines: dict) -> list[str]:
+    if args.radxa_release == "all":
+        inventory = release_inventory(repo, from_edk2_base, lines)
+        selected = [release for release in inventory if not args.line or release_line(release) == args.line]
+        if not selected:
+            raise ReconstructionError(f"no maintained Radxa releases for LINE={args.line or '<all>'}")
+        if args.from_ref or args.release or truthy(args.update_current) or truthy(args.update_policy):
+            raise ReconstructionError("bulk uplift requires checkpoint-only updates and per-release source targets")
+    else:
+        policy = lines.get(args.line or default_line, {})
+        selected = [args.radxa_release or str(policy.get("current_radxa_release", ""))]
+        if not selected[0]:
+            raise ReconstructionError(f"RADXA_RELEASE is required for LINE={args.line or '<unset>'}")
+        if args.line and release_line(selected[0]) != args.line:
+            raise ReconstructionError(f"Radxa {selected[0]} does not belong to LINE={args.line}")
+
+    if args.radxa_release == "all" and args.unofficial_ref and args.unofficial_ref_stage != "auto":
+        raise ReconstructionError("bulk Unofficial resolutions must use the recorded auto-detected conflict stage")
+    if args.resume_radxa_release and args.resume_radxa_release not in selected:
+        raise ReconstructionError("RESUME_RADXA_RELEASE must belong to the selected releases")
+    if args.radxa_release == "all" and (args.radxa_ref or args.unofficial_ref) and not args.resume_radxa_release:
+        raise ReconstructionError("bulk RADXA_REF/UNOFFICIAL_REF requires RESUME_RADXA_RELEASE")
+    if args.resume_radxa_release and not (args.radxa_ref or args.unofficial_ref):
+        raise ReconstructionError("RESUME_RADXA_RELEASE requires RADXA_REF or UNOFFICIAL_REF")
+    return sorted(selected, key=version_key)
 
 
 def source_target(edk2_base: str, cix_release: str, radxa_release: str) -> str:
@@ -193,290 +238,204 @@ def run_make(repo: Path, target: str, env_updates: dict[str, str], *, verbose: b
         raise SystemExit(result.returncode)
 
 
-def maybe_integrate_upstream(
-    repo: Path,
-    *,
-    component: str,
-    edk2_base: str,
-    explicit_ref: str,
-    write: str,
-    allow_replace: str,
-    verbose: bool,
-) -> None:
-    target = f"source/base/{component}/{edk2_base}"
-    if component == "edk2":
-        target = f"source/base/edk2/{edk2_base}"
-    if ref_exists(repo, target) and not truthy(allow_replace):
-        print(f"[uplift] {target} already exists; skipping")
-        return
-    print(f"[uplift] integrating {target}")
-    run_script(
-        repo,
-        "integrate_source_release.py",
-        {
-            "TYPE": "upstream",
-            "COMPONENT": component,
-            "RELEASE": edk2_base,
-            "REF": explicit_ref,
-            "WRITE": write,
-            "ALLOW_REPLACE": allow_replace,
-            "V": "1" if verbose else "0",
-        },
-        verbose=verbose,
-    )
+def run_source_stage(entry_point, values: dict[str, str], *, verbose: bool,
+                     conflict_resume: str = "", **kwargs) -> None:
+    argv = [f"--{key.lower().replace('_', '-')}={value}" for key, value in values.items()]
+    argv.append(f"--v={int(verbose)}")
+    if verbose:
+        print("[uplift]", entry_point.__module__, *argv, flush=True)
+    try:
+        entry_point(argv, **kwargs)
+    except ReconstructionError as exc:
+        if conflict_resume and "source-port conflict worktree preserved at:" in str(exc):
+            raise ReconstructionError(f"{exc}\n[uplift] Rerun with {conflict_resume}.") from exc
+        raise
+    clear_metadata_caches()
 
 
-def maybe_integrate_radxa(
-    repo: Path,
-    *,
-    edk2_base: str,
-    from_edk2_base: str,
-    radxa_release: str,
-    radxa_ref: str,
-    write: str,
-    allow_replace: str,
-    verbose: bool,
-) -> None:
-    target = f"source/port/radxa/{radxa_release}/{edk2_base}"
-    if ref_exists(repo, target) and not truthy(allow_replace):
-        print(f"[uplift] {target} already exists; skipping")
+def integrate_upstream(repo: Path, component: str, base: str, explicit_ref: str,
+                       write: str, verbose: bool) -> None:
+    target = f"source/base/{component}/{base}"
+    record = next((record for record in ref_manifest_records(repo, EDK2_REFS_MANIFEST)
+                   if record["ref"] == target), None)
+    if record and ref_exists(repo, target):
+        if explicit_ref:
+            requested = integrate_source_release.available_commit_id(repo, explicit_ref)
+            if not requested or requested != record["object_id"]:
+                raise ReconstructionError(
+                    f"{target} is recorded at {record['object_id']}, incompatible with {explicit_ref}"
+                )
+        else:
+            upstream = f"refs/tags/{base}" if component == "edk2" else "refs/heads/master"
+            if record.get("upstream_ref") != upstream:
+                raise ReconstructionError(
+                    f"{target} uses explicit pin {record.get('upstream_ref')}; "
+                    f"pass {component.upper().replace('-', '_')}_REF={record['object_id']} to reuse it"
+                )
+            if component != "edk2":
+                timestamp = integrate_source_release.commit_timestamp(repo, f"source/base/edk2/{base}")
+                if record.get("selected_at_or_before") != timestamp:
+                    raise ReconstructionError(f"{target}: recorded companion selection timestamp differs from {base}")
+        print(f"[uplift] {target} already exists; skipping", flush=True)
         return
-    if write == "0" and not ref_exists(repo, f"source/cache/base/edk2/{edk2_base}"):
-        print(f"[uplift] dry run; would port Radxa {radxa_release} after {edk2_base} base refs are recorded")
-        return
-    print(f"[uplift] porting Radxa {radxa_release} to {edk2_base}")
-    run_script(
-        repo,
-        "integrate_source_release.py",
-        {
-            "TYPE": "vendor",
-            "VENDOR": "radxa",
-            "RELEASE": radxa_release,
-            "EDK2_BASE": edk2_base,
-            "FROM_EDK2_BASE": from_edk2_base,
-            "RADXA_SOURCE": "port",
-            "REF": radxa_ref,
-            "MATERIALISE": "0" if radxa_ref else "1",
-            "WRITE": write,
-            "ALLOW_REPLACE": allow_replace,
-            "V": "1" if verbose else "0",
-        },
-        verbose=verbose,
-    )
-
-
-def maybe_promote_compatibility(
-    repo: Path,
-    *,
-    edk2_base: str,
-    from_edk2_base: str,
-    compatibility_ref: str,
-    write: str,
-    allow_replace: str,
-    verbose: bool,
-) -> None:
-    target = f"source/unofficial/{edk2_base}"
-    if ref_exists(repo, target) and not truthy(allow_replace):
-        print(f"[uplift] {target} already exists; checking compatibility tag")
-    elif write == "0" and not ref_exists(repo, f"source/cache/base/edk2/{edk2_base}"):
-        print(
-            "[uplift] dry run; would promote the retained EDK2 compatibility "
-            f"source after {edk2_base} base refs are recorded"
-        )
-        return
-    else:
-        print(f"[uplift] promoting retained EDK2 compatibility source to {edk2_base}")
-    run_script(
-        repo,
-        "promote_unofficial_compatibility.py",
-        {
-            "EDK2_BASE": edk2_base,
-            "FROM_EDK2_BASE": from_edk2_base,
-            "RESOLVED_REF": compatibility_ref,
-            "WRITE": write,
-            "ALLOW_REPLACE": allow_replace,
-            "V": "1" if verbose else "0",
-        },
-        verbose=verbose,
-    )
-
-
-def maybe_promote_unofficial(
-    repo: Path,
-    *,
-    edk2_base: str,
-    from_edk2_base: str,
-    radxa_release: str,
-    line: str,
-    cix_release: str,
-    from_ref: str,
-    unofficial_ref: str,
-    write: str,
-    allow_replace: str,
-    verbose: bool,
-) -> None:
-    target = f"source/unofficial/{radxa_release}/{edk2_base}"
-    if ref_exists(repo, target) and not truthy(allow_replace):
-        print(f"[uplift] {target} already exists; skipping")
-        return
-    if write == "0" and not ref_exists(repo, f"source/cache/base/edk2/{edk2_base}"):
-        print(f"[uplift] dry run; would promote unofficial source after {edk2_base} base refs are recorded")
-        return
-    print(f"[uplift] promoting unofficial source to {edk2_base}")
-    run_script(
-        repo,
-        "promote_unofficial_release.py",
-        {
-            "EDK2_BASE": edk2_base,
-            "FROM_EDK2_BASE": from_edk2_base,
-            "RADXA_RELEASE": radxa_release,
-            "LINE": line,
-            "CIX_RELEASE": cix_release,
-            "FROM_REF": from_ref,
-            "RESOLVED_REF": unofficial_ref,
-            "WRITE": write,
-            "ALLOW_REPLACE": allow_replace,
-            "UPDATE_CURRENT": "1",
-            "UPDATE_POLICY": "1",
-            "V": "1" if verbose else "0",
-        },
-        verbose=verbose,
-    )
+    print(f"[uplift] integrating {target}", flush=True)
+    run_source_stage(integrate_source_release.main, {
+        "TYPE": "upstream", "COMPONENT": component, "RELEASE": base,
+        "REF": explicit_ref, "WRITE": write, "ALLOW_REPLACE": "0",
+    }, verbose=verbose)
 
 
 def main() -> None:
     started = time.monotonic()
     args = parser().parse_args()
     repo = repo_root(Path(__file__))
-    defaults = policy_defaults(repo, args.line)
+    default_line, lines = unofficial_line_policies(unofficial_source_policy(repo))
     verbose = truthy(args.v)
     write = "1" if truthy(args.write) else "0"
-    allow_replace = "1" if truthy(args.allow_replace) else "0"
-
-    check_immutable_refs(repo)
-
     edk2_base = normalise_edk2_base(args.edk2_base)
     if not edk2_base:
-        print(HELP)
-        raise SystemExit("missing required variable: EDK2_BASE=<edk2-stableYYYYMM>")
+        raise ReconstructionError("EDK2_BASE is required")
+    if truthy(args.allow_replace):
+        raise ReconstructionError("uplift preserves existing source identities; use checkpoint correction for reviewed descendants")
 
-    from_edk2_base = normalise_edk2_base(args.from_edk2_base)
-    if not from_edk2_base:
-        current = defaults.get("current_edk2_release", "")
-        if current:
-            from_edk2_base = normalise_edk2_base(current)
-    if not from_edk2_base:
-        raise ReconstructionError("FROM_EDK2_BASE is required when config/policies.json has no current EDK2 release")
-    if release_for_edk2_ref(from_edk2_base) == release_for_edk2_ref(edk2_base):
-        raise ReconstructionError(
-            "FROM_EDK2_BASE resolves to the same release as EDK2_BASE. "
-            "If this is a rerun after policy moved, pass the previous release explicitly."
-        )
+    previous_base = normalise_edk2_base(args.from_edk2_base)
+    if truthy(args.promote_existing):
+        if args.radxa_release in {"", "all"} or not (truthy(args.update_current) or truthy(args.update_policy)):
+            raise ReconstructionError("PROMOTE_EXISTING requires one explicit RADXA_RELEASE and selection updates")
+        if any((args.from_ref, args.edk2_ref, args.edk2_platforms_ref, args.edk2_non_osi_ref,
+                args.compatibility_ref, args.radxa_ref, args.unofficial_ref, args.resume_radxa_release)):
+            raise ReconstructionError("PROMOTE_EXISTING accepts no source overrides")
+    elif not previous_base:
+        selected_line = args.line
+        if not selected_line and args.radxa_release not in {"", "all"}:
+            selected_line = release_line(args.radxa_release)
+        selected = lines.get(selected_line, lines.get(default_line, {}))
+        previous_base = normalise_edk2_base(str(selected.get("current_edk2_release", "")))
+        if previous_base == edk2_base:
+            compatibility = next((record for record in ref_manifest_records(repo, UNOFFICIAL_REFS_MANIFEST)
+                                  if record.get("ref") == f"source/unofficial/{edk2_base}"), {})
+            previous_base = str(compatibility.get("from_edk2_base", ""))
+    if not truthy(args.promote_existing) and (not previous_base or previous_base == edk2_base):
+        raise ReconstructionError("FROM_EDK2_BASE must identify the previous EDK2 release")
 
-    radxa_release = args.radxa_release or defaults.get("current_radxa_release", "")
-    if not radxa_release:
-        raise ReconstructionError("RADXA_RELEASE is required when config/policies.json has no current Radxa release")
-    cix_release = args.cix_release or defaults.get("current_cix_release", "")
-    line = defaults.get("line", "")
-    if not line:
-        raise ReconstructionError("LINE is required when config/policies.json has no selected Unofficial line")
-    args.from_ref = args.from_ref or defaults.get("current_ref", "")
-    if not args.from_ref:
-        raise ReconstructionError(
-            f"FROM_REF is required when Unofficial line {line} has no current_ref"
-        )
-    render_target = args.release or source_target(edk2_base, cix_release, radxa_release)
+    releases = select_releases(repo, args, previous_base, default_line, lines)
+    check_immutable_refs(repo)
+    materialised_bases: dict[str, str] = {}
+    plans = []
+    problems = []
+    unofficial_records = {
+        record["ref"]: record for record in ref_manifest_records(repo, UNOFFICIAL_REFS_MANIFEST)
+    }
+    radxa_records = {
+        record["ref"]: record for record in ref_manifest_records(repo, RADXA_REFS_MANIFEST)
+    }
+    for release in releases:
+        line = release_line(release)
+        policy = lines.get(line, {})
+        policy_base = normalise_edk2_base(str(policy.get("current_edk2_release", "")))
+        active = (args.radxa_release != "all" and policy.get("current_radxa_release") == release
+                  and policy_base in {previous_base, edk2_base})
+        update_current = (truthy(args.update_current) if args.update_current
+                          else active and (not args.update_policy or truthy(args.update_policy)))
+        update_policy = (truthy(args.update_policy) if args.update_policy
+                         else active and (not args.update_current or truthy(args.update_current)))
+        if (update_current or update_policy) and not policy:
+            problems.append(f"{release}: selection updates require a configured line {line}")
+        cix = args.cix_release or str(policy.get("current_cix_release", ""))
+        from_ref = args.from_ref
+        if not truthy(args.promote_existing):
+            try:
+                old_port = radxa_source_ref(repo, release, previous_base)
+                if old_port not in radxa_records:
+                    raise ReconstructionError(f"missing Radxa predecessor record {old_port}")
+                if not from_ref:
+                    exact = f"source/unofficial/{release}/{previous_base}"
+                    if not ref_exists(repo, exact) or unofficial_records.get(exact, {}).get("type") != "unofficial-release-checkpoint":
+                        raise ReconstructionError(f"missing exact predecessor checkpoint or manifest record {exact}")
+                    from_ref = previous_unofficial_source(
+                        repo, release, previous_base, use_current=update_current or update_policy,
+                    )
+                if not ref_exists(repo, from_ref):
+                    raise ReconstructionError(f"FROM_REF is unavailable locally: {from_ref}")
+                predecessor = unofficial_records.get(from_ref, {})
+                if predecessor and predecessor.get("radxa_source_ref", old_port) != old_port:
+                    raise ReconstructionError(f"{from_ref} is not based on {old_port}")
+            except ReconstructionError as exc:
+                problems.append(f"{release}: {exc}")
+        plans.append((release, line, cix, from_ref, update_current, update_policy))
+    if problems:
+        raise ReconstructionError("uplift prerequisites failed:\n  " + "\n  ".join(problems))
 
-    print(f"[uplift] EDK2 base: {edk2_base}")
-    print(f"[uplift] Previous EDK2 base: {from_edk2_base}")
-    print(f"[uplift] Radxa release: {radxa_release}")
-    print(f"[uplift] Unofficial line: {line}")
-    if cix_release:
-        print(f"[uplift] CIX release: {cix_release}")
-    print(f"[uplift] Render target: {render_target}")
+    print(f"[uplift] EDK2 base: {edk2_base}; previous base: {previous_base or '<recorded>'}", flush=True)
+    print("[uplift] Radxa releases: " + ", ".join(releases), flush=True)
+    base_ref = CACHE_BASE_EDK2_PREFIX + edk2_base
+    ready = truthy(args.promote_existing)
+    if not ready:
+        for component, explicit_ref in (
+            ("edk2", args.edk2_ref), ("edk2-platforms", args.edk2_platforms_ref),
+            ("edk2-non-osi", args.edk2_non_osi_ref),
+        ):
+            integrate_upstream(repo, component, edk2_base, explicit_ref, write, verbose)
+        ready = all(ref_exists(repo, f"source/base/{component}/{edk2_base}")
+                    for component in ("edk2", "edk2-platforms", "edk2-non-osi"))
+        if ready and (write == "1" or ref_exists(repo, f"source/unofficial/{edk2_base}")):
+            run_source_stage(promote_unofficial_compatibility.main, {
+                "EDK2_BASE": edk2_base, "FROM_EDK2_BASE": previous_base, "FROM_REF": "",
+                "RESOLVED_REF": args.compatibility_ref, "WRITE": write, "ALLOW_REPLACE": "0",
+            }, verbose=verbose, materialised_bases=materialised_bases,
+                conflict_resume="COMPATIBILITY_REF=<resolved-commit>")
+        else:
+            print(f"[uplift] dry run; would port retained compatibility source for {base_ref}")
 
-    maybe_integrate_upstream(
-        repo,
-        component="edk2",
-        edk2_base=edk2_base,
-        explicit_ref=args.edk2_ref,
-        write=write,
-        allow_replace=allow_replace,
-        verbose=verbose,
-    )
-    maybe_integrate_upstream(
-        repo,
-        component="edk2-platforms",
-        edk2_base=edk2_base,
-        explicit_ref=args.edk2_platforms_ref,
-        write=write,
-        allow_replace=allow_replace,
-        verbose=verbose,
-    )
-    maybe_integrate_upstream(
-        repo,
-        component="edk2-non-osi",
-        edk2_base=edk2_base,
-        explicit_ref=args.edk2_non_osi_ref,
-        write=write,
-        allow_replace=allow_replace,
-        verbose=verbose,
-    )
-    maybe_promote_compatibility(
-        repo,
-        edk2_base=edk2_base,
-        from_edk2_base=from_edk2_base,
-        compatibility_ref=args.compatibility_ref,
-        write=write,
-        allow_replace=allow_replace,
-        verbose=verbose,
-    )
-    maybe_integrate_radxa(
-        repo,
-        edk2_base=edk2_base,
-        from_edk2_base=from_edk2_base,
-        radxa_release=radxa_release,
-        radxa_ref=args.radxa_ref,
-        write=write,
-        allow_replace=allow_replace,
-        verbose=verbose,
-    )
-    maybe_promote_unofficial(
-        repo,
-        edk2_base=edk2_base,
-        from_edk2_base=from_edk2_base,
-        radxa_release=radxa_release,
-        line=line,
-        cix_release=cix_release,
-        from_ref=args.from_ref,
-        unofficial_ref=args.unofficial_ref,
-        write=write,
-        allow_replace=allow_replace,
-        verbose=verbose,
-    )
+    for release, line, cix, from_ref, update_current, update_policy in plans:
+        render_target = args.release or source_target(edk2_base, cix, release)
+        print(f"[uplift] Radxa {release}: {from_ref or '<recorded>'} -> {render_target}", flush=True)
+        resume = args.radxa_release != "all" or release == args.resume_radxa_release
+        resume_release = f"RESUME_RADXA_RELEASE={release} " if args.radxa_release == "all" else ""
+        port_ref = f"source/port/radxa/{release}/{edk2_base}"
+        checkpoint = f"source/unofficial/{release}/{edk2_base}"
+        if ready and not truthy(args.promote_existing) and (write == "1" or ref_exists(repo, port_ref)):
+            print(f"[uplift] Radxa stage for {release}", flush=True)
+            run_source_stage(integrate_source_release.main, {
+                "TYPE": "vendor", "VENDOR": "radxa", "RELEASE": release,
+                "EDK2_BASE": edk2_base, "FROM_EDK2_BASE": previous_base, "RADXA_SOURCE": "port",
+                "REF": args.radxa_ref if resume else "", "MATERIALISE": "0" if resume and args.radxa_ref else "1",
+                "WRITE": write, "ALLOW_REPLACE": "0",
+            }, verbose=verbose, materialised_bases=materialised_bases,
+                conflict_resume=f"{resume_release}RADXA_REF=<resolved-commit>")
+        if ready and (truthy(args.promote_existing)
+                      or (ref_exists(repo, port_ref) and (write == "1" or ref_exists(repo, checkpoint)))):
+            print(f"[uplift] Unofficial stage for {release}", flush=True)
+            run_source_stage(promote_unofficial_release.main, {
+                "EDK2_BASE": edk2_base, "FROM_EDK2_BASE": previous_base,
+                "RADXA_RELEASE": release, "LINE": line, "CIX_RELEASE": cix,
+                "FROM_REF": from_ref, "RESOLVED_REF": args.unofficial_ref if resume else "",
+                "RESOLVED_REF_STAGE": (args.unofficial_ref_stage or "auto") if resume else "auto",
+                "WRITE": write, "ALLOW_REPLACE": "0", "PROMOTE_EXISTING": args.promote_existing,
+                "UPDATE_CURRENT": str(int(update_current)), "UPDATE_POLICY": str(int(update_policy)),
+            }, verbose=verbose, conflict_resume=f"{resume_release}UNOFFICIAL_REF=<resolved-commit>")
+        else:
+            print(f"[uplift] dry run; Radxa/Unofficial source stages pending for {release}")
 
-    if truthy(args.skip_render):
-        print("[uplift] SKIP_RENDER=1; not refreshing rendered source target")
-    elif write == "0":
-        print("[uplift] dry run; would render source target after WRITE=1")
-    else:
-        print(f"[uplift] rendering {render_target}")
-        run_script(
-            repo,
-            "render_release_branch.py",
-            {
-                "RELEASE": render_target,
-                "PERSIST": "1",
-                "REBUILD": "1",
-                "FORCE": "1" if truthy(args.force) else "0",
-                "V": "1" if verbose else "0",
-            },
-            verbose=verbose,
-        )
+        if not truthy(args.skip_render) and write == "1":
+            branch, entry = release_entry(repo, render_target, require=True)
+            recorded = source_target_ref_records(repo).get(branch, {}).get("tree_id")
+            if (recorded and ref_exists(repo, branch)
+                    and recorded == tree_id(repo, branch)
+                    and recorded == unofficial_rendered_tree(
+                        repo, entry["source_ref"], release_metadata_ref(repo, release, edk2_base), release
+                    )):
+                print(f"[uplift] {render_target} already matches the recorded render")
+            else:
+                print(f"[uplift] rendering {render_target}", flush=True)
+                run_script(repo, "render_release_branch.py", {
+                    "RELEASE": render_target, "PERSIST": "1", "REBUILD": "1",
+                    "FORCE": str(int(truthy(args.force))), "V": str(int(verbose)),
+                }, verbose=verbose)
 
     if truthy(args.verify) and write == "1":
-        print("[uplift] verifying build matrix")
-        run_make(repo, "verify-build-matrix", {"V": "1" if verbose else "0"}, verbose=verbose)
+        print("[uplift] verifying build matrix", flush=True)
+        run_make(repo, "verify-build-matrix", {"V": str(int(verbose))}, verbose=verbose)
     elif truthy(args.verify):
         print("[uplift] dry run; would run verify-build-matrix after WRITE=1")
 

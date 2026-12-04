@@ -17,10 +17,13 @@ from reconstruction_common import (
     git,
     resolve_ref,
     resolve_ref_or_generated_cache,
+    rev_parse,
     safe_name,
+    show_file,
     temp_dir,
     temp_path,
     tree_id,
+    truthy,
 )
 from render_release_branch import materialise_submodules
 from source_lifecycle import (
@@ -32,7 +35,7 @@ from source_lifecycle import (
     project_overlay_tree,
     write_mirror_symlink,
 )
-from source_policy import NORMAL_FILE_MODES, overlay_source_path
+from source_policy import NORMAL_FILE_MODES, OVERLAY_PREFIX, overlay_source_path
 from source_normalisation import (
     NormalisationResult,
     attribute_inconsistent_paths,
@@ -51,18 +54,31 @@ def commit_tree(repo: Path, tree: str, message: str) -> str:
     return git(repo, "commit-tree", tree, "-m", message).stdout.strip()
 
 
-def materialised_base_commit(repo: Path, base_ref: str, *, label: str, verbose: bool) -> str:
+def materialised_base_commit(
+    repo: Path, base_ref: str, *, label: str, verbose: bool,
+    materialised_bases: dict[str, str] | None = None,
+) -> str:
+    if materialised_bases is None:
+        return flatten_base_commit(repo, base_ref, label=label, verbose=verbose)
+    if base_ref not in materialised_bases:
+        materialised_bases[base_ref] = flatten_base_commit(repo, base_ref, label=label, verbose=verbose)
+    return materialised_bases[base_ref]
+
+
+def flatten_base_commit(repo: Path, base_ref: str, *, label: str, verbose: bool) -> str:
     """Return a commit for an EDK2 base with nested gitlinks flattened."""
 
     base_commit = resolve_ref_or_generated_cache(repo, base_ref)
+    tree = git(repo, "ls-tree", "-r", base_commit).stdout
+    if not any(entry.startswith("160000 ") for entry in tree.splitlines()):
+        return base_commit
     with temp_dir(repo, f"materialise-{safe_name(label)}-") as tmp:
         worktree = Path(tmp) / "worktree"
-        git(repo, "worktree", "add", "--detach", str(worktree), base_commit, capture=not verbose)
+        git(repo, "worktree", "add", "--detach", "--no-checkout",
+            str(worktree), base_commit, capture=not verbose)
         try:
-            materialise_submodules(repo, worktree, label, verbose)
-            status = git(worktree, "status", "--porcelain").stdout.strip()
-            if not status:
-                return base_commit
+            git(worktree, "read-tree", base_commit)
+            materialise_submodules(repo, worktree, label, verbose, index_only=True)
             return commit_index(repo, worktree, f"base: materialise submodules for {base_ref}")
         finally:
             git(repo, "worktree", "remove", "--force", str(worktree), check=False, capture=True)
@@ -121,6 +137,28 @@ def unchanged_ours_conflicts(merge_output: str) -> set[str]:
     }
 
 
+def checkout_conflict_paths(worktree: Path, commit: str, paths: list[str]) -> None:
+    """Keep the full conflicted tree in the index and check out its reviewed paths."""
+    git(worktree, "read-tree", commit)
+    tracked = git(worktree, "ls-files", "-z", "--").stdout.split("\0")
+    selected = []
+    skipped = []
+    for path in filter(None, tracked):
+        (selected if path_is_under(path, paths) else skipped).append(path)
+    if skipped:
+        result = subprocess.run(
+            ["git", "-C", str(worktree), "update-index", "--skip-worktree", "-z", "--stdin"],
+            input="\0".join(skipped) + "\0",
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if result.returncode:
+            raise ReconstructionError(f"cannot mark paths outside the conflict: {result.stderr.strip()}")
+    for batch in path_batches(selected):
+        git(worktree, "checkout-index", "--", *batch)
+
+
 def preserve_conflict_worktree(
     repo: Path,
     *,
@@ -146,10 +184,16 @@ def preserve_conflict_worktree(
         tree,
         f"source-port: conflict tree for {label}\n\n"
         f"Source-Port-Input: {source_ref}\n"
+        f"Source-Port-Input-Object: {rev_parse(repo, source_ref)}\n"
         f"Source-Port-New-Base: {new_base_ref}\n"
+        f"Source-Port-New-Base-Tree: {tree_id(repo, resolve_ref_or_generated_cache(repo, new_base_ref))}\n"
         f"Source-Port-Conflict-Stage: {conflict_stage}\n",
     )
-    git(repo, "worktree", "add", "--detach", str(worktree), conflict_commit, capture=not verbose)
+    sparse = truthy(os.environ.get("EDK2_CIX_SOURCE_PORT_SPARSE_HANDOFF", "0"))
+    checkout = ("--no-checkout",) if sparse else ()
+    git(repo, "worktree", "add", "--detach", *checkout, str(worktree), conflict_commit, capture=not verbose)
+    if sparse:
+        checkout_conflict_paths(worktree, conflict_commit, paths)
     resume_lines = [
         f"    {resume_variable}=$(git -C {worktree} rev-parse HEAD)",
     ]
@@ -159,6 +203,10 @@ def preserve_conflict_worktree(
         f"# Source Port Conflict: {label}",
         "",
         "Git could not merge the old source tree onto the new base automatically.",
+        *(
+            ["Only the conflicted paths are checked out. Read other files with `git show HEAD:<path>`."]
+            if sparse else []
+        ),
         "Resolve the conflict markers in the worktree, commit the result, then rerun the original integration command with:",
         "",
         *resume_lines,
@@ -177,6 +225,31 @@ def preserve_conflict_worktree(
     ]
     (scratch / "README.md").write_text("\n".join(notes), encoding="utf-8")
     return worktree
+
+
+def require_source_port_handoff(
+    repo: Path, resolved: str, *, label: str, source_ref: str, new_base_ref: str,
+) -> str:
+    """Bind a resolution to the exact inputs and stage of its conflict."""
+    resolved = rev_parse(repo, resolved)
+    handoff = git(
+        repo, "log", "--first-parent", "-1", "--format=%H%n%B",
+        "--grep=^source-port: conflict tree for ", resolved,
+    ).stdout.splitlines()
+    handoff_oid, lines = (handoff[0], handoff[1:]) if handoff else ("", [])
+    expected = (
+        f"source-port: conflict tree for {label}",
+        f"Source-Port-Input-Object: {rev_parse(repo, source_ref)}",
+        f"Source-Port-New-Base: {new_base_ref}",
+        f"Source-Port-New-Base-Tree: {tree_id(repo, resolve_ref_or_generated_cache(repo, new_base_ref))}",
+    )
+    if (not lines or handoff_oid == resolved or lines[0] != expected[0]
+            or any(item not in lines for item in expected[1:])):
+        raise ReconstructionError(f"{resolved} is not a conflict resolution for {label} with the selected inputs")
+    for stage in ("source", "overlay"):
+        if f"Source-Port-Conflict-Stage: {stage}" in lines:
+            return stage
+    raise ReconstructionError(f"{resolved}: missing conflict stage for {label}")
 
 
 def resolved_source_port_stage(
@@ -377,6 +450,8 @@ def normalise_overlay_tree(
 ) -> tuple[str, set[str], str]:
     """Apply source-path lifecycle and content rebases to a merged tree."""
 
+    from radxa_source_compatibility import reviewed_202611_resolution
+
     source = resolve_ref(repo, source_ref)
     paths = sorted(overlay_entries(repo, source))
     if not paths:
@@ -389,8 +464,15 @@ def normalise_overlay_tree(
     )
     with temp_dir(repo, f"lifecycle-{safe_name(label)}-") as tmp:
         worktree = Path(tmp) / "worktree"
-        git(repo, "worktree", "add", "--detach", str(worktree), candidate, capture=not verbose)
+        git(repo, "worktree", "add", "--detach", "--no-checkout",
+            str(worktree), candidate, capture=not verbose)
         try:
+            # Lifecycle checks read source paths from Git. Populate the full
+            # index, but materialise only the overlay files we may edit.
+            git(worktree, "read-tree", candidate)
+            overlay_root = OVERLAY_PREFIX.rstrip("/")
+            if git(worktree, "ls-tree", candidate, "--", overlay_root).stdout:
+                git(worktree, "restore", "--worktree", f"--source={candidate}", "--", overlay_root)
             projections = project_overlay_tree(repo, source, candidate, paths)
             normalise_overlay_lifecycle(
                 worktree,
@@ -547,6 +629,16 @@ def normalise_overlay_tree(
                     check=False,
                 )
                 target_path = worktree / projection.target_overlay_path
+                if merge.returncode > 0 and entry.mode == previous_source.mode == new_source.mode == "100644":
+                    reviewed = reviewed_202611_resolution(
+                        repo, projection.target_overlay_path,
+                        (previous_source.object_id, new_source.object_id, entry.object_id),
+                    )
+                    if reviewed:
+                        target_path.write_bytes(show_file(repo, reviewed, projection.target_overlay_path))
+                        target_path.chmod(0o644)
+                        git(worktree, "add", "--", projection.target_overlay_path)
+                        continue
                 if 0 <= merge.returncode <= 127:
                     if merge.stdout == new_normalised:
                         write_mirror_symlink(worktree, projection.target_overlay_path)
@@ -596,6 +688,7 @@ def resume_source_delta_tree(
     label: str,
     resume_variable: str,
     verbose: bool,
+    new_base_commit: str = "",
 ) -> str:
     """Complete the stages after a reviewed source-port conflict resolution."""
 
@@ -636,7 +729,7 @@ def resume_source_delta_tree(
             "diff",
             "--name-only",
             "-z",
-            new_base_ref,
+            new_base_commit or new_base_ref,
             tree,
         ).stdout.split("\0")
         if path
@@ -891,7 +984,7 @@ def normalise_source_tree(
     """Canonicalise selected editable-source paths without changing raw vendor refs."""
 
     selected_paths = list(dict.fromkeys(path for path in paths if path))
-    if selected_paths and not include_worktree_drift:
+    if not include_worktree_drift:
         return normalise_tree_paths(repo, tree=tree, paths=selected_paths)
 
     candidate = commit_tree(
@@ -1049,6 +1142,8 @@ def merge_source_tree(
     resume_variable: str,
     verbose: bool,
 ) -> str:
+    from radxa_source_compatibility import reviewed_202611_resolution
+
     result = subprocess.run(
         [
             "git",
@@ -1103,6 +1198,21 @@ def merge_source_tree(
                     "base and new-base entries are identical",
                     file=sys.stderr,
                 )
+        for path in tuple(conflicts):
+            stages = []
+            for line in result.stdout.splitlines():
+                record, separator, name = line.partition("\t")
+                parts = record.split()
+                if separator and name == path and len(parts) == 3 and parts[0] == "100644":
+                    stages.append((parts[2], parts[1]))
+            inputs = tuple(oid for _, oid in sorted(stages))
+            reviewed = reviewed_202611_resolution(repo, path, inputs)
+            if reviewed:
+                tree = overlay_paths_from_source(
+                    repo, tree=tree, source_ref=reviewed, paths=[path], label=label, verbose=verbose,
+                )
+                conflicts.remove(path)
+                print(f"Reused reviewed EDK2 202611 merge for {path}", flush=True)
         if conflicts:
             worktree = preserve_conflict_worktree(
                 repo,
@@ -1180,12 +1290,17 @@ def apply_source_delta_to_base(
     normalise_source: bool = False,
     resume_variable: str = "REF",
     verbose: bool,
+    materialised_bases: dict[str, str] | None = None,
 ) -> str:
     """Replay the source_ref delta from old_base_ref onto new_base_ref."""
 
     source_owned_paths = tuple(source_owned_paths)
-    old_base = materialised_base_commit(repo, old_base_ref, label=f"{label}-old-base", verbose=verbose)
-    new_base = materialised_base_commit(repo, new_base_ref, label=f"{label}-new-base", verbose=verbose)
+    old_base = materialised_base_commit(
+        repo, old_base_ref, label=f"{label}-old-base", verbose=verbose, materialised_bases=materialised_bases,
+    )
+    new_base = materialised_base_commit(
+        repo, new_base_ref, label=f"{label}-new-base", verbose=verbose, materialised_bases=materialised_bases,
+    )
     source_commit = resolve_ref(repo, source_ref)
     raw_source_delta_paths = [
         path

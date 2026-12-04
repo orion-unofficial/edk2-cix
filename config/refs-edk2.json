@@ -345,6 +345,25 @@
       },
       "edk2_ref": "edk2-stable202608",
       "selected_at_or_before": "2026-08-12T08:13:56Z"
+    },
+    {
+      "components": {
+        "edk2": {
+          "object_id": "556dcfb466e9f05affeaff881d738807f8156d3c",
+          "tree_id": "b4e47d6dfcdca72fba8fe0e306b7fbd9e21beb43",
+          "upstream_ref": "556dcfb466e9f05affeaff881d738807f8156d3c"
+        },
+        "edk2-non-osi": {
+          "object_id": "7d983bc4cca34be4789565e3d3b4b8d45982a3d2",
+          "tree_id": "2c57a8b0cca094aeda6a006024ee3ae0c166606c"
+        },
+        "edk2-platforms": {
+          "object_id": "4db2845d14425599238be86b8a73d288f7c0b4a6",
+          "tree_id": "68d4e71b5cb955e17e0784f9e505fc13d972776e"
+        }
+      },
+      "edk2_ref": "edk2-stable202611",
+      "selected_at_or_before": "2026-11-17T13:54:13Z"
     }
   ]
 }

@@ -762,123 +762,61 @@ make buildbox-firmware-build \
 
 ### Upstream EDK2 stable release uplift
 
-For a new upstream EDK2 stable release, prefer the orchestrated target. One
-invocation advances exactly one maintained Unofficial line; `LINE` defaults to
-the policy-selected line and all line-specific defaults are read from that
-line's policy record:
+Use `make uplift-edk2-release` to record a new stable EDK2 base and its
+Unofficial checkpoints. Run the command first with the default `WRITE=0`,
+then with `WRITE=1` after reviewing the selected releases and inputs.
 
 ```bash
-make uplift-edk2-release \
-  EDK2_BASE=edk2-stable202608 \
-  FROM_EDK2_BASE=edk2-stable202605 \
-  LINE=1.3
+make uplift-edk2-release EDK2_BASE=<new> FROM_EDK2_BASE=<previous> RADXA_RELEASE=all
+make uplift-edk2-release EDK2_BASE=<new> FROM_EDK2_BASE=<previous> LINE=1.2 RADXA_RELEASE=all
+make uplift-edk2-release EDK2_BASE=<new> FROM_EDK2_BASE=<previous> RADXA_RELEASE=1.3.3
 ```
 
-Run it once without `WRITE=1` first. The dry run validates the selected
-release, shows which stages are already complete, and delegates dry runs for
-stages whose prerequisites already exist. Later stages that depend on newly
-recorded refs are reported as pending until the real run creates those refs.
-When the plan is correct, run:
+Omit `RADXA_RELEASE` to select the current release of the configured `LINE`
+or the default line. `FROM_EDK2_BASE` defaults to the relevant current policy
+base. Pass it explicitly for bulk work and reproducible reruns. Bulk selection
+uses the maintained Radxa and Unofficial manifests and qualification policy.
+Every selected release needs its own recorded Radxa source and Unofficial
+checkpoint on the previous base.
+
+The target imports the three common EDK2 components and ports the retained
+compatibility branch once. Each selected release then gets its own Radxa port
+and Unofficial checkpoint. An active single-release uplift can include the
+previous line tip for that exact tuple. Checkpoint-only uplifts use the
+release-specific checkpoint or recorded historical line tip. `SKIP_RENDER=1`
+skips refreshing generated custom branches. The matrix derives available
+targets from source refs and manifests independently of the default selection.
+
+Bulk and historical operations default to `UPDATE_CURRENT=0 UPDATE_POLICY=0`.
+The active single-release command defaults to updating both. Set both to zero
+to prepare its checkpoint for qualification. Bulk invocations reject selection
+changes. The companion imports select the latest `master` commit at or before
+the stable EDK2 commit timestamp. Record the reason for any explicitly pinned
+companion exception and reuse the same pin on reruns.
+
+A genuine conflict leaves a worktree and README identifying its release and
+stage. Resolve and commit there, then rerun with `COMPATIBILITY_REF=<commit>`
+for the common stage, `RADXA_REF=<commit>` for the vendor port or
+`UNOFFICIAL_REF=<commit>` for Unofficial. In bulk add
+`RESUME_RADXA_RELEASE=<release>` for either per-release stage. The resolution
+is checked against the handoff's inputs. Completed stages are reused after
+identity and provenance checks. Correct existing checkpoints with the guarded
+descendant correction workflow.
+
+After qualification, select one existing reviewed checkpoint:
 
 ```bash
-make uplift-edk2-release \
-  EDK2_BASE=edk2-stable202608 \
-  FROM_EDK2_BASE=edk2-stable202605 \
-  LINE=1.3 \
-  WRITE=1
+make uplift-edk2-release EDK2_BASE=<new> RADXA_RELEASE=1.3.3 \
+  PROMOTE_EXISTING=1 UPDATE_CURRENT=1 UPDATE_POLICY=1
 ```
 
-`FROM_EDK2_BASE` defaults to
-`config/policies.json` `unofficial_source_policy.current_edk2_release`, so it
-can be omitted for a first run before policy has moved. Passing it explicitly
-is safer in notes, scripts, and reruns. Keep `LINE` explicit as well when more
-than one line is maintained.
+Rerun with `WRITE=1` to apply the preview. Promotion preserves the checkpoint
+commit and rejects a current tip whose changes are absent from that checkpoint.
+Updating only one of current or policy requires the other to already select
+the same checkpoint or tuple.
 
-Repeat the dry-run/review/write sequence for every actively maintained line.
-The current policy maintains only line `1.3`/Radxa `1.3.3`; line `1.2`/Radxa
-`1.2.4` remains available through its retained immutable refs but is not moved
-by routine uplifts.
+The lower-level targets remain available:
 
-The target performs the mechanical stages in order:
-
-1. records `source/base/edk2/<EDK2_BASE>`
-2. records `source/base/edk2-platforms/<EDK2_BASE>`
-3. records `source/base/edk2-non-osi/<EDK2_BASE>`
-4. ports the retained EDK2 compatibility source and records both
-   `source/unofficial/<EDK2_BASE>` and its
-   `source/unofficial/edk2/stable-*` tag
-5. ports the selected line's Radxa source release to
-   `source/port/radxa/**/<EDK2_BASE>`
-6. ports the selected `source/unofficial/<line>/current` tree and records the
-   exact `source/unofficial/<radxa-release>/<EDK2_BASE>` checkpoint
-7. moves only that line's mutable current ref and updates `config/policies.json`
-8. refreshes the rendered `source/cache/release/custom/.../unofficial`
-   branch for the selected line's source target
-9. runs `make verify-build-matrix`
-
-By default the Radxa release and CIX release are taken from
-`config/policies.json`. Override them when carrying forward a different vendor
-input:
-
-```bash
-make uplift-edk2-release \
-  EDK2_BASE=edk2-stable202608 \
-  FROM_EDK2_BASE=edk2-stable202605 \
-  RADXA_RELEASE=1.3.1 \
-  CIX_RELEASE=1.2 \
-  WRITE=1
-```
-
-For `edk2-platforms` and `edk2-non-osi`, omit explicit refs for normal stable
-EDK2 releases. The integration helper selects the latest upstream `master`
-commit at or before the matching EDK2 stable tag timestamp and records that
-timestamp in `config/refs-edk2.json`. If a future release needs a different
-selection, pass `EDK2_PLATFORMS_REF=<ref>` or `EDK2_NON_OSI_REF=<ref>` and
-record the reason in the commit message.
-
-If a source port stops with a conflict, that is a real engineering decision
-rather than a script special case. The script prints the preserved worktree
-path, writes a `README.md` beside it, and stops before moving the target ref.
-Resolve the conflict markers, commit the resolved tree in that worktree, then
-rerun the orchestrated target with the appropriate resolved ref:
-
-```bash
-# If the retained EDK2 compatibility stage stopped:
-make uplift-edk2-release \
-  EDK2_BASE=edk2-stable202608 \
-  FROM_EDK2_BASE=edk2-stable202605 \
-  LINE=1.3 \
-  COMPATIBILITY_REF=<resolved-compatibility-commit> \
-  WRITE=1
-
-# If the Radxa stage stopped:
-make uplift-edk2-release \
-  EDK2_BASE=edk2-stable202608 \
-  FROM_EDK2_BASE=edk2-stable202605 \
-  LINE=1.3 \
-  RADXA_REF=<resolved-radxa-commit> \
-  WRITE=1
-
-# If the unofficial stage stopped:
-make uplift-edk2-release \
-  EDK2_BASE=edk2-stable202608 \
-  FROM_EDK2_BASE=edk2-stable202605 \
-  LINE=1.3 \
-  UNOFFICIAL_REF=<resolved-unofficial-commit> \
-  WRITE=1
-```
-
-Completed stages are skipped on rerun. If policy already moved before a rerun,
-keep passing the previous base explicitly with `FROM_EDK2_BASE=...`. Use
-`ALLOW_REPLACE=1` only when deliberately replacing a ref that was already
-recorded.
-
-The primitive targets remain supported and are what the orchestrated target
-uses internally:
-
-- `make integrate-source-release` records upstream, vendor, and CIX component
-  refs. It is still the right tool for individual source refs and non-EDK2
-  component experiments.
 - `make promote-unofficial-compatibility` ports the retained EDK2 compatibility
   source and records its matching compatibility branch and tag.
 - `make promote-unofficial-release` promotes one unofficial source tree to one

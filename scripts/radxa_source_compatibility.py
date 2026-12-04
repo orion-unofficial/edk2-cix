@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from reconstruction_common import ReconstructionError, git, temp_dir
+from reconstruction_common import ReconstructionError, git, ref_exists, temp_dir
 from validate_radxa13_source import GitTree
 from source_lifecycle import mirror_symlink_target
 
@@ -17,12 +17,59 @@ LEGACY_EXCEPTION = "ArmPkg/Library/ArmExceptionLib/ArmExceptionLib.inf"
 DXE_EXCEPTION = "UefiCpuPkg/Library/CpuExceptionHandlerLib/DxeCpuExceptionHandlerLib.inf"
 SKY1_DESCRIPTOR = "edk2-platforms/Platform/CIX/Sky1/Sky1Common.dsc.inc"
 DESCRIPTORS = ("src/" + SKY1_DESCRIPTOR, "custom/overlay/" + SKY1_DESCRIPTOR)
+TRANSFER_LIST_OLD = "ArmPkg/Library/ArmTransferListLib/ArmTransferListLib.inf"
+TRANSFER_LIST_NEW = "MdePkg/Library/ArmTransferListLib/ArmTransferListLib.inf"
+TRANSFER_LIST_INPUTS = (
+    "MdePkg/Library/ArmTransferListLib/libtl/src/generic/transfer_list.c",
+    "MdePkg/Library/ArmTransferListLib/libtl/include/transfer_list.h",
+)
 DEPENDENCY_BINDINGS = (
     ("GptLib", "MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf",
      "MdeModulePkg/Library/GptLib/GptLib.inf", "NetLib"),
     ("ArmSmcccSocIdLib", "ArmPkg/Universal/Smbios/ProcessorSubClassDxe/ProcessorSubClassDxe.inf",
      "ArmPkg/Library/ArmSmcccSocIdLib/ArmSmcccSocIdLib.inf", "ArmSmcLib"),
 )
+
+
+# A 202611 port can reuse a reviewed result only with all three preimages.
+PORT_202611_RESOLUTIONS = {
+    ("src/edk2/MdeModulePkg/Library/BootMaintenanceManagerUiLib/"
+     "BootMaintenanceManagerCustomizedUiSupport.c"): (
+        "source/unofficial/edk2-stable202611",
+        "30f6b40fd31bc14ed961b6b3b4ebbcf3f6edee3f",
+        "7b51523e8a275c8701b0dce2c26cff0e3cc0beb2",
+        "62c99f9064603553e0285494a21f550cd74ee86c",
+        "fec6b59c337fb47bed261966f181d55927ae3766",
+    ),
+    ("custom/overlay/edk2/SecurityPkg/Library/SecureBootVariableProvisionLib/"
+     "SecureBootVariableProvisionLib.c"): (
+        "source/unofficial/edk2-stable202611",
+        "7f9fdd22d7fe2c12a0c31ed4c71fc42e6a049be4",
+        "a3fb50051c9ff3ddf57544ffc4370a031df95bb0",
+        "d136e1c5edd5721fbc0a06a5ce3094ac4687416f",
+        "6541c6426d11ced26a8097b5f1703ce1c8a85b61",
+    ),
+    "src/" + SKY1_DESCRIPTOR: (
+        "source/unofficial/1.2.1/edk2-stable202611",
+        "92c7cd05a3154f4a4f4da55ae1c5082e60a3e15d",
+        "53e563a8138b37a61c5f62ae8a44b1dd3dd4425e",
+        "fddad352e57f18fca47c55a3cdfbbc08ed8faf75",
+        "51e4872f286df8788f22716f6a35e55c464ede9f",
+    ),
+}
+
+
+def reviewed_202611_resolution(repo: Path, path: str, inputs: tuple[str, ...]) -> str | None:
+    expected = PORT_202611_RESOLUTIONS.get(path)
+    if not expected:
+        return None
+    ref, *preimages, postimage = expected
+    if inputs != tuple(preimages) or not ref_exists(repo, ref):
+        return None
+    entry = git(repo, "ls-tree", ref, "--", path).stdout
+    if entry != f"100644 blob {postimage}\t{path}\n":
+        return None
+    return ref
 
 
 def inf_library_classes(data: bytes) -> set[str]:
@@ -72,16 +119,82 @@ def add_library_binding(data: bytes, name: str, provider: str, anchor: str) -> b
     return b"".join(line + insertions.get(index, b"") for index, line in enumerate(lines))
 
 
+def update_transfer_list_binding(tree: GitTree, path: str, data: bytes) -> bytes:
+    """Use the MdePkg provider when the ArmPkg implementation was removed."""
+    if "src/edk2/" + TRANSFER_LIST_OLD in tree.entries or TRANSFER_LIST_OLD.encode() not in data:
+        return data
+
+    for required in (TRANSFER_LIST_NEW, *TRANSFER_LIST_INPUTS):
+        if "src/edk2/" + required not in tree.entries:
+            raise ReconstructionError(f"{path}: missing relocated Transfer List input: {required}")
+    provider = tree.blob(tree.resolve("src/edk2/" + TRANSFER_LIST_NEW))
+    if not re.search(rb"(?m)^[ \t]*LIBRARY_CLASS[ \t]*=[ \t]*ArmTransferListLib[ \t]*\r?$", provider):
+        raise ReconstructionError(f"{path}: relocated Transfer List provider does not declare ArmTransferListLib")
+
+    binding = rb"(?m)^([ \t]*ArmTransferListLib[ \t]*\|[ \t]*)"
+    if re.search(binding + re.escape(TRANSFER_LIST_NEW.encode()), data):
+        raise ReconstructionError(f"{path}: both Transfer List providers are selected")
+    rewritten, count = re.subn(
+        binding + re.escape(TRANSFER_LIST_OLD.encode()) + rb"([ \t]*(?:#[^\r\n]*)?\r?$)",
+        lambda match: match[1] + TRANSFER_LIST_NEW.encode() + match[2],
+        data,
+    )
+    if count != 1 or TRANSFER_LIST_OLD.encode() in rewritten:
+        raise ReconstructionError(f"{path}: unexpected old Transfer List binding")
+    return rewritten
+
+
+RADXA_LOGO_INF = "src/edk2-platforms/Platform/Radxa/Drivers/Logo/LogoDxe.inf"
+
+
+def logo_module_updates(tree: GitTree) -> dict[str, bytes]:
+    """Pair Radxa's embedded bitmap with the selected upstream LogoDxe code."""
+    if RADXA_LOGO_INF not in tree.entries:
+        return {}
+    path = tree.resolve(RADXA_LOGO_INF)
+    data = tree.blob(path)
+    if b"MdeModulePkg/Logo/Logo.c" not in data:
+        return {}
+    logo = "src/edk2/MdeModulePkg/Logo/"
+    if b"PcdGetPtr (PcdLogoFileGuid)" not in tree.blob(logo + "Logo.c"):
+        return {}
+    for name in ("Logo.h", "LogoImageId.c"):
+        if logo + name not in tree.entries:
+            raise ReconstructionError(f"missing selected upstream logo input: {name}")
+    if b"gEfiMdeModulePkgTokenSpaceGuid.PcdLogoFileGuid" in data:
+        return {}
+    anchors = (
+        (b"  MdeModulePkg/Logo/Logo.c", (
+            b"  MdeModulePkg/Logo/Logo.c",
+            b"  MdeModulePkg/Logo/Logo.h",
+            b"  MdeModulePkg/Logo/LogoImageId.c",
+        )),
+        (b"  DebugLib", (
+            b"  DebugLib", b"  BmpSupportLib", b"  DxeServicesLib",
+            b"  MemoryAllocationLib", b"  PcdLib", b"", b"[Pcd]",
+            b"  gEfiMdeModulePkgTokenSpaceGuid.PcdLogoFileGuid ## CONSUMES",
+        )),
+    )
+    newline = b"\r\n" if b"\r\n" in data else b"\n"
+    for line, replacement in anchors:
+        before = newline + line + newline
+        if data.count(before) != 1:
+            raise ReconstructionError(f"{path}: unexpected logo descriptor anchor {line!r}")
+        data = data.replace(before, newline + newline.join(replacement) + newline, 1)
+    return {path: data}
+
+
 def source_library_updates(tree: GitTree) -> dict[str, bytes]:
     """Adapt known dependencies together, gated on the selected consumer INFs."""
     updates = exception_library_updates(tree)
     updates.update(acpi_helper_updates(tree))
     updates.update(aml_library_updates(tree))
+    updates.update(logo_module_updates(tree))
     for path in DESCRIPTORS:
         if path not in tree.entries:
             continue
         resolved = tree.resolve(path)
-        data = updates.get(resolved, tree.blob(resolved))
+        data = update_transfer_list_binding(tree, resolved, updates.get(resolved, tree.blob(resolved)))
         for name, consumer, provider, anchor in DEPENDENCY_BINDINGS:
             if not re.search(rb"(?m)^[ \t]*" + re.escape(consumer.encode()) + rb"(?:[ \t{\r]|$)", data):
                 continue
@@ -318,6 +431,14 @@ def adapt_source_libraries(repo: Path, candidate: str) -> str:
                "Source-Compatibility-Upstream: 5c6e9d475fe2943f2844ca879785c198588a30d0\n"
                "Source-Compatibility-Upstream: 3b61f4d266ba8e8a4c320a06295637b01f098c2b\n"
                "Source-Compatibility-Upstream: 95a7323e86126560e0a37b3801bc6c12a8428cda\n")
+    if any(
+        path in DESCRIPTORS and TRANSFER_LIST_OLD.encode() in tree.blob(path)
+        and TRANSFER_LIST_NEW.encode() in data
+        for path, data in updates.items()
+    ):
+        message += "Source-Compatibility-Upstream: 4a3d7ecc88d (ArmTransferListLib moved to MdePkg)\n"
+    if RADXA_LOGO_INF in updates:
+        message += "Source-Compatibility-Upstream: d1c50b3609e (LogoDxe FV fallback dependencies)\n"
     if any(path.startswith(AML_OVERLAY) for path in updates):
         source = "src/" + AML_MODULE + "CodeGen/AmlCodeGen.c"
         message += (f"Source-Compatibility-AML-Header: {AML_PUBLIC_HEADER}={tree.entries[tree.resolve(AML_PUBLIC_HEADER)].oid}\n"

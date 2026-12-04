@@ -4,10 +4,13 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
+from subprocess import CompletedProcess
 
 from radxa_source_compatibility import (
     DEPENDENCY_BINDINGS, DESCRIPTORS, DXE_EXCEPTION, LEGACY_EXCEPTION, adapt_source_libraries,
-    inf_library_classes, validate_source_libraries,
+    inf_library_classes, TRANSFER_LIST_INPUTS, TRANSFER_LIST_NEW, TRANSFER_LIST_OLD,
+    PORT_202611_RESOLUTIONS, reviewed_202611_resolution, validate_source_libraries,
 )
 from reconstruction_common import ReconstructionError, git
 from validate_radxa13_source import GitTree
@@ -67,6 +70,52 @@ class ExceptionLibraryTests(unittest.TestCase):
         git(self.repo, "add", ".")
         git(self.repo, "-c", "commit.gpgsign=false", "commit", "-m", "preimage")
         return git(self.repo, "rev-parse", "HEAD").stdout.strip(), descriptor
+
+    def test_reviewed_merge_requires_all_three_inputs_and_the_exact_result(self):
+        with patch("radxa_source_compatibility.ref_exists", return_value=True):
+            for path, (ref, *inputs, result) in PORT_202611_RESOLUTIONS.items():
+                with self.subTest(path=path), patch("radxa_source_compatibility.git") as lookup:
+                    lookup.return_value = CompletedProcess([], 0, f"100644 blob {result}\t{path}\n", "")
+                    self.assertEqual(reviewed_202611_resolution(self.repo, path, tuple(inputs)), ref)
+                    self.assertIsNone(reviewed_202611_resolution(self.repo, path, (inputs[1], inputs[0], inputs[2])))
+                    lookup.return_value = CompletedProcess([], 0, f"100644 blob {inputs[0]}\t{path}\n", "")
+                    self.assertIsNone(reviewed_202611_resolution(self.repo, path, tuple(inputs)))
+
+    def transfer_list_fixture(self, *, missing_input=False, duplicate=False):
+        self.fixture(historical=True, mirror=True)
+        descriptor = self.repo / DESCRIPTORS[0]
+        binding = f"  ArmTransferListLib|{TRANSFER_LIST_OLD} # local mapping\r\n".encode()
+        descriptor.write_bytes(descriptor.read_bytes() + binding * (2 if duplicate else 1))
+        inputs = TRANSFER_LIST_INPUTS[:-1] if missing_input else TRANSFER_LIST_INPUTS
+        for path in (TRANSFER_LIST_NEW, *inputs):
+            dest = self.repo / "src/edk2" / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(b"[Defines]\n  LIBRARY_CLASS = ArmTransferListLib\n")
+        git(self.repo, "add", ".")
+        git(self.repo, "commit", "-m", "Use relocated Transfer List provider")
+        return git(self.repo, "rev-parse", "HEAD").stdout.strip()
+
+    def test_relocated_transfer_list_keeps_the_overlay_mirror_and_line_endings(self):
+        before = self.transfer_list_fixture()
+        after = adapt_source_libraries(self.repo, before)
+        old, new = GitTree(self.repo, before), GitTree(self.repo, after)
+        self.assertEqual(new.blob(DESCRIPTORS[0]), old.blob(DESCRIPTORS[0]).replace(
+            TRANSFER_LIST_OLD.encode(), TRANSFER_LIST_NEW.encode(),
+        ))
+        self.assertEqual(new.entries[DESCRIPTORS[1]], old.entries[DESCRIPTORS[1]])
+        self.assertEqual(adapt_source_libraries(self.repo, after), after)
+
+    def test_transfer_list_rejects_missing_input_and_ambiguous_binding(self):
+        for kwargs, error in (({"missing_input": True}, "missing relocated Transfer List input"),
+                              ({"duplicate": True}, "unexpected old Transfer List binding")):
+            with self.subTest(**kwargs):
+                current = git(self.repo, "rev-parse", "--verify", "HEAD", check=False)
+                if current.returncode == 0:
+                    git(self.repo, "rm", "-r", ".")
+                    git(self.repo, "commit", "-m", "reset fixture")
+                before = self.transfer_list_fixture(**kwargs)
+                with self.assertRaisesRegex(ReconstructionError, error):
+                    adapt_source_libraries(self.repo, before)
 
     def test_modern_source_has_only_two_byte_preserving_edits_and_child_commit(self):
         before, descriptor = self.fixture()
