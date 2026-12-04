@@ -1045,6 +1045,10 @@ Build/%/$(UEFI_TARGET)_GCC5/cix_flash_ota.bin: $(call BUILD_CONFIG_STAMP,%) pref
 # MEM_CFG_MEMFREQ ?= 2750
 MEM_CFG_MEMFREQ ?= 3000
 
+ifeq ($(ARTEFACT_MODE)/$(ENABLE_FIRMWARE_FIXES_NORMALIZED),custom/TRUE)
+O6N_MEM_CFG_FLAGS := -DORION_O6N_HYNIX_DDR5000
+endif
+
 .SILENT: Build/%/$(UEFI_TARGET)_GCC5/cix_flash_all.bin
 Build/%/$(UEFI_TARGET)_GCC5/cix_flash_all.bin: $(call BUILD_CONFIG_STAMP,%) preflight-% Build/%/$(UEFI_TARGET)_GCC5/Firmwares/bootloader2.img Build/%/$(UEFI_TARGET)_GCC5/Firmwares/bootloader3.img | $(CIX_PACKAGE_TOOL_BIN)
 	@$(ENSURE_REPO_LOCK)
@@ -1071,7 +1075,7 @@ Build/%/$(UEFI_TARGET)_GCC5/cix_flash_all.bin: $(call BUILD_CONFIG_STAMP,%) pref
 		printf '[build/%s] Regenerating memory configuration\n' "$*" && \
 		if [[ "$(V)" == "1" ]]; then echo "Found custom memory configuration."; fi; \
 		rm -f "$$stage_dir/Firmwares/memory_config.bin"; \
-		$(MAKE) -C "$$MEM" $(if $(strip $(HELPER_BUILD_JOBS)),-j$(HELPER_BUILD_JOBS)) -e CFLAG:="-DMEM_CFG_MEMFREQ=$(MEM_CFG_MEMFREQ)" clean main; \
+		$(MAKE) -C "$$MEM" $(if $(strip $(HELPER_BUILD_JOBS)),-j$(HELPER_BUILD_JOBS)) -e CFLAG:="-DMEM_CFG_MEMFREQ=$(MEM_CFG_MEMFREQ) $($*_MEM_CFG_FLAGS)" clean main; \
 		if [[ ! -s "$$MEM/memory_config.bin" ]]; then \
 			echo "[build/$*] Expected memory_config.bin was not generated in $$MEM" >&2; \
 			exit 1; \
