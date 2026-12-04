@@ -30,6 +30,8 @@ jobs:
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
           if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
                 "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
+            [[ "${GITHUB_REF_NAME}" == "qualification/orion-160-${GITHUB_SHA}/harness" ]]
+            [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA}" ]]
             make prepare-ci-source-refs WRITE=1
           fi
       - name: Derive primary qualification matrix
@@ -79,6 +81,8 @@ jobs:
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
           if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
                 "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
+            [[ "${GITHUB_REF_NAME}" == "qualification/orion-160-${GITHUB_SHA}/harness" ]]
+            [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA}" ]]
             make prepare-ci-source-refs WRITE=1
           fi
       - name: Set up QEMU for buildbox Docker platforms
@@ -146,6 +150,8 @@ jobs:
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
           if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
                 "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
+            [[ "${GITHUB_REF_NAME}" == "qualification/orion-160-${GITHUB_SHA}/harness" ]]
+            [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA}" ]]
             make prepare-ci-source-refs WRITE=1
           fi
       - name: Set up QEMU for buildbox Docker platforms
