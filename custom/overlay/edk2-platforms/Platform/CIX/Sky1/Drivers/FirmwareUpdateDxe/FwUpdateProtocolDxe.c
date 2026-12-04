@@ -6,6 +6,9 @@
 
 **/
 #include "FirmwareUpdate.h"
+#include <Protocol/OrionDdrSetup.h>
+
+extern ORION_DDR_SETUP_PROTOCOL  gOrionDdrSetup;
 
 // CIX_FWUP_PRIVATE_DATA    CixFwUpPrivateData;
 CIX_FWUP_PRIVATE_DATA      *pFwPrivateData       = NULL;
@@ -753,6 +756,72 @@ CixFirmwareSingleProgram (
   return Result;
 }
 
+// Admit only one entire physical NOR erase block and keep the actual entry
+// length for the CDCB parser. The CIX NOR driver exposes its 4 KiB erase size
+// as Media.BlockSize. The existing onboard parser validates the SPI directory.
+UINT16
+CixLocateDdrConfigSector (
+  OUT UINT32  *Address,
+  OUT UINT32  *Length
+  )
+{
+  UINT16           Result;
+  FIRMWARE_HEADER  *Header;
+  FIRMWARE_ENTRY   *Memory;
+  FIRMWARE_ENTRY   *Entry;
+  UINT32           Index;
+  UINT32           End;
+  UINT32           HeaderOffset;
+
+  Result = CixFirmwareUpdateOnboardHeaderParse ();
+  if (Result != FIRMWARE_RET_SUCCESS) {
+    return (FIRMWARE_TYPE_MEM_CONF << 8) | Result;
+  }
+
+  Header = pFwPrivateData->pOnboardFwHeader;
+  HeaderOffset = pFwPrivateData->HeaderOffset;
+  Memory = NULL;
+  Result = FIRMWARE_RET_ERR_LAYOUT;
+  if ((FlashBlockSize != SIZE_4KB) || (Header->Version != 1) || (Header->ControlFlag != 0)) {
+    goto Done;
+  }
+  for (Index = 0; Index < Header->EntryCount; Index++) {
+    if (Header->EntryNode[Index].Type == FIRMWARE_TYPE_MEM_CONF) {
+      Memory = &Header->EntryNode[Index];
+      break;
+    }
+  }
+  if (Memory == NULL) {
+    Result = FIRMWARE_RET_TYPE_NOT_FOUND;
+    goto Done;
+  }
+  if ((Memory->Length == 0) || (Memory->Length > SIZE_4KB) ||
+      !FlashRangeValid (Memory->Base, SIZE_4KB)) {
+    Result = FIRMWARE_RET_ERR_SIZE;
+    goto Done;
+  }
+  End = Memory->Base + SIZE_4KB;
+  if ((Memory->Reserved != 0) ||
+      ((Memory->Base < HeaderOffset + SIZE_4KB) && (End > HeaderOffset))) {
+    goto Done;
+  }
+  for (Index = 0; Index < Header->EntryCount; Index++) {
+    Entry = &Header->EntryNode[Index];
+    if ((Entry != Memory) && (Entry->Base < End) &&
+        ((UINT64)Entry->Base + Entry->Length > Memory->Base)) {
+      goto Done;
+    }
+  }
+
+  *Address = Memory->Base;
+  *Length = Memory->Length;
+  Result = FIRMWARE_RET_SUCCESS;
+
+Done:
+  FreeFirmwareUpdateState ();
+  return (FIRMWARE_TYPE_MEM_CONF << 8) | Result;
+}
+
 UINT16
 CixFirmwareRawEntryUpdateNull (
   UINT8                      Type,
@@ -963,12 +1032,23 @@ CixFirmwareUpdateDxeEntryPoint (
   // CixFwUpdateFuncList.FirmwareRawEntryUpdate = CixFirmwareRawEntryUpdate;
  #endif
 
-  Status = gBS->InstallProtocolInterface (
-                                          &ImageHandle,
-                                          &gCixFirmwareUpdateProtocolGuid,
-                                          EFI_NATIVE_INTERFACE,
-                                          &CixFwUpdateFuncList
-                                          );
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable)) {
+    Status = gBS->InstallMultipleProtocolInterfaces (
+                    &ImageHandle,
+                    &gCixFirmwareUpdateProtocolGuid,
+                    &CixFwUpdateFuncList,
+                    &gOrionDdrSetupProtocolGuid,
+                    &gOrionDdrSetup,
+                    NULL
+                    );
+  } else {
+    Status = gBS->InstallProtocolInterface (
+                    &ImageHandle,
+                    &gCixFirmwareUpdateProtocolGuid,
+                    EFI_NATIVE_INTERFACE,
+                    &CixFwUpdateFuncList
+                    );
+  }
   if (EFI_ERROR (Status)) {
     DEBUG (
            (DEBUG_ERROR,
