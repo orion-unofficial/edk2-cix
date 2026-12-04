@@ -464,6 +464,12 @@ class PublicationIdentityTests(unittest.TestCase):
         specs = [f"{tip}:refs/heads/source/unofficial/test-{i}" for i, tip in enumerate(tips)]
         check_publication_identity(self.repo, "origin", specs, force)
 
+    def test_qualification_staging_does_not_grant_publication_identity(self) -> None:
+        staged = self.commit("upstream input", author="upstream@example.invalid")
+        git(self.repo, "push", "-q", "origin", f"{staged}:refs/heads/qualification/test/inputs")
+        with self.assertRaisesRegex(ReconstructionError, "publication identity/user error"):
+            self.check(staged)
+
     def test_known_emails_and_exact_destination_urls(self) -> None:
         self.assertEqual(ORION_PUSH_URLS, {
             "https://orion-unofficial@github.com/orion-unofficial/edk2-cix.git",

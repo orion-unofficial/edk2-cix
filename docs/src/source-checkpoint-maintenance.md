@@ -177,8 +177,9 @@ Publication to `https://github.com/orion-unofficial/edk2-cix.git` or
 author and committer emails on every commit newly introduced to the destination,
 including commits behind pending source branches and tags. The check uses the
 effective push URLs, including explicit push URLs and Git URL rewrites. Commits
-already reachable on the destination are excluded; missing advertised objects
-are fetched for this comparison without creating local or tracking refs.
+reachable only through staged qualification branches are still checked. Other
+previously published history is excluded. The check fetches missing advertised
+objects without creating local or tracking refs.
 Shallow clones must fetch complete history before using the check.
 Both emails must be `orion-unofficial@protonmail.com`,
 `orion-unofficial@users.noreply.github.com`, or

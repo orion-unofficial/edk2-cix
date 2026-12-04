@@ -169,7 +169,10 @@ def check_publication_identity(repo: Path, remote: str, refspecs: list[str], for
                 "cannot check publication commit identity in a shallow repository; "
                 "fetch complete history or explicitly skip this check with FORCE=1"
             )
-        advertised = remote_objects(repo, url, [])
+        # Qualification uploads can contain authentic upstream authors. Publishing
+        # the same commits still requires the normal identity check.
+        advertised = {ref: oid for ref, oid in remote_objects(repo, url, []).items()
+                      if not ref.startswith("refs/heads/qualification/")}
         # Fetch missing advertised objects without creating local/tracking refs.
         # This also makes the exclusion accurate in a minimised local clone.
         missing = [ref for ref, oid in advertised.items()
