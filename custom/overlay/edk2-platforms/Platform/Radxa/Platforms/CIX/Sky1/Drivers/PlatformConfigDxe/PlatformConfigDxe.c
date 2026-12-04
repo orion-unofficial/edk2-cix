@@ -9,6 +9,12 @@
 **/
 
 #include <Library/BaseLib.h>
+#include <Library/BaseMemoryLib.h>
+#include <Library/PcdLib.h>
+#include <Library/PrintLib.h>
+#include <Library/UefiLib.h>
+#include <Protocol/HiiConfigRouting.h>
+#include <Protocol/OrionDdrSetup.h>
 #include <Library/DebugLib.h>
 #include <Library/DevicePathLib.h>
 #include <Library/HiiLib.h>
@@ -49,6 +55,188 @@ STATIC HII_VENDOR_DEVICE_PATH  mPlatformConfigDxeVendorDevicePath = {
   }
 };
 
+STATIC EFI_HANDLE  mPlatformConfigHandle;
+
+#define ORION_SETUP_ATTRIBUTES  (EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS)
+
+STATIC
+EFI_STATUS
+LoadOrionSetup (
+  OUT PLATFORM_SETUP_DATA               *Setup,
+  OUT PLATFORM_SETUP_DATA               *Original OPTIONAL,
+  OUT ORION_DDR_SNAPSHOT                *Snapshot,
+  OUT ORION_DDR_SETUP_PROTOCOL          **Ddr,
+  OUT EFI_HII_CONFIG_ROUTING_PROTOCOL   **Routing
+  )
+{
+  EFI_STATUS  Status;
+  UINTN       Size;
+  UINT32      Attributes;
+
+  Size = sizeof (*Setup);
+  Status = gRT->GetVariable (PLATFORM_SETUP_VAR, &gPlatformSetupVariableGuid, &Attributes, &Size, Setup);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  if ((Size != sizeof (*Setup)) || (Attributes != ORION_SETUP_ATTRIBUTES)) {
+    return EFI_COMPROMISED_DATA;
+  }
+
+  Status = gBS->LocateProtocol (&gEfiHiiConfigRoutingProtocolGuid, NULL, (VOID **)Routing);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  Status = gBS->LocateProtocol (&gOrionDdrSetupProtocolGuid, NULL, (VOID **)Ddr);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  // Validated SPI is authoritative for DDR. Never replay stale Setup data on boot
+  // or on a save of unrelated settings. The next explicit save reconciles the
+  // variable if a previous write reached BSET but the variable update failed.
+  if (Original != NULL) {
+    CopyMem (Original, Setup, sizeof (*Setup));
+  }
+  return (*Ddr)->Load (Setup, Size, Snapshot);
+}
+
+STATIC
+EFI_STATUS
+ExtractOrionSetup (
+  IN  CONST EFI_STRING  Request,
+  OUT EFI_STRING        *Progress,
+  OUT EFI_STRING        *Results
+  )
+{
+  EFI_STATUS                       Status;
+  PLATFORM_SETUP_DATA              Setup;
+  ORION_DDR_SNAPSHOT                Snapshot;
+  ORION_DDR_SETUP_PROTOCOL          *Ddr;
+  EFI_HII_CONFIG_ROUTING_PROTOCOL   *Routing;
+  EFI_STRING                       Header;
+  EFI_STRING                       FullRequest;
+  EFI_STRING                       FullProgress;
+  UINTN                            Size;
+
+  Status = LoadOrionSetup (&Setup, NULL, &Snapshot, &Ddr, &Routing);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  if ((Request != NULL) && (StrStr (Request, L"&OFFSET=") != NULL)) {
+    return Routing->BlockToConfig (Routing, Request, (UINT8 *)&Setup, sizeof (Setup), Results, Progress);
+  }
+
+  Header = HiiConstructConfigHdr (&gPlatformSetupVariableGuid, PLATFORM_SETUP_VAR, mPlatformConfigHandle);
+  if (Header == NULL) {
+    return EFI_OUT_OF_RESOURCES;
+  }
+  Size = StrSize (Header) + sizeof (L"&OFFSET=0000&WIDTH=0000");
+  FullRequest = AllocatePool (Size);
+  if (FullRequest == NULL) {
+    FreePool (Header);
+    return EFI_OUT_OF_RESOURCES;
+  }
+  UnicodeSPrint (FullRequest, Size, L"%s&OFFSET=0000&WIDTH=%04x", Header, (UINT32)sizeof (Setup));
+  Status = Routing->BlockToConfig (Routing, FullRequest, (UINT8 *)&Setup, sizeof (Setup), Results, &FullProgress);
+  if (!EFI_ERROR (Status) && (Request != NULL)) {
+    *Progress = Request + StrLen (Request);
+  }
+  FreePool (FullRequest);
+  FreePool (Header);
+  return Status;
+}
+
+STATIC
+EFI_STATUS
+CommitOrionSetup (
+  IN  CONST EFI_STRING  Configuration,
+  OUT EFI_STRING        *Progress
+  )
+{
+  EFI_STATUS                       Status;
+  PLATFORM_SETUP_DATA              Setup;
+  PLATFORM_SETUP_DATA              Readback;
+  PLATFORM_SETUP_DATA              Original;
+  ORION_DDR_SNAPSHOT                Snapshot;
+  ORION_DDR_SETUP_PROTOCOL          *Ddr;
+  ORION_DDR_WRITE_STATE             State;
+  EFI_HII_CONFIG_ROUTING_PROTOCOL   *Routing;
+  UINTN                            Size;
+  UINT32                           Attributes;
+
+  Status = LoadOrionSetup (&Setup, &Original, &Snapshot, &Ddr, &Routing);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  Size = sizeof (Setup);
+  Status = Routing->ConfigToBlock (Routing, Configuration, (UINT8 *)&Setup, &Size, Progress);
+  // This storage is committed as a unit. A parse or persistence failure must
+  // leave the browser's saved buffer and reset-required flags untouched.
+  *Progress = Configuration;
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  Status = Ddr->Store (&Setup, sizeof (Setup), &Snapshot, &State);
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_ERROR, "DDR: save failed: %r (SPI state %u)\n", Status, State));
+    return Status;
+  }
+
+  Size = sizeof (Readback);
+  Status = gRT->GetVariable (PLATFORM_SETUP_VAR, &gPlatformSetupVariableGuid, &Attributes, &Size, &Readback);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  if ((Size != sizeof (Readback)) || (Attributes != ORION_SETUP_ATTRIBUTES)) {
+    return EFI_COMPROMISED_DATA;
+  }
+  if (CompareMem (&Setup, &Readback, sizeof (Setup)) != 0) {
+    if (CompareMem (&Original, &Readback, sizeof (Original)) != 0) {
+      return EFI_MEDIA_CHANGED;
+    }
+    Status = gRT->SetVariable (PLATFORM_SETUP_VAR, &gPlatformSetupVariableGuid,
+                               ORION_SETUP_ATTRIBUTES, sizeof (Setup), &Setup);
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_ERROR, "DDR: Setup variable save failed: %r (SPI state %u)\n", Status, State));
+      return Status;
+    }
+
+    Size = sizeof (Readback);
+    Status = gRT->GetVariable (PLATFORM_SETUP_VAR, &gPlatformSetupVariableGuid, &Attributes, &Size, &Readback);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+    if ((Size != sizeof (Readback)) || (Attributes != ORION_SETUP_ATTRIBUTES) ||
+        (CompareMem (&Setup, &Readback, sizeof (Setup)) != 0)) {
+      return EFI_DEVICE_ERROR;
+    }
+  }
+
+  *Progress = Configuration + StrLen (Configuration);
+  // Preserve the other vendor Setup listeners after both stores are verified.
+  EfiEventGroupSignal (&gSetupSaveVariableCallBackGuid);
+  return EFI_SUCCESS;
+}
+
+STATIC
+EFI_STATUS
+RouteOrionSetup (
+  IN  CONST EFI_STRING  Configuration,
+  OUT EFI_STRING        *Progress
+  )
+{
+  STATIC BOOLEAN  InProgress;
+  EFI_STATUS      Status;
+
+  if (InProgress) {
+    return EFI_ALREADY_STARTED;
+  }
+  InProgress = TRUE;
+  Status = CommitOrionSetup (Configuration, Progress);
+  InProgress = FALSE;
+  return Status;
+}
+
 /**
   This function allows a caller to extract the current configuration for one
   or more named elements from the target driver.
@@ -87,6 +275,10 @@ PlatformConfigExtractConfig (
   DEBUG ((DEBUG_INFO, "%a: Request = %s.\n", __FUNCTION__, Request));
 
   *Progress = Request;
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) &&
+      ((Request == NULL) || HiiIsConfigHdrMatch (Request, &gPlatformSetupVariableGuid, PLATFORM_SETUP_VAR))) {
+    return ExtractOrionSetup (Request, Progress, Results);
+  }
   return EFI_NOT_FOUND;
 }
 
@@ -121,6 +313,11 @@ PlatformConfigRouteConfig (
 
   if (Configuration == NULL) {
     return EFI_INVALID_PARAMETER;
+  }
+
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) &&
+      HiiIsConfigHdrMatch (Configuration, &gPlatformSetupVariableGuid, PLATFORM_SETUP_VAR)) {
+    return RouteOrionSetup (Configuration, Progress);
   }
 
   if (HiiIsConfigHdrMatch (Configuration, &gPlatformConfigFormSetGuid, COMPLIANCE_VAR)) {
@@ -351,6 +548,7 @@ InstallHiiPages (
     return Status;
   }
 
+  mPlatformConfigHandle = DriverHandle;
   HiiHandle = HiiAddPackages (
                 &gPlatformConfigFormSetGuid,
                 DriverHandle,
@@ -360,6 +558,7 @@ InstallHiiPages (
                 );
 
   if (HiiHandle == NULL) {
+    mPlatformConfigHandle = NULL;
     gBS->UninstallMultipleProtocolInterfaces (
            DriverHandle,
            &gEfiDevicePathProtocolGuid,
