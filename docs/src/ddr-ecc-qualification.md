@@ -32,6 +32,15 @@ priority-mode gates. A matching request and override establishes
 persistence. SE feature selection and subsequent training determine the
 programmed state.
 
+The full-image SHA-256 values in the stock replay manifests identify all
+16 reviewed O6/O6N vendor images from Radxa 1.2.1 through 1.3.3. Their type-3
+entries contain CDCB 2.0 and pass the offline inspection above. Type 3 begins
+at `0x3f8000` on the 1.2.x images and `0x400000` on the 1.3.x images. The
+payload ranges from 1488 to 1552 bytes. Discover its extent from each image's
+directory and validate its blocks before interpreting BSET. These observations
+describe the packaged bytes. Training and real flash persistence require board
+evidence.
+
 For an existing CIX crash capture use `--snapshot ddr.txt` or
 `--snapshot ddr-einfo.bin --snapshot-format binary` with the extracted
 `ddr_einfo` record. Both produce raw offset, type and value triples.
