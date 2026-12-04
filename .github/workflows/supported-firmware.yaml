@@ -12,6 +12,9 @@ on:
 permissions:
   contents: read
 
+env:
+  WORKFLOW_SHA: ${{ github.workflow_sha }}
+
 jobs:
   matrix:
     name: Enumerate supported release targets
@@ -20,18 +23,20 @@ jobs:
       builds: ${{ steps.matrix.outputs.builds }}
       controls: ${{ steps.matrix.outputs.controls }}
     steps:
-      - name: Checkout build branch
+      - name: Checkout the workflow commit
         uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
+      - name: Require the exact dispatch harness
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: bash scripts/check_qualification_harness.sh
       - name: Fetch required source refs
         run: |
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
           if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
                 "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
-            [[ "${GITHUB_REF_NAME}" == "qualification/orion-160-${GITHUB_SHA}/harness" ]]
-            [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA}" ]]
             make prepare-ci-source-refs WRITE=1
           fi
       - name: Derive primary qualification matrix
@@ -71,18 +76,20 @@ jobs:
       max-parallel: 2
       matrix: ${{ fromJSON(needs.matrix.outputs.builds) }}
     steps:
-      - name: Checkout build branch
+      - name: Checkout the workflow commit
         uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
+      - name: Require the exact dispatch harness
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: bash scripts/check_qualification_harness.sh
       - name: Fetch required source refs
         run: |
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
           if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
                 "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
-            [[ "${GITHUB_REF_NAME}" == "qualification/orion-160-${GITHUB_SHA}/harness" ]]
-            [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA}" ]]
             make prepare-ci-source-refs WRITE=1
           fi
       - name: Set up QEMU for buildbox Docker platforms
@@ -142,18 +149,20 @@ jobs:
       matrix:
         track: ${{ fromJSON(needs.matrix.outputs.controls) }}
     steps:
-      - name: Checkout build branch
+      - name: Checkout the workflow commit
         uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
+      - name: Require the exact dispatch harness
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: bash scripts/check_qualification_harness.sh
       - name: Fetch required source refs
         run: |
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
           if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
                 "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
-            [[ "${GITHUB_REF_NAME}" == "qualification/orion-160-${GITHUB_SHA}/harness" ]]
-            [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA}" ]]
             make prepare-ci-source-refs WRITE=1
           fi
       - name: Set up QEMU for buildbox Docker platforms

@@ -38,6 +38,7 @@ permissions:
   contents: read
 
 env:
+  WORKFLOW_SHA: ${{ github.workflow_sha }}
   REPLAY_SOURCE_TARGET: ${{ inputs.replay_source_target }}
   REPLAY_VERSION: ${{ inputs.replay_version }}
   UPSTREAM_REPOSITORY: ${{ inputs.upstream_repository || 'radxa-pkg/edk2-cix' }}
@@ -53,10 +54,14 @@ jobs:
       source_target: ${{ steps.resolve.outputs.source_target }}
 
     steps:
-      - name: Checkout build branch
+      - name: Checkout the workflow commit
         uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 1
+      - name: Require the exact dispatch harness
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: bash scripts/check_qualification_harness.sh
 
       - name: Resolve selected upstream release
         id: resolve
@@ -103,10 +108,14 @@ jobs:
           - O6N
 
     steps:
-      - name: Checkout build branch
+      - name: Checkout the workflow commit
         uses: actions/checkout@v7
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
+      - name: Require the exact dispatch harness
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: bash scripts/check_qualification_harness.sh
 
       - name: Fetch source refs required by the build branch
         shell: bash
@@ -116,8 +125,6 @@ jobs:
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
           if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
                 "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
-            [[ "${GITHUB_REF_NAME}" == "qualification/orion-160-${GITHUB_SHA}/harness" ]]
-            [[ "$(git rev-parse HEAD)" == "${GITHUB_SHA}" ]]
             make prepare-ci-source-refs WRITE=1
           fi
 

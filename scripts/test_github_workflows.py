@@ -2,8 +2,10 @@
 """Regression checks for build-branch GitHub Actions portability."""
 
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 import unittest
 
 
@@ -19,6 +21,39 @@ SOURCE_WORKFLOWS = (
 
 
 class GitHubWorkflowTests(unittest.TestCase):
+    def test_qualification_dispatch_jobs_bind_checkout_and_workflow_sha(self) -> None:
+        for name, jobs in (("supported-firmware.yaml", 3), ("deterministic-replay.yaml", 2)):
+            with self.subTest(workflow=name):
+                workflow = (REPO_ROOT / ".github/workflows" / name).read_text()
+                self.assertIn("WORKFLOW_SHA: ${{ github.workflow_sha }}", workflow)
+                guarded_checkout = re.compile(
+                    r'uses: actions/checkout@v7\n\s+with:\n'
+                    r'\s+ref: \$\{\{ github.sha \}\}\n\s+fetch-depth: [01]\n'
+                    r'\s+- name: Require the exact dispatch harness\n'
+                    r"\s+if: \$\{\{ github.event_name == 'workflow_dispatch' \}\}\n"
+                    r'\s+run: bash scripts/check_qualification_harness.sh'
+                )
+                self.assertEqual(len(guarded_checkout.findall(workflow)), jobs)
+
+    def test_dispatch_harness_guard_rejects_moved_branch_or_workflow(self) -> None:
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True).strip()
+        other = "0" * 40
+        staging = f"qualification/orion-160-{head}/harness"
+        for event, workflow, branch, status in (
+            (head, head, staging, 0),
+            (head, head, "build", 0),
+            (head, other, staging, 2),
+            (other, other, staging, 2),
+            (head, head, f"qualification/orion-160-{other}/harness", 2),
+        ):
+            with self.subTest(event=event, workflow=workflow, branch=branch):
+                result = subprocess.run(
+                    ["bash", "scripts/check_qualification_harness.sh"], cwd=REPO_ROOT,
+                    env={**os.environ, "GITHUB_SHA": event, "WORKFLOW_SHA": workflow, "GITHUB_REF_NAME": branch},
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, status, result.stderr)
+
     def test_docs_runtime_and_modules_are_pinned_together(self) -> None:
         workflow = (REPO_ROOT / ".github/workflows/build-docs.yaml").read_text()
         container = (REPO_ROOT / "docs/scripts/docs-workflow.Dockerfile").read_text()
