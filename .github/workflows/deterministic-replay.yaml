@@ -15,6 +15,11 @@ on:
         type: string
   workflow_dispatch:
     inputs:
+      rolling_experiment:
+        description: Compare the same release package in rolling Bookworm after pinned replay succeeds
+        required: false
+        type: boolean
+        default: false
       replay_source_target:
         description: Source target override. Leave empty for the selected replay version.
         required: false
@@ -89,7 +94,7 @@ jobs:
     name: Replay ${{ matrix.board }}
     needs: resolve-release
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: ${{ inputs.rolling_experiment && 360 || 180 }}
     strategy:
       fail-fast: false
       matrix:
@@ -101,7 +106,7 @@ jobs:
       - name: Checkout build branch
         uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          fetch-depth: 0
 
       - name: Fetch source refs required by the build branch
         shell: bash
@@ -109,6 +114,10 @@ jobs:
           set -euo pipefail
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
+                "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
+            make prepare-ci-source-refs WRITE=1
+          fi
 
       - name: Set up QEMU for replay buildbox
         if: ${{ env.ACT != 'true' }}
@@ -202,6 +211,33 @@ jobs:
             mkdir -p "${artifact_root}/replay"
             cp -a "${replay_root}/." "${artifact_root}/replay/"
           fi
+
+      - name: Compare rolling Bookworm with the pinned control
+        if: ${{ inputs.rolling_experiment }}
+        env:
+          FIRMWARE_BOARD: ${{ matrix.board }}
+          SOURCE_TARGET: ${{ needs.resolve-release.outputs.source_target }}
+          RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
+          RELEASE_PACKAGE: ${{ steps.download.outputs.deb_path }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          make rolling-bookworm-replay V=1 FIRMWARE_BOARD="${FIRMWARE_BOARD}" BUILDBOX_PLATFORM=linux/amd64 \
+            REPLAY_SOURCE_TARGET="${SOURCE_TARGET}" REPLAY_VERSION="${RELEASE_TAG}" REPLAY_INPUT="${RELEASE_PACKAGE}"
+          shopt -s nullglob
+          runs=(.cache/edk2-cix/firmware/buildbox-replay-rolling-bookworm/build-validation/*)
+          [[ ${#runs[@]} == 1 ]]
+          grep -Fx 'replay_exit=0' "${runs[0]}/environment.txt"
+          test -s "${runs[0]}/${FIRMWARE_BOARD}-RELEASE_GCC5-upstream-${RELEASE_TAG}-bookworm-release-compare.json"
+
+      - name: Upload rolling experiment evidence
+        if: ${{ always() && inputs.rolling_experiment && env.ACT != 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: rolling-bookworm-${{ matrix.board }}-${{ needs.resolve-release.outputs.tag }}
+          if-no-files-found: error
+          include-hidden-files: true
+          path: .cache/edk2-cix/firmware/buildbox-replay-rolling-bookworm/build-validation/
 
       - name: Upload replay reports
         if: ${{ always() && env.ACT != 'true' }}
