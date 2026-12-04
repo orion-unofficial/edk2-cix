@@ -295,3 +295,39 @@ This custom-image observation applies only to those two comparisons. The
 separate stock O6 1.3.2 replay stopped when the recorded certificate rejected
 BL33 at the digest check. The first differing BL33 byte was at offset 88.
 Physical boot, cache coherency and SPI-NOR persistence require board evidence.
+
+## Secure-world release gates for the reviewed O6 images
+
+The 1.2.4 and 1.3.2 source-built BL32s above use the same OP-TEE 3.17
+transport tree. Their generated configurations differ only in the input FD
+path. Both enable unbuffered REE-FS TA loading, 32 threads, secure-storage TA
+management, mbedTLS RSA and software AES-GCM. Both linked ELFs contain the
+REE-FS loader, session management, shared-memory cleanup and RSA backend.
+The following upstream corrections remain gates for these images.
+
+| Gate | Upstream evidence |
+| --- | --- |
+| Verify shared TA code before it becomes available to another loader. | [Loader advisory](https://github.com/OP-TEE/optee_os/security/advisories/GHSA-54jj-33v3-rfjm) |
+| Protect sessions during open and close, and bound shared-memory cleanup. | [Session lifetime](https://github.com/OP-TEE/optee_os/security/advisories/GHSA-5q7r-j8cx-5phg), [cleanup bounds](https://github.com/OP-TEE/optee_os/security/advisories/GHSA-65w8-6mrg-52g7) |
+| Check the REE-FS TA version before accepting a secure-storage bootstrap TA. | [Bootstrap version check](https://github.com/OP-TEE/optee_os/security/advisories/GHSA-q4gh-qp34-v4wx) |
+| Enforce the mbedTLS raw RSA input bounds and authenticate the same ciphertext bytes used by AES-GCM decryption. | [RSA bounds](https://github.com/OP-TEE/optee_os/security/advisories/GHSA-gmqx-wv87-4wcp), [AES-GCM correction](https://github.com/OP-TEE/optee_os/security/advisories/GHSA-x5gf-gfcg-g325) |
+
+Use upstream commit `d92053d2b7a00b22c06284de998a94754d881b63` as the
+comparison point for a maintained OP-TEE port. It includes these corrections.
+On 4 December 2026 the 4.11.0 tag lacked the RSA bounds in both operations,
+and upstream had yet to tag 4.12.0. Porting requires requalifying the CIX
+entropy/key services, FF-A handoff, STMM session lifecycle and NOR transport
+on bound signed images. The production selector continues to default to
+vendor trusted firmware. Its OP-TEE security status requires independent
+vendor or binary evidence. [Upstream comparison point](https://github.com/OP-TEE/optee_os/tree/d92053d2b7a00b22c06284de998a94754d881b63)
+
+Both reviewed TF-A sources and linked BL31s also lack three GICv3 corrections.
+They order the EL2/EL1 SRE writes, wait for redistributor writes after disabling
+LPIs, and restore the saved SCR_EL3. Sky1 calls the affected code at CPU
+initialization and power-state transitions. Separate inspection of the pinned
+stock BL31s found the same three instruction sequences on both releases.
+Their SHA-256 hashes are
+`aa083218bd9923e4c96df4a5f5d8a0e97dbcb259ca165319821f66f51f67e3f6`
+(1.2.4) and `331b6e998e0c398a0df307d70135cb7744ca0366baafbb705fca2db863b9247c`
+(1.3.2). Causation of a particular board's deep-resume failure remains
+unverified. [Radxa issue 35 and upstream fixes](https://github.com/radxa/edk2-platforms/issues/35)
