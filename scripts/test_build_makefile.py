@@ -49,6 +49,8 @@ print('fixture helper: ' + script, file=sys.stderr)
             runner = repo / ".cache/buildbox-runner.sh"
             runner.write_text('#!/bin/bash\n[ "$1" != --check-workspace ] || exit 0\nexec "$1" -C "$EDK2_CIX_FIRMWARE_ROOT" "${@:2}"\n')
             runner.chmod(0o755)
+            if target == "deterministic-replay":
+                env["EDK2_CIX_CONTAINER_RUNTIME"] = str(fake_buildbox_engine(repo / ".cache"))
         else:
             env.update(EDK2_CIX_CONTAINER_RUNTIME=str(engine), FIXTURE_REAL_MIRROR="1")
         certs = repo / ".cache/certs"
@@ -165,7 +167,7 @@ print('fixture helper: ' + script, file=sys.stderr)
                 (cache / name).mkdir(parents=True)
                 (cache / name / 'buildbox-name').write_text(f'{name}-fixture\n')
             result = self.run_rendered_fixture(repo, 'deterministic-replay', '0',
-                                               options=(f'FIRMWARE_CACHE_ROOT={cache}',))
+                                               options=(f'FIRMWARE_CACHE_ROOT={cache}', 'BUILDBOX_PLATFORM=linux/amd64'))
             self.assertEqual(result.returncode, 0, result.stderr)
             replay = cache / 'buildbox-replay'
             fields = (repo / '.cache/cache-args').read_text().splitlines()
@@ -173,7 +175,14 @@ print('fixture helper: ' + script, file=sys.stderr)
                 str(replay / 'fiptool/.buildbox-distro'), str(cache / 'build-validation'),
                 str(replay / 'tmp'), str(replay / 'replay/O6-1.3.1'), str(replay),
                 '/hosttmp/ccache', '/hosttmp/ccache-toolchain', str(replay / 'buildbox-name'), '',
+                'edk2-cix-replay-bookworm:20260406-amd64',
             ])
+            self.assertNotIn('fixture standalone image preparation', result.stderr)
+            commands = [json.loads(line) for line in (repo / '.cache/engine.jsonl').read_text().splitlines()]
+            build, = [cmd for cmd in commands if cmd[0] == 'build']
+            self.assertIn('REPLAY_HOST_ARCH=amd64', build)
+            self.assertIn('SNAPSHOT_TIMESTAMP=20260406T235959Z', build)
+            self.assertEqual(Path(build[-1]), (repo / 'containers/replay-bookworm').resolve())
             self.assertTrue((replay / 'locks/repo-build.lock').is_file())
             for name in names:
                 self.assertEqual((cache / name / 'buildbox-name').read_text(), f'{name}-fixture\n')

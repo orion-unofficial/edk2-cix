@@ -56,9 +56,12 @@ def rendering_fixture():
         write_file(repo, "scripts/ensure_build_deps.sh", "    python3\n")
         (repo / "scripts").mkdir(exist_ok=True)
         write_file(repo, "Makefile", """.PHONY: firmware-build firmware-stage zip targz buildbox-firmware-build build-all buildbox-zip buildbox-targz buildbox-firmware-stage deterministic-replay
+deterministic-replay: prepare-replay-buildbox-image
+prepare-replay-buildbox-image:
+\t@printf 'fixture standalone image preparation\\n' >&2
 firmware-build firmware-stage zip targz buildbox-firmware-build build-all buildbox-zip buildbox-targz buildbox-firmware-stage deterministic-replay:
 \t@printf '%s\\n' '$(CURDIR)' '$(MAKECMDGOALS)' '$(V)' '$(SIGNING_CERT_SOURCE_DIR)' > "$(FIXTURE_RESULT)"
-\t@printf '%s\\n' '$(FIPTOOL_DISTRO_STAMP)' '$(FIRMWARE_VALIDATION_REPORT_ROOT)' '$(BUILDBOX_HOST_TMPDIR)' '$(DETERMINISTIC_REPLAY_ROOT)' '$(DETERMINISTIC_REPLAY_MOUNT_ROOT)' '$(CCACHE_DIR)' '$(CCACHE_WRAPPER_ROOT)' '$(EDK2_CIX_BUILDBOX_NAME_FILE)' '$(EDK2_CIX_BUILD_LOCK_ROOT)' > "$(FIXTURE_CACHE_ARGS)"
+\t@printf '%s\\n' '$(FIPTOOL_DISTRO_STAMP)' '$(FIRMWARE_VALIDATION_REPORT_ROOT)' '$(BUILDBOX_HOST_TMPDIR)' '$(DETERMINISTIC_REPLAY_ROOT)' '$(DETERMINISTIC_REPLAY_MOUNT_ROOT)' '$(CCACHE_DIR)' '$(CCACHE_WRAPPER_ROOT)' '$(EDK2_CIX_BUILDBOX_NAME_FILE)' '$(EDK2_CIX_BUILD_LOCK_ROOT)' '$(DETERMINISTIC_REPLAY_IMAGE)' > "$(FIXTURE_CACHE_ARGS)"
 \t@printf 'fixture delegate stderr\\n' >&2
 \t@exit $(FIXTURE_EXIT)
 """)
@@ -85,6 +88,7 @@ firmware-build firmware-stage zip targz buildbox-firmware-build build-all buildb
         shutil.copytree(ROOT / "scripts", repo / "scripts", dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy2(ROOT / "Makefile", repo / "Makefile")
+        shutil.copytree(ROOT / "containers/replay-bookworm", repo / "containers/replay-bookworm")
         commit_all(repo, "record build harness in disposable repository")
         yield repo
     finally:

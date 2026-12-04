@@ -114,101 +114,99 @@ jobs:
         if: ${{ env.ACT != 'true' }}
         uses: docker/setup-qemu-action@v4
 
-      - name: Render replay-capable firmware tree
-        id: render
-        env:
-          EDK2_CIX_WORKTREE_NAMESPACE: replay-${{ matrix.board }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          worktree="$(
-            RELEASE="${{ needs.resolve-release.outputs.source_target }}" \
-              python3 scripts/render_release_branch.py \
-                --ensure-worktree \
-                --print-worktree
-          )"
-          echo "FIRMWARE_WORKTREE=${worktree}" >>"${GITHUB_ENV}"
-          echo "FIRMWARE_CACHE=${PWD}/.cache/edk2-cix/firmware" >>"${GITHUB_ENV}"
-          buildbox_name_file="${PWD}/.cache/edk2-cix/firmware/buildbox-replay/buildbox-name"
-          echo "EDK2_CIX_BUILDBOX_NAME_FILE=${buildbox_name_file}" >>"${GITHUB_ENV}"
-
-      - name: Check offline audit baseline schema
-        run: python3 "${FIRMWARE_WORKTREE}/scripts/test_offline_audit_baselines.py"
-
       - name: Download upstream release package
         id: download
+        env:
+          ASSET_NAME: ${{ needs.resolve-release.outputs.asset_name }}
+          ASSET_URL: ${{ needs.resolve-release.outputs.asset_download_url }}
         shell: bash
         run: |
           set -euo pipefail
-          deb_path="${RUNNER_TEMP}/${{ needs.resolve-release.outputs.asset_name }}"
+          deb_path="${RUNNER_TEMP}/${ASSET_NAME}"
           curl \
             --fail \
             --location \
             --retry 5 \
             --retry-delay 2 \
-            "${{ needs.resolve-release.outputs.asset_download_url }}" \
+            "${ASSET_URL}" \
             --output "${deb_path}"
           echo "deb_path=${deb_path}" >>"${GITHUB_OUTPUT}"
 
       - name: Run deterministic replay
+        id: replay
+        env:
+          EDK2_CIX_WORKTREE_NAMESPACE: replay-${{ matrix.board }}
+          FIRMWARE_BOARD: ${{ matrix.board }}
+          SOURCE_TARGET: ${{ needs.resolve-release.outputs.source_target }}
+          RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
+          RELEASE_PACKAGE: ${{ steps.download.outputs.deb_path }}
         shell: bash
         run: |
           set -euo pipefail
-          replay_key="${{ matrix.board }}-${{ needs.resolve-release.outputs.tag }}"
-          python3 scripts/validate_bootloader1.py --worktree "${FIRMWARE_WORKTREE}" \
-            --phase inputs --board "${{ matrix.board }}" --artefact-mode upstream \
-            --report .cache/edk2-cix/qualification/bootloader1-validation.json
-          EDK2_CIX_BUILD_LOCK_ROOT="${FIRMWARE_CACHE}/buildbox-replay/locks" \
-            scripts/with_repo_lock.sh env -u EDK2_CIX_BUILD_LOCK_ROOT EDK2_CIX_REPO_LOCK_HELD=0 \
-            make -C "${FIRMWARE_WORKTREE}" deterministic-replay V=1 \
-            FIRMWARE_BOARD="${{ matrix.board }}" \
+          make deterministic-replay V=1 \
+            FIRMWARE_BOARD="${FIRMWARE_BOARD}" \
             FIRMWARE_DISTRO=bookworm \
             BUILDBOX_PLATFORM=linux/amd64 \
-            BUILDBOX_HOST_TMPDIR="${FIRMWARE_CACHE}/buildbox-replay/tmp" \
-            CCACHE_DIR="/hosttmp/ccache" \
-            CCACHE_WRAPPER_ROOT="/hosttmp/ccache-toolchain" \
-            CIX_RELEASE_CACHE_ROOT="/hosttmp/cix-release" \
-            FIPTOOL_DISTRO_STAMP="${FIRMWARE_CACHE}/buildbox-replay/fiptool/.buildbox-distro" \
-            DETERMINISTIC_REPLAY_ROOT="${FIRMWARE_CACHE}/buildbox-replay/replay/${replay_key}" \
-            DETERMINISTIC_REPLAY_MOUNT_ROOT="${FIRMWARE_CACHE}/buildbox-replay" \
-            REPLAY_VERSION="${{ needs.resolve-release.outputs.tag }}" \
-            REPLAY_INPUT="${{ steps.download.outputs.deb_path }}"
-          python3 scripts/validate_bootloader1.py --worktree "${FIRMWARE_WORKTREE}" \
-            --phase outputs --board "${{ matrix.board }}" --artefact-mode upstream \
-            --report .cache/edk2-cix/qualification/bootloader1-validation.json
+            REPLAY_SOURCE_TARGET="${SOURCE_TARGET}" \
+            REPLAY_VERSION="${RELEASE_TAG}" \
+            REPLAY_INPUT="${RELEASE_PACKAGE}" \
+            REPLAY_CHECK_BASELINES=1 \
+            REPLAY_WORKTREE_FILE="${RUNNER_TEMP}/replay-worktree" \
+            REPLAY_BL1_REPORT="${RUNNER_TEMP}/bootloader1-validation.json"
 
       - name: Collect replay reports
         if: always()
+        env:
+          REPLAY_OUTCOME: ${{ steps.replay.outcome }}
+          FIRMWARE_BOARD: ${{ matrix.board }}
+          RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "${FIRMWARE_CACHE:-}" || -z "${FIRMWARE_WORKTREE:-}" ]]; then
-            echo "Replay render did not complete; no reports were available to collect." \
-              >>"${GITHUB_STEP_SUMMARY}"
-            exit 0
+          artifact_root="${RUNNER_TEMP}/ci-artifacts/${FIRMWARE_BOARD}"
+          cache_root=".cache/edk2-cix/firmware"
+          replay_root="${cache_root}/buildbox-replay/replay"
+          report_stem="${FIRMWARE_BOARD}-RELEASE_GCC5-upstream-${RELEASE_TAG}-bookworm"
+          comparison="${cache_root}/build-validation/${report_stem}-release-compare.json"
+          bl1_report="${RUNNER_TEMP}/bootloader1-validation.json"
+          if [[ ! -s "${RUNNER_TEMP}/replay-worktree" ]]; then
+            echo "Replay render did not complete." >>"${GITHUB_STEP_SUMMARY}"
+            exit 1
           fi
-          artifact_root="${RUNNER_TEMP}/ci-artifacts/${{ matrix.board }}"
+          FIRMWARE_WORKTREE="$(cat "${RUNNER_TEMP}/replay-worktree")"
           report_root="${FIRMWARE_WORKTREE}/build-validation"
-          mkdir -p "${artifact_root}"
-          if [[ -f .cache/edk2-cix/qualification/bootloader1-validation.json ]]; then
-            cp .cache/edk2-cix/qualification/bootloader1-validation.json "${artifact_root}/"
+          if [[ "${REPLAY_OUTCOME}" == success ]]; then
+            test -s "${bl1_report}"
+            test -s "${comparison}"
+            test -s "${report_root}/${report_stem}.json"
+            test -s "${report_root}/${report_stem}-rebuilt-acpi.json"
+            test -d "${replay_root}/${FIRMWARE_BOARD}-${RELEASE_TAG}"
+          fi
+          mkdir -p "${artifact_root}/build-validation"
+          if [[ -f "${bl1_report}" ]]; then
+            cp "${bl1_report}" "${artifact_root}/"
           fi
           if [[ -d "${report_root}" ]]; then
-            cp -a "${report_root}" "${artifact_root}/build-validation"
+            cp -a "${report_root}/." "${artifact_root}/build-validation/"
+          fi
+          if [[ -f "${comparison}" ]]; then
+            cp "${comparison}" "${artifact_root}/build-validation/"
+          fi
+          if [[ -s "${comparison}" || -d "${report_root}" ]]; then
             python3 "${FIRMWARE_WORKTREE}/scripts/summarize_validation_reports.py" \
-              --report-root "${report_root}" \
-              --heading "Validation reports for ${{ matrix.board }} / ${{ needs.resolve-release.outputs.tag }}" \
+              --report-root "${artifact_root}/build-validation" \
+              --heading "Validation reports for ${FIRMWARE_BOARD} / ${RELEASE_TAG}" \
               >>"${GITHUB_STEP_SUMMARY}"
           fi
-          if [[ -d "${FIRMWARE_CACHE}/buildbox-replay/replay" ]]; then
+          if [[ -d "${replay_root}" ]]; then
             mkdir -p "${artifact_root}/replay"
-            cp -a "${FIRMWARE_CACHE}/buildbox-replay/replay/." "${artifact_root}/replay/"
+            cp -a "${replay_root}/." "${artifact_root}/replay/"
           fi
 
       - name: Upload replay reports
         if: ${{ always() && env.ACT != 'true' }}
         uses: actions/upload-artifact@v7
         with:
-          if-no-files-found: warn
+          if-no-files-found: error
           name: deterministic-replay-${{ matrix.board }}-${{ needs.resolve-release.outputs.tag }}
           path: ${{ runner.temp }}/ci-artifacts/**

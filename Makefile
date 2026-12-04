@@ -97,6 +97,9 @@ REPLAY_DOWNLOAD ?= 1
 REPLAY_INPUT ?=
 REPLAY_BUILD_OPTIONS ?=
 REPLAY_BUILD_DATE ?=
+REPLAY_WORKTREE_FILE ?=
+REPLAY_BL1_REPORT ?=
+REPLAY_CHECK_BASELINES ?= 0
 # Load these small policy fields once, only when a consuming target needs them.
 POLICY_RELEASE_DEFAULTS = $(eval POLICY_RELEASE_DEFAULTS := $(shell $(PYTHON) scripts/build_profiles.py --print-policy-defaults))$(POLICY_RELEASE_DEFAULTS)
 REPLAY_VERSION ?= $(word 1,$(POLICY_RELEASE_DEFAULTS))
@@ -640,6 +643,7 @@ deterministic-replay:
 	@set -eu; \
 	printf '[replay] Preparing replay-capable source target: %s\n' "$(REPLAY_SOURCE_TARGET)" >&2; \
 	if [ "$(FIRST_OUTPUT_PROBE)" = "1" ]; then exit 0; fi; \
+	if [ -n "$(REPLAY_WORKTREE_FILE)" ]; then : >"$(REPLAY_WORKTREE_FILE)"; fi; \
 	cache_root="$(FIRMWARE_CACHE_ROOT)"; \
 	mkdir -p "$$cache_root"; \
 	cache_root="$$(cd "$$cache_root" && pwd -P)"; \
@@ -650,7 +654,9 @@ deterministic-replay:
 	replay_version="$(REPLAY_VERSION)"; \
 	mkdir -p "$$buildbox_root" "$$cache_root/replay/downloads"; \
 	wt="$$(DEBUG="$(DEBUG)" RELEASE="$(REPLAY_SOURCE_TARGET)" V="$(V)" $(PYTHON) scripts/render_release_branch.py --ensure-worktree --print-worktree --v "$(V)")"; \
-	$(call check_bootloader1,inputs,deterministic-replay,upstream,); \
+	if [ -n "$(REPLAY_WORKTREE_FILE)" ]; then printf '%s\n' "$$wt" >"$(REPLAY_WORKTREE_FILE)"; fi; \
+	if [ "$(REPLAY_CHECK_BASELINES)" = 1 ]; then $(PYTHON) "$$wt/scripts/test_offline_audit_baselines.py"; fi; \
+	$(call check_bootloader1,inputs,deterministic-replay,upstream,) $(if $(strip $(REPLAY_BL1_REPORT)),--report "$(REPLAY_BL1_REPORT)"); \
 	if [ -n "$$replay_input" ]; then \
 		replay_input="$$( $(PYTHON) -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).expanduser().resolve())' "$$replay_input" )"; \
 	elif [ "$(REPLAY_DOWNLOAD)" != "0" ]; then \
@@ -682,25 +688,11 @@ deterministic-replay:
 	replay_key="$(FIRMWARE_BOARD)-$${replay_version:-manual}"; \
 	printf '[replay] Running deterministic replay in %s with cache %s\n' "$$wt" "$$buildbox_root" >&2; \
 	EDK2_CIX_BUILD_LOCK_ROOT="$$buildbox_root/locks" \
-	EDK2_CIX_BUILDBOX_NAME_FILE="$$buildbox_root/buildbox-name" \
-	scripts/with_repo_lock.sh env -u EDK2_CIX_BUILD_LOCK_ROOT EDK2_CIX_REPO_LOCK_HELD=0 $(MAKE) --no-print-directory -C "$$wt" deterministic-replay V="$(V)" \
-		FIRMWARE_BOARD="$(FIRMWARE_BOARD)" \
-		FIRMWARE_TARGET="$(FIRMWARE_TARGET)" \
-		FIRMWARE_DISTRO="$(if $(strip $(FIRMWARE_DISTRO)),$(FIRMWARE_DISTRO),bookworm)" \
-		BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" \
-		BUILDBOX_HOST_TMPDIR="$$buildbox_root/tmp" \
-		CCACHE_DIR="/hosttmp/ccache" \
-		CCACHE_WRAPPER_ROOT="/hosttmp/ccache-toolchain" \
-		CIX_RELEASE_CACHE_ROOT="/hosttmp/cix-release" \
-		FIPTOOL_DISTRO_STAMP="$$buildbox_root/fiptool/.buildbox-distro" \
-		FIRMWARE_VALIDATION_REPORT_ROOT="$$cache_root/build-validation" \
-		DETERMINISTIC_REPLAY_ROOT="$$buildbox_root/replay/$$replay_key" \
-		DETERMINISTIC_REPLAY_MOUNT_ROOT="$$buildbox_root" \
-		REPLAY_VERSION="$$replay_version" \
-		REPLAY_INPUT="$$replay_input" \
-		REPLAY_BUILD_OPTIONS="$$replay_build_options" \
-		REPLAY_BUILD_DATE="$$replay_build_date"; \
-	$(call check_bootloader1,outputs,deterministic-replay,upstream,); \
+	scripts/with_repo_lock.sh $(MAKE) --no-print-directory __locked-replay \
+		LOCKED_WORKTREE="$$wt" LOCKED_FIRMWARE_CACHE="$$cache_root" LOCKED_REPLAY_BUILDBOX="$$buildbox_root" \
+		LOCKED_REPLAY_ROOT="$$buildbox_root/replay/$$replay_key" REPLAY_INPUT="$$replay_input" \
+		REPLAY_BUILD_OPTIONS="$$replay_build_options" REPLAY_BUILD_DATE="$$replay_build_date"; \
+	$(call check_bootloader1,outputs,deterministic-replay,upstream,) $(if $(strip $(REPLAY_BL1_REPORT)),--report "$(REPLAY_BL1_REPORT)"); \
 	DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/mirror_build_outputs.py \
 		--repo-root "$(CURDIR)" \
 		--worktree "$$wt" \
@@ -711,6 +703,40 @@ deterministic-replay:
 		--firmware-target "$(FIRMWARE_TARGET)" \
 		--artefact-mode "upstream" \
 		--v "$(V)"
+
+# The retained Makefile still prepares its own image for standalone use.
+# The host has already prepared it, so skip only that prerequisite.
+.PHONY: __locked-replay
+__locked-replay:
+	@set -eu; \
+	scripts/with_repo_lock.sh --held; \
+	buildbox_root="$(LOCKED_REPLAY_BUILDBOX)"; \
+	distro="$(or $(strip $(FIRMWARE_DISTRO)),bookworm)"; \
+	if [ "$$distro" = bookworm ]; then \
+		image="$$(EDK2_CIX_VERBOSE="$(V)" EDK2_CIX_BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" scripts/ensure_replay_buildbox_image.sh)"; \
+		set -- -o prepare-replay-buildbox-image "DETERMINISTIC_REPLAY_IMAGE=$$image"; \
+	else \
+		set --; \
+	fi; \
+	EDK2_CIX_BUILDBOX_NAME_FILE="$$buildbox_root/buildbox-name" \
+	env -u EDK2_CIX_BUILD_LOCK_ROOT EDK2_CIX_REPO_LOCK_HELD=0 \
+	$(MAKE) --no-print-directory -C "$(LOCKED_WORKTREE)" "$$@" deterministic-replay V="$(V)" \
+		FIRMWARE_BOARD="$(FIRMWARE_BOARD)" \
+		FIRMWARE_TARGET="$(FIRMWARE_TARGET)" \
+		FIRMWARE_DISTRO="$$distro" \
+		BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" \
+		BUILDBOX_HOST_TMPDIR="$$buildbox_root/tmp" \
+		CCACHE_DIR="/hosttmp/ccache" \
+		CCACHE_WRAPPER_ROOT="/hosttmp/ccache-toolchain" \
+		CIX_RELEASE_CACHE_ROOT="/hosttmp/cix-release" \
+		FIPTOOL_DISTRO_STAMP="$$buildbox_root/fiptool/.buildbox-distro" \
+		FIRMWARE_VALIDATION_REPORT_ROOT="$(LOCKED_FIRMWARE_CACHE)/build-validation" \
+		DETERMINISTIC_REPLAY_ROOT="$(LOCKED_REPLAY_ROOT)" \
+		DETERMINISTIC_REPLAY_MOUNT_ROOT="$$buildbox_root" \
+		REPLAY_VERSION="$(REPLAY_VERSION)" \
+		REPLAY_INPUT="$(REPLAY_INPUT)" \
+		REPLAY_BUILD_OPTIONS="$(REPLAY_BUILD_OPTIONS)" \
+		REPLAY_BUILD_DATE="$(REPLAY_BUILD_DATE)"
 
 install:
 	$(call run_release_make,buildbox-firmware-stage,install)

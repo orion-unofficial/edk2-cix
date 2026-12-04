@@ -151,9 +151,10 @@ make deterministic-replay FIRMWARE_BOARD=O6N
 ```
 
 By default, this reads the upstream replay version from `config/policies.json`,
-renders `edk2-202208/radxa-<version>`, and downloads its release package from
-`radxa-pkg/edk2-cix`, and delegates to the rendered firmware tree's strict
-byte-identical replay target. To replay a package you already have, pass
+renders `edk2-202208/radxa-<version>`, downloads the release package from
+`radxa-pkg/edk2-cix`, and prepares the pinned Bookworm container before running
+the rendered firmware tree's strict byte comparison. The same top-level target
+runs in CI. To replay a package you already have, pass
 `REPLAY_INPUT=/path/to/edk2-cix_<version>_all.deb` and set `REPLAY_VERSION=<version>`
 when selecting an older release. For a raw `cix_flash_all.bin`, also pass `REPLAY_BUILD_OPTIONS=/path/to/BuildOptions`
 when available.

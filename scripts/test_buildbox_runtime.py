@@ -38,7 +38,9 @@ log = Path(__file__).with_name("engine.jsonl")
 with log.open("a") as f:
     print(json.dumps(args), file=f)
 state = json.loads(state_file.read_text()) if state_file.exists() else {}
-if args[:2] == ["image", "inspect"]:
+if args[0] == "build":
+    sys.exit(0)
+elif args[:2] == ["image", "inspect"]:
     print("fixture-image")
 elif args[:2] == ["container", "inspect"]:
     sys.exit(0 if args[-1] in state else 1)
