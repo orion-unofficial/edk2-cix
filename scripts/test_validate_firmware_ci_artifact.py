@@ -82,6 +82,13 @@ class FirmwareEvidenceTests(unittest.TestCase):
         self.chain.unlink()
         self.assertFalse(self.validate()["firmware_chain_verified"])
 
+    def test_point_tag_selects_its_own_output_directory(self):
+        self.fixture()
+        (self.output / "edk2-202208").rename(self.output / "edk2-202508.01")
+        target = RELEASE.replace("202208", "202508.01")
+        receipt = evidence.validate(self.output, target, BOARD, *self.flags)
+        self.assertTrue(receipt["image"].startswith(target + "/"))
+
     def test_rejects_missing_chain_for_cix_signed_even_with_a_verified_bl1(self):
         self.fixture(fixes=True, cix=True)
         with self.assertRaisesRegex(ReconstructionError, "exactly one firmware-chain"):

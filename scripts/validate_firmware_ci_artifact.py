@@ -21,7 +21,7 @@ FLASH_SIZE = 8 * 1024 * 1024
 MAX_REPORT_SIZE = 1024 * 1024
 FULL_IMAGE = "cix_flash_all.bin"
 VERSION_MAGIC = b"$UEFI_FIRMWARE$\x00\x01"
-RELEASE = re.compile(r"edk2-(\d{6})/radxa-(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?)/unofficial")
+RELEASE = re.compile(r"edk2-(\d{6}(?:\.\d+)?)/radxa-(\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?)/unofficial")
 
 
 def require(condition: bool, message: str) -> None:

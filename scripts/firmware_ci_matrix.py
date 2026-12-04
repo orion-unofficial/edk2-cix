@@ -9,7 +9,7 @@ from pathlib import Path
 
 from reconstruction_common import (
     ReconstructionError, main_wrapper, matrix_release_branches, source_target_name,
-    release_entries, unofficial_line_policies,
+    release_entries, unofficial_line_policies, version_key,
 )
 from validate_release_inputs import validate_inputs
 
@@ -59,7 +59,8 @@ def validate_stock_entry(entry: dict, baseline: str, version: str) -> None:
 
 
 def firmware_matrix(targets: list[str], radxa_releases: list[str],
-                    edk2_releases: list[str], boards: list[str]) -> dict:
+                    edk2_releases: list[str], boards: list[str],
+                    full_option_targets: set[str] | None = None) -> dict:
     """Cover every requested primary tuple; missing inputs must fail visibly."""
     requested = {f"edk2-{edk2}/radxa-{radxa}/unofficial"
                  for edk2 in edk2_releases for radxa in radxa_releases}
@@ -79,23 +80,45 @@ def firmware_matrix(targets: list[str], radxa_releases: list[str],
         for board in boards
         for fixes in (False, True)
         for experimental in (False, True)
+        if full_option_targets is None or release in full_option_targets or (fixes and experimental)
     ]
     if len(include) > 256:
         raise ValueError("firmware matrix exceeds 256 jobs; shard it without dropping source targets")
     return {"include": include}
 
 
+def campaign_shard(targets: list[str], policy: dict, supported: list[str], selected: str) -> dict:
+    """Build both boards for every Radxa version and exercise every primary boundary option."""
+    if selected not in supported:
+        raise ValueError(f"unknown EDK2 qualification shard: {selected}")
+    primary_edk2, primary_radxa = qualification_releases(policy)
+    qualification = policy["firmware_qualification_policy"]
+    boundaries = {*primary_edk2, supported[-1]}
+    full = {f"edk2-{selected}/radxa-{version}/unofficial" for version in primary_radxa
+            if selected in boundaries}
+    return firmware_matrix(targets, qualification["stock_radxa_releases"], [selected],
+                           qualification["boards"], full)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--stock", action="store_true", help="Enumerate maintained vendor replays")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--edk2-release", help="Qualify one EDK2 release on every maintained Radxa version")
+    group.add_argument("--stock", action="store_true", help="Enumerate maintained vendor replays")
     args = parser.parse_args()
     policy = json.loads((ROOT / "config/policies.json").read_text())
     qualification = policy["firmware_qualification_policy"]
     branches, _ = matrix_release_branches(ROOT)
     targets = [source_target_name(branch) for branch in branches]
     edk2, radxa = qualification_releases(policy)
-    matrix = (stock_matrix(targets, policy) if args.stock else
-              firmware_matrix(targets, radxa, edk2, qualification["boards"]))
+    if args.edk2_release:
+        records = json.loads((ROOT / "config/refs-edk2.json").read_text())["releases"]
+        supported = sorted((r["edk2_ref"].removeprefix("edk2-stable") for r in records), key=version_key)
+        matrix = campaign_shard(targets, policy, supported, args.edk2_release)
+    elif args.stock:
+        matrix = stock_matrix(targets, policy)
+    else:
+        matrix = firmware_matrix(targets, radxa, edk2, qualification["boards"])
     entries = {source_target_name(branch): entry for branch, entry in release_entries(ROOT).items()}
     if args.stock:
         for row in matrix["include"]:
