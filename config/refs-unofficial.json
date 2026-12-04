@@ -1827,6 +1827,22 @@
       "type": "unofficial-release-checkpoint"
     },
     {
+      "edk2_base": "edk2-stable202508.01",
+      "from_edk2_base": "edk2-stable202508",
+      "immutable": true,
+      "line": "1.3",
+      "object_id": "398903d4c4d0088f686d9ebbae89821cd1f017ab",
+      "previous_radxa_source_object_id": "0e308e72e22ee5625d7d03db66e2358c8c5611fd",
+      "previous_unofficial_object_id": "fe68a5765abbf70bf04b1a4300c693fc7b8ef944",
+      "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202508",
+      "radxa_release": "1.3.2",
+      "radxa_source_object_id": "ec2e4fe7cd7b1a504cd7969fea00df6af856d6ef",
+      "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202508.01",
+      "ref": "source/unofficial/1.3.2/edk2-stable202508.01",
+      "tree_id": "d9d18e375bdba48cc4845d19be02b27423f8ce68",
+      "type": "unofficial-release-checkpoint"
+    },
+    {
       "edk2_base": "edk2-stable202608",
       "immutable": true,
       "line": "1.3",
@@ -2061,6 +2077,22 @@
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202508",
       "ref": "source/unofficial/1.3.3/edk2-stable202508",
       "tree_id": "336df16b9e8f99c402a3f430ec1ee690a86eaeb2",
+      "type": "unofficial-release-checkpoint"
+    },
+    {
+      "edk2_base": "edk2-stable202508.01",
+      "from_edk2_base": "edk2-stable202508",
+      "immutable": true,
+      "line": "1.3",
+      "object_id": "f7e2983fa16dd32425d1ea01a3a72c25b60aa183",
+      "previous_radxa_source_object_id": "1a15e60f5a92dee24749be626df348b5f2a3d1dd",
+      "previous_unofficial_object_id": "a593675ff4fd91fbf3348173fc997cb3254919ac",
+      "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202508",
+      "radxa_release": "1.3.3",
+      "radxa_source_object_id": "0185b086e4aa8bbd4c972525f577cd3873e639cf",
+      "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202508.01",
+      "ref": "source/unofficial/1.3.3/edk2-stable202508.01",
+      "tree_id": "4c2cf7baeaea024242cac086e8faa04b346c1ba1",
       "type": "unofficial-release-checkpoint"
     },
     {
