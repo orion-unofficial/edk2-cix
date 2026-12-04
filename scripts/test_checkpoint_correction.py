@@ -120,6 +120,9 @@ class CheckpointCorrectionTests(unittest.TestCase):
 
     def test_radxa_port_preserves_original_provenance_and_ancestry(self) -> None:
         record = self.radxa_port_fixture()
+        predecessor = record["ported_from"]
+        git(self.repo, "update-ref", f"refs/remotes/origin/{predecessor}", self.old)
+        git(self.repo, "branch", "-D", predecessor)
         integrate_checkpoint_correction(self.repo, self.args, radxa_port=True)
         corrected = json.loads(self.manifest.read_text())["refs"][0]
         self.assertEqual(corrected, {
