@@ -63,11 +63,37 @@ it must not invent contiguous memory across the gap.
 
 ## Setup state and boot diagnostics
 
-Custom setup initialization checks variable sizes and read errors before using
-or overwriting stored data. Recognized older layouts preserve their saved
-prefixes; unknown larger schemas and device errors do not silently overwrite
-settings. The CPU-idle migration commits setup before its completion marker and
-retries failed writes on a later boot.
+The corrected 1.2.4, 1.3.2 and 1.3.3 Unofficial initializers accept the current
+`PlatformSetupVar` (234 bytes on 1.2.4, 238 on 1.3.x) and the five-byte
+`NetworkStackVar`. A missing variable receives defaults. Earlier platform
+records inserted fields within the packed structure. Two 221-byte releases
+even disagree on the last byte (GPU maximum frequency or EC fan mode). The
+222- and 224-byte records have distinct lengths in the retained sources, but
+neither is a prefix of the current structure. The initializers preserve these
+older records for explicit recovery. A 1.2.4 RTC power failure still resets
+recognized platform and network records to defaults. It cannot override a
+size or read error. The CPU-idle migration writes Setup before its completion
+marker and retries a failed write on a later boot.
+
+A stock 1.2.4, 1.3.2 or 1.3.3 installation can carry a two-byte `RadxaSetupVar`
+(UFS power and SCMI). An older stock release used the same name, GUID and
+length for CPU frequency and boost settings. Three-byte records have a
+similar conflict. The corrected initializer returns `EFI_COMPROMISED_DATA`
+and preserves the variable without installing its ready protocol. It upgrades
+the verified eight-byte Unofficial layout by retaining every saved byte and appending the vendor ACPI thermal default. The current
+nine-byte record needs no rewrite.
+
+If initialization stops after an upgrade, retain the firmware identity and a
+backup of the variable with its name, GUID, attributes and raw bytes before
+saving any changes in Setup. These variables have boot-service access only,
+so capture them in the pre-boot environment. The known prior firmware can
+interpret its own settings. If the operator
+chooses fresh defaults, separately authorize removal of the affected variable
+through a verified recovery environment. At the next initialization the
+corrected firmware recreates that variable. Re-enter settings using their
+names on the target firmware. Preserve the rest of the variable store,
+including Secure Boot keys and boot entries. This recovery route still needs
+board qualification.
 
 Those repairs do not establish the cause of the reported intermittent BDS hang.
 The [ACPI and BDS guide](acpi-upgrade-coverage.md#intermittent-bds-hang) describes

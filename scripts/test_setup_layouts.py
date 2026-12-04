@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise the 1.3.3 variable initializers with their actual packed layouts."""
+"""Exercise the corrected variable initializers with their actual packed layouts."""
 import os
 from pathlib import Path
 import unittest
@@ -12,15 +12,23 @@ ROOT = Path(__file__).resolve().parents[1]
 RADXA = "edk2-platforms/Platform/Radxa/Platforms/CIX/Sky1/"
 
 
-def source(path):
+def source(ref, path):
     if local := os.environ.get("SOURCE_TEST_ROOT"):
         return (Path(local) / path).read_text()
-    ref = os.environ.get("SOURCE_TEST_REF", "source/unofficial/1.3.3/edk2-stable202608")
     return show_file(ROOT, ref, path).decode()
 
 
 class SetupLayoutTests(unittest.TestCase):
     def test_only_identified_layouts_are_consumed(self):
+        ref = os.environ.get("SOURCE_TEST_REF")
+        if ref or os.environ.get("SOURCE_TEST_ROOT"):
+            self.check_layout(ref)
+            return
+        for release in ("1.2.4", "1.3.2", "1.3.3"):
+            with self.subTest(release=release):
+                self.check_layout(f"source/unofficial/{release}/edk2-stable202608")
+
+    def check_layout(self, ref):
         code = r"""
 #include <assert.h>
 #include <stddef.h>
@@ -60,15 +68,17 @@ typedef uint32_t UINT32;
 typedef uint64_t UINT64;
 typedef uint8_t BOOLEAN;
 """
-        code += source("src/edk2-platforms/Platform/CIX/Sky1/Include/PlatformSetupVar.h")
-        code += source("src/edk2/NetworkPkg/Include/Guid/NetworkStackSetup.h")
-        code += source("custom/overlay/" + RADXA + "Include/RadxaSetupVar.h")
+        code += source(ref, "src/edk2-platforms/Platform/CIX/Sky1/Include/PlatformSetupVar.h")
+        code += source(ref, "src/edk2/NetworkPkg/Include/Guid/NetworkStackSetup.h")
+        code += source(ref, "custom/overlay/" + RADXA + "Include/RadxaSetupVar.h")
         code += r"""
 EFI_GUID gPlatformSetupVariableGuid, gEfiNetworkStackSetupGuid, gRadxaSetupVariableGuid;
 static CHAR16 *product;
 static UINTN stored_size, capacity;
 static EFI_STATUS read_status, write_status;
 static unsigned writes, migrations, protocols;
+static unsigned rtc_failure;
+#define IsRtcPowerfailure() rtc_failure
 static UINT8 saved[sizeof(PLATFORM_SETUP_DATA)];
 
 static void ConstructSetupVariable(PLATFORM_SETUP_DATA *setup) { setup->StateAfterG3=1; }
@@ -96,10 +106,10 @@ static struct { EFI_STATUS (*GetVariable)(const CHAR16*,EFI_GUID*,void*,UINTN*,v
                 EFI_STATUS (*SetVariable)(const CHAR16*,EFI_GUID*,UINT32,UINTN,void*); } rt={get,set}, *gRT=&rt;
 static struct { EFI_STATUS (*InstallMultipleProtocolInterfaces)(EFI_HANDLE*,EFI_GUID*,void*,void*); } bs={install}, *gBS=&bs;
 """
-        cix = source(SOURCE)
+        cix = source(ref, SOURCE)
         for initializer in ("PlatformSetupVariableInit", "NetworkStackVariableInit"):
             code += function(cix, initializer)
-        radxa = source("custom/overlay/" + RADXA + "Drivers/RadxaSetupVariableInitDxe/RadxaSetupVariableInitDxe.c")
+        radxa = source(ref, "custom/overlay/" + RADXA + "Drivers/RadxaSetupVariableInitDxe/RadxaSetupVariableInitDxe.c")
         for name in ("ApplyBoardDeviceModelDefaults", "RadxaSetupVariableInitDxeEntry"):
             code += function(radxa, name)
         code += r"""
@@ -111,7 +121,7 @@ static void reset(UINTN n, EFI_STATUS status) {
 int main(void) {
   EFI_STATUS (*init[])(void)={PlatformSetupVariableInit,NetworkStackVariableInit,board};
   UINTN sizes[]={sizeof(PLATFORM_SETUP_DATA),sizeof(NETWORK_STACK),sizeof(RADXA_SETUP_DATA)};
-  assert(sizes[0]==0xee && sizes[1]==5 && sizes[2]==9);
+  assert((sizes[0]==0xea || sizes[0]==0xee) && sizes[1]==5 && sizes[2]==9);
   for (unsigned k=0;k<3;k++) {
     product=L"Radxa Orion O6"; capacity=sizes[k];
     for (UINTN n=0;n<=capacity+1;n++) {
@@ -127,12 +137,22 @@ int main(void) {
         assert(init[k]()==EFI_DEVICE_ERROR && writes==1 && protocols==0);
       } else {
         assert(init[k]()==EFI_COMPROMISED_DATA && !writes && !migrations && !protocols);
+        rtc_failure=1;
+        reset(n,EFI_SUCCESS);
+        assert(init[k]()==EFI_COMPROMISED_DATA && !writes && !migrations && !protocols);
+        rtc_failure=0;
       }
     }
+    rtc_failure=1;
+    reset(capacity,EFI_SUCCESS);
+    assert(init[k]()==EFI_SUCCESS && writes==(sizes[0]==0xea && k<2));
+    if (writes && k==0) assert(saved[0]==0 && saved[offsetof(PLATFORM_SETUP_DATA,StateAfterG3)]==1);
+    if (writes && k==1) for (UINTN i=0;i<capacity;i++) assert(saved[i]==1);
     for (EFI_STATUS status=EFI_BUFFER_TOO_SMALL;status<=EFI_DEVICE_ERROR;status++) {
       reset(capacity+100,status);
       assert(init[k]()==status && !writes && !migrations && !protocols);
     }
+    rtc_failure=0;
     reset(capacity+100,EFI_NOT_FOUND);
     assert(init[k]()==EFI_SUCCESS && writes==1 && migrations==(k==0) && protocols==(k==2));
     if (k==0) assert(saved[offsetof(PLATFORM_SETUP_DATA,StateAfterG3)]==1 && saved[0]==0);
