@@ -9,18 +9,15 @@ import sys
 import tempfile
 
 
-def command(args, cwd):
+SCRIPTS = Path(__file__).resolve().parent
+
+
+def command(args):
     if 'buildbox-ccache-stats' in args:
         values = dict(arg.split('=', 1) for arg in args if '=' in arg and not arg.startswith('-'))
         if values.get('CCACHE_STATS_FORMAT', 'json') != 'json':
             raise ValueError('the internal buildbox Make bridge supports JSON cache statistics')
-        directory = Path(cwd)
-        for index, arg in enumerate(args):
-            if arg in ('-C', '--directory'):
-                directory /= args[index + 1]
-            elif arg.startswith('--directory='):
-                directory /= arg.split('=', 1)[1]
-        result = [sys.executable, str(directory / 'scripts/ccache_stats.py'),
+        result = [sys.executable, str(SCRIPTS / 'ccache_stats.py'),
                   '--cache-dir', values.get('CCACHE_DIR') or os.environ.get('CCACHE_DIR', '/hosttmp/ccache')]
         if values.get('CCACHE_BIN'):
             result.extend(['--ccache-bin', values['CCACHE_BIN']])
@@ -68,7 +65,7 @@ def main():
         raise SystemExit('make_in_buildbox.py requires the build-owned container runner')
     try:
         if os.environ.get('EDK2_CIX_IN_BUILDBOX') == '1':
-            argv, env = command(sys.argv[1:], Path.cwd()), dict(os.environ)
+            argv, env = command(sys.argv[1:]), dict(os.environ)
         else:
             argv, env = host_command(sys.argv[1:], Path.cwd(), os.environ)
     except ValueError as exc:
@@ -78,8 +75,8 @@ def main():
         if result.returncode:
             sys.stderr.write(result.stdout)
             raise SystemExit(result.returncode)
-        # Use the retained formatter, keeping container lifecycle logs out of JSON.
-        formatter = Path(env['EDK2_CIX_FIRMWARE_ROOT']) / 'scripts/format_ccache_stats.py'
+        # Keep container lifecycle logs out of the host variant driver's JSON.
+        formatter = SCRIPTS / 'format_ccache_stats.py'
         with tempfile.NamedTemporaryFile(mode='w', prefix='buildbox-stats-', suffix='.log') as log:
             log.write(result.stdout)
             log.flush()

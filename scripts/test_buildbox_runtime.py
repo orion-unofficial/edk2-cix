@@ -314,15 +314,13 @@ class NativeMakeBridgeTests(unittest.TestCase):
                                    Path('/host/firmware'), env)
         self.assertEqual(selected['EDK2_CIX_BUILDBOX_IMAGE'], env['EDK2_CIX_BUILDBOX_IMAGE_OVERRIDE'])
 
-    def test_host_cache_stats_filter_lifecycle_logs_using_the_retained_formatter(self):
+    def test_host_cache_stats_filter_lifecycle_logs_without_source_helpers(self):
         with tempfile.TemporaryDirectory(prefix='host-variant-stats-') as directory:
             root = Path(directory)
             (root / 'scripts').mkdir()
             runner = root / 'scripts/run_in_buildbox.sh'
             runner.write_text('#!/bin/bash\nprintf "[buildbox] ready\\n{\\"cache_miss\\":3}\\n"\n')
             runner.chmod(0o755)
-            (root / 'scripts/format_ccache_stats.py').write_bytes(show_file(
-                ROOT, 'source/unofficial/1.3.1/edk2-stable202608', 'scripts/format_ccache_stats.py'))
             env = {key: value for key, value in os.environ.items() if key != 'EDK2_CIX_IN_BUILDBOX'}
             env.update(EDK2_CIX_HOST_VARIANTS='1', EDK2_CIX_FIRMWARE_ROOT=str(root),
                        EDK2_CIX_BUILD_INFRA_ROOT=str(root), EDK2_CIX_VARIANT_WORKSPACE='/workspaces/firmware')
@@ -334,14 +332,14 @@ class NativeMakeBridgeTests(unittest.TestCase):
 
     def test_legacy_goals_keep_flags_and_variable_arguments_exact(self):
         args = ['-j2', 'buildbox-firmware-stage', 'CCACHE_DIR=/cache with spaces', 'STMM=vendor']
-        self.assertEqual(native_make_command(args, Path('/firmware')),
+        self.assertEqual(native_make_command(args),
                          ['/usr/bin/make', '-j2', 'firmware-stage', *args[2:]])
 
-    def test_legacy_json_stats_use_the_selected_firmware_helper(self):
+    def test_legacy_json_stats_use_the_build_owned_helper(self):
         args = ['-C', 'firmware', 'buildbox-ccache-stats', 'CCACHE_STATS_FORMAT=json',
                 'CCACHE_DIR=/cache with spaces', 'CCACHE_BIN=/tools/ccache']
-        self.assertEqual(native_make_command(args, Path('/workspace')), [
-            sys.executable, '/workspace/firmware/scripts/ccache_stats.py',
+        self.assertEqual(native_make_command(args), [
+            sys.executable, str(ROOT / 'scripts/ccache_stats.py'),
             '--cache-dir', '/cache with spaces', '--ccache-bin', '/tools/ccache'])
 
     def test_recursive_make_never_runs_the_legacy_container_target(self):

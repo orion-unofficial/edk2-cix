@@ -67,13 +67,15 @@ its Makefiles own compilation, trusted payload checks, signing and packaging.
 The build-owned Make bridge keeps historical variant recipes on the host and
 selects each variant's Bookworm or Trixie container separately. Recursive stage
 and cache-statistics calls execute natively inside that container. The retained
-recipes and their archive layouts remain source-owned.
+recipes and their archive layouts remain source-owned. The Make bridge collects
+and formats variant cache statistics with utilities from `build`.
 
 Shared StandaloneMM renders carry a small container compatibility entry point
 that finds the owning `build` checkout through Git. An independently exported
 firmware tree can set `EDK2_CIX_BUILD_INFRA_ROOT` explicitly. Native direct
 `firmware-build` remains a firmware-worktree entry point. The stock replay
-path retains its existing orchestration and deterministic inputs.
+entry point prepares its pinned environment from `build` and uses the rendered
+tree's existing deterministic inputs and strict validators.
 
 ## Source assembly and compatibility transformations
 
