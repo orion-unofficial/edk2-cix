@@ -109,12 +109,30 @@ def campaign_shard(targets: list[str], policy: dict, supported: list[str], selec
                            maintained_targets={normal: NATIVE_STMM_CHECKPOINT_TARGET})
 
 
+def select_build_keys(matrix: dict, value: str) -> dict:
+    """Project an explicit requalification request onto the validated shard."""
+    keys = json.loads(value)
+    if not isinstance(keys, list) or not keys or any(not isinstance(key, str) for key in keys):
+        raise ValueError("build keys must be a nonempty JSON array of strings")
+    selected = set(keys)
+    if len(selected) != len(keys):
+        raise ValueError("duplicate firmware build key")
+    rows = [row for row in matrix["include"] if row["key"] in selected]
+    if len(rows) != len(selected):
+        missing = selected - {row["key"] for row in rows}
+        raise ValueError("build keys outside this EDK2 shard: " + ", ".join(sorted(missing)))
+    return {"include": rows}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--edk2-release", help="Qualify one EDK2 release on every maintained Radxa version")
     group.add_argument("--stock", action="store_true", help="Enumerate maintained vendor replays")
+    parser.add_argument("--build-keys", help="JSON array of existing row keys for a targeted EDK2 shard")
     args = parser.parse_args()
+    if args.build_keys is not None and not args.edk2_release:
+        parser.error("--build-keys requires --edk2-release")
     policy = json.loads((ROOT / "config/policies.json").read_text())
     qualification = policy["firmware_qualification_policy"]
     branches, _ = matrix_release_branches(ROOT)
@@ -136,6 +154,8 @@ def main() -> None:
     else:
         for release in sorted({row["release"] for row in matrix["include"]}):
             validate_inputs(ROOT, entries[release])
+    if args.build_keys is not None:
+        matrix = select_build_keys(matrix, args.build_keys)
     print(json.dumps(matrix))
 
 

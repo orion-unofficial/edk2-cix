@@ -7,7 +7,7 @@ import json
 import unittest
 
 from firmware_ci_matrix import (
-    ROOT, campaign_shard, firmware_matrix, qualification_releases, stock_matrix, validate_stock_entry,
+    ROOT, campaign_shard, firmware_matrix, qualification_releases, select_build_keys, stock_matrix, validate_stock_entry,
 )
 from reconstruction_common import (
     ReconstructionError, matrix_release_branches, release_entries, show_file, source_target_name,
@@ -49,6 +49,18 @@ class FirmwareCIMatrixTests(unittest.TestCase):
             campaign_shard(targets, policy, supported, '209999')
         with self.assertRaisesRegex(ValueError, 'missing primary'):
             campaign_shard(targets[:-1], policy, supported, supported[-1])
+
+    def test_targeted_keys_preserve_the_actual_shard_rows(self):
+        target = 'edk2-202608/radxa-1.2.4/unofficial'
+        matrix = firmware_matrix([target], ['1.2.4'], ['202608'], ['O6', 'O6N'])
+        before = list(matrix['include'])
+        picked = [before[1], before[-1]]
+        self.assertEqual(select_build_keys(matrix, json.dumps([r['key'] for r in reversed(picked)])),
+                         {'include': picked})
+        for keys in ([], ['unknown'], [None], [picked[0]['key']] * 2, 'not an array'):
+            with self.subTest(keys=keys), self.assertRaises(ValueError):
+                select_build_keys(matrix, json.dumps(keys))
+        self.assertEqual(matrix['include'], before)
 
     def test_missing_tuple_cannot_be_replaced_by_another_edk2(self):
         with self.assertRaisesRegex(ValueError, 'edk2-202208/radxa-1.3.1'):

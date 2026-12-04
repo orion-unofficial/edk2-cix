@@ -50,7 +50,10 @@ Earlier runs retain the evidence originally archived for them.
 
 Use an explicitly approved candidate staging ref for unpublished inputs.
 Verify its full commit before dispatch. Compare the job set to the enumerated
-shard and retain the exact artifact hashes and evidence before expiry. Retry
+shard and retain the exact artifact hashes and evidence before expiry. A manual
+dispatch with `edk2_release` and `build_keys` can schedule a JSON array of exact
+row keys from that shard. It qualifies only the selected rows. The shard’s
+ordinary source checks and applicable controls still run. Retry
 the failed job or shard on that same ref. A changed candidate needs its own
 comparison of source, harness, inputs and affected outputs.
 

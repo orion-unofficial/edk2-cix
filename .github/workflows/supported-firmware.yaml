@@ -8,6 +8,10 @@ on:
         description: One EDK2 version across all Radxa releases (empty selects the primary matrix)
         required: false
         type: string
+      build_keys:
+        description: Optional JSON array of exact board and option keys for a targeted EDK2 shard
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -43,12 +47,16 @@ jobs:
         id: matrix
         env:
           EDK2_SHARD: ${{ inputs.edk2_release }}
+          BUILD_KEYS: ${{ inputs.build_keys }}
         shell: bash
         run: |
           set -euo pipefail
           args=()
           if [[ -n "${EDK2_SHARD}" ]]; then
             args+=(--edk2-release "${EDK2_SHARD}")
+          fi
+          if [[ -n "${BUILD_KEYS}" ]]; then
+            args+=(--build-keys "${BUILD_KEYS}")
           fi
           builds="$(python3 scripts/firmware_ci_matrix.py "${args[@]}")"
           controls="$(PYTHONPATH=scripts python3 - <<'PY'
