@@ -216,8 +216,8 @@
       "edk2": "202608",
       "radxa": "1.2.4",
       "maintained": {
-        "commit": "1c430b1553db49008870a01b9eaece5d2c5b3543",
-        "tree": "ba9aa6eefc288efd93de29e39557433a3d3b5031",
+        "commit": "ee3d2ec79dd816404a437ce25daa30f3ee52b519",
+        "tree": "aba995ba18a92532ba45606db3d39eac9b0135bf",
         "ref": "source/unofficial/1.2.4/edk2-stable202608",
         "state": "integrated-unqualified"
       },
@@ -228,8 +228,8 @@
       "edk2": "202608",
       "radxa": "1.3.2",
       "maintained": {
-        "commit": "1102c7a13f9baba7b3769423b5a1dd9341eed56b",
-        "tree": "0238b892191b5961e8ed348de965f705a88435e3",
+        "commit": "9e8d3e3267720baea1bd888c327a8db6fc617810",
+        "tree": "1b03605a46a72e691a3bde23331efdd3c5065711",
         "ref": "source/unofficial/1.3.2/edk2-stable202608",
         "state": "integrated-unqualified"
       },
