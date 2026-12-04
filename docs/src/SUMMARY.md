@@ -14,6 +14,7 @@
 - [BL33 Loader Constraints](bl33-capacity-review-20260922.md)
 - [Platform Settings and Limits](platform-settings.md)
 - [Secure Boot Testing on Hardware](secure-boot-hardware-validation.md)
+- [PCIe SMMUv3 Qualification](pcie-smmu-qualification.md)
 - [Deployment Scope](update.md)
 - [Stage and Manually Deploy Firmware](install.md)
 
