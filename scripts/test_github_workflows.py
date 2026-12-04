@@ -35,6 +35,15 @@ class GitHubWorkflowTests(unittest.TestCase):
                 )
                 self.assertEqual(len(guarded_checkout.findall(workflow)), jobs)
 
+    def test_retry_uploads_have_immutable_per_attempt_names(self) -> None:
+        for name in ("supported-firmware.yaml", "deterministic-replay.yaml"):
+            workflow = (REPO_ROOT / ".github/workflows" / name).read_text()
+            uploads = workflow.split("uses: actions/upload-artifact@v7")[1:]
+            self.assertTrue(uploads)
+            for upload in uploads:
+                self.assertRegex(upload.split("\n      - name:", 1)[0],
+                                 r"(?m)^          name: (?:>-\n            )?.+-\$\{\{ github.run_attempt \}\}$")
+
     def test_dispatch_harness_guard_rejects_moved_branch_or_workflow(self) -> None:
         head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=REPO_ROOT, text=True).strip()
         other = "0" * 40

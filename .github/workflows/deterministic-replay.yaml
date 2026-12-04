@@ -243,7 +243,7 @@ jobs:
         if: ${{ always() && inputs.rolling_experiment && env.ACT != 'true' }}
         uses: actions/upload-artifact@v7
         with:
-          name: rolling-bookworm-${{ matrix.board }}-${{ needs.resolve-release.outputs.tag }}
+          name: rolling-bookworm-${{ matrix.board }}-${{ needs.resolve-release.outputs.tag }}-${{ github.run_attempt }}
           if-no-files-found: error
           include-hidden-files: true
           path: .cache/edk2-cix/firmware/buildbox-replay-rolling-bookworm/build-validation/
@@ -253,5 +253,6 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           if-no-files-found: error
-          name: deterministic-replay-${{ matrix.board }}-${{ needs.resolve-release.outputs.tag }}
+          name: >-
+            deterministic-replay-${{ matrix.board }}-${{ needs.resolve-release.outputs.tag }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ci-artifacts/**

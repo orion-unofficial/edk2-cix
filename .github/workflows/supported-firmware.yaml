@@ -116,7 +116,7 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: staged-bootloader1-signatures
+          name: staged-bootloader1-signatures-${{ github.run_attempt }}
           if-no-files-found: error
           include-hidden-files: true
           path: .cache/edk2-cix/qualification/bootloader1-signatures.json
@@ -183,7 +183,7 @@ jobs:
         if: ${{ always() && env.ACT != 'true' }}
         uses: actions/upload-artifact@v7
         with:
-          name: firmware-${{ matrix.key }}
+          name: firmware-${{ matrix.key }}-${{ github.run_attempt }}
           retention-days: 7
           include-hidden-files: true
           if-no-files-found: error
@@ -265,7 +265,7 @@ jobs:
         if: ${{ always() && env.ACT != 'true' }}
         uses: actions/upload-artifact@v7
         with:
-          name: cix-signed-radxa-1.2.4-o6-${{ matrix.track }}
+          name: cix-signed-radxa-1.2.4-o6-${{ matrix.track }}-${{ github.run_attempt }}
           retention-days: 7
           include-hidden-files: true
           if-no-files-found: error
