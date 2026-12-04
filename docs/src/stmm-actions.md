@@ -289,10 +289,30 @@ images passed chain validation. Linked BL31/BL32 probes and the variable-policy
 and cold-persistence checks passed on their signed-image FDs with modeled
 services.
 
-| Radxa | Maintained commit | Reviewed source descendant | Extracted StandaloneMM FD SHA-256 |
+| Radxa | Checkpoint at transport review | Reviewed source descendant | Extracted StandaloneMM FD SHA-256 |
 | --- | --- | --- | --- |
 | 1.2.4 | `1c430b1553db49008870a01b9eaece5d2c5b3543` | `bc284e4f1100139e5e52453094f99da2a8eb9d09` | `539a6252aa6d982b74a14b1988a3c98afeacffd40f69a6d07153951802cc03fe` |
 | 1.3.2 | `5186b185f40d8b7b21e8b4079fc988d1d137e41d` | `c275734539514ba37a965371c505fc4282bf62ba` | `aefad444673071df5203d382d07dd039d3bb1d38984cd51c89fb43fb7626432a` |
+
+For a later checkpoint, compare its native FD directly with the FD extracted
+from the reviewed signed image. For example, harness
+`00e26c05b085618c2959dbad790e112bb0b7f1ec` passed all six O6 input
+preflights. Its 1.2.4 native FD at `ec03f9b4b786f8174847ff40b613e7b97c9d3378`
+has SHA-256 `7df512ed046308b4c615a43eb309ef806fb3a6a3ac44139abbdbd697a733ac18`,
+which differs from the 1.2.4 FD above. Its 1.3.1 and 1.3.2 native FDs match
+the 1.3.2 FD above. At every checkpoint, full-image acceptance requires binding
+the FD to the selected BL32 and signed flash before attributing runtime results.
+[O6 preflight](https://github.com/orion-unofficial/edk2-cix/actions/runs/47398483050),
+[1.2.4 compile](https://github.com/orion-unofficial/edk2-cix/actions/runs/47400365972),
+[1.3.1 compile](https://github.com/orion-unofficial/edk2-cix/actions/runs/47400351648),
+[1.3.2 compile](https://github.com/orion-unofficial/edk2-cix/actions/runs/47400378415)
+
+The reviewed BL32 transport probes checked normal communication and suppression
+of response copying on a modeled partition abort. Each probe started a fresh
+emulator and modeled the session manager. A separate source-level test exercised
+context destruction, reopen and successful communication with mocked services.
+A continuous teardown, reopen and successful communication through the linked
+session manager remains unverified for both reviewed images.
 
 The 1.2.4 descendant matched the vendor control's 2,047 ordered reclaim
 mutations, final bytes and outcomes at all 189 cuts. Fresh and cold variable
