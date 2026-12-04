@@ -71,6 +71,7 @@ def shell_cases(repo: Path) -> list[Case]:
         Case("scripts/resolve_temp_root.sh query", ("bash", "scripts/resolve_temp_root.sh"), repo),
         Case("scripts/ensure_build_deps.sh --help", ("bash", "scripts/ensure_build_deps.sh", "--help"), repo),
         Case("scripts/ensure_iasl.sh --help", ("bash", "scripts/ensure_iasl.sh", "--help"), repo),
+        Case("scripts/ensure_replay_buildbox_image.sh --help", ("bash", "scripts/ensure_replay_buildbox_image.sh", "--help"), repo),
         Case("scripts/require_host_tools.sh usage", ("bash", "scripts/require_host_tools.sh"), repo),
         Case("scripts/with_repo_lock.sh usage", ("bash", "scripts/with_repo_lock.sh"), repo),
         Case("scripts/run_in_buildbox.sh missing workspace", (
@@ -227,6 +228,7 @@ def cases(repo: Path) -> list[Case]:
     ]
 
     script_help = [
+        "scripts/format_ccache_stats.py",
         "scripts/check_first_output_latency.py",
         "scripts/check_identity_integrity.py",
         "scripts/check_ref_integrity.py",
