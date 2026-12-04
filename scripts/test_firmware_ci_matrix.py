@@ -36,6 +36,8 @@ class FirmwareCIMatrixTests(unittest.TestCase):
         radxa = policy['firmware_qualification_policy']['stock_radxa_releases']
         supported = ['202208', '202508.01', '202608', '202611']
         targets = [f'edk2-{e}/radxa-{r}/unofficial' for e in supported for r in radxa]
+        targets.remove('edk2-202608/radxa-1.3.1/unofficial')
+        targets.insert(0, 'edk2-202608/radxa-1.3.1/unofficial-checkpoint')
         for e in supported:
             rows = campaign_shard(targets, policy, supported, e)['include']
             self.assertEqual(len(rows), 16 if e == '202508.01' else 28)

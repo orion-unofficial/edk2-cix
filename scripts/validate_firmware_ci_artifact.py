@@ -13,7 +13,7 @@ import re
 import struct
 
 from firmware_chain import ChainError, parse_fip
-from reconstruction_common import ReconstructionError, main_wrapper, ref_manifest_records, release_entry, rev_parse, tree_id
+from reconstruction_common import NATIVE_STMM_CHECKPOINT_TARGET, ReconstructionError, main_wrapper, ref_manifest_records, release_entry, rev_parse, tree_id
 from validate_bootloader1 import FLASH_HEADERS, STOCK, check_payload, extract_bl1, git_bytes, load_catalog
 
 
@@ -208,7 +208,8 @@ def validate_source(report: dict, repo: Path, release: str, board: str, leaf: st
 
 def validate(output: Path, release: str, board: str, fixes: bool, experimental: bool,
              cix_signed: bool = False, *, repo: Path = ROOT) -> dict:
-    match = RELEASE.fullmatch(release)
+    version_target = release.removesuffix("-checkpoint") if release == NATIVE_STMM_CHECKPOINT_TARGET else release
+    match = RELEASE.fullmatch(version_target)
     require(match is not None, f"expected a canonical Unofficial release target, got {release!r}")
     require(board in {"O6", "O6N"}, f"unsupported board: {board}")
     version = expected_version(match[2], fixes, experimental, cix_signed)

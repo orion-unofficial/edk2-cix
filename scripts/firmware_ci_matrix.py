@@ -8,8 +8,8 @@ import json
 from pathlib import Path
 
 from reconstruction_common import (
-    ReconstructionError, main_wrapper, matrix_release_branches, source_target_name,
-    release_entries, unofficial_line_policies, version_key,
+    NATIVE_STMM_CHECKPOINT_TARGET, ReconstructionError, main_wrapper, matrix_release_branches, source_target_name,
+    release_entry, unofficial_line_policies, version_key,
 )
 from validate_release_inputs import validate_inputs
 
@@ -60,10 +60,15 @@ def validate_stock_entry(entry: dict, baseline: str, version: str) -> None:
 
 def firmware_matrix(targets: list[str], radxa_releases: list[str],
                     edk2_releases: list[str], boards: list[str],
-                    full_option_targets: set[str] | None = None) -> dict:
+                    full_option_targets: set[str] | None = None, *,
+                    maintained_targets: dict[str, str] | None = None) -> dict:
     """Cover every requested primary tuple; missing inputs must fail visibly."""
     requested = {f"edk2-{edk2}/radxa-{radxa}/unofficial"
                  for edk2 in edk2_releases for radxa in radxa_releases}
+    if maintained_targets:
+        if full_option_targets is not None:
+            full_option_targets = {maintained_targets.get(target, target) for target in full_option_targets}
+        requested = {maintained_targets.get(target, target) for target in requested}
     missing = requested - set(targets)
     if missing:
         raise ValueError("missing primary source targets: " + ", ".join(sorted(missing)))
@@ -96,8 +101,12 @@ def campaign_shard(targets: list[str], policy: dict, supported: list[str], selec
     boundaries = {*primary_edk2, supported[-1]}
     full = {f"edk2-{selected}/radxa-{version}/unofficial" for version in primary_radxa
             if selected in boundaries}
+    # The ordinary 1.3.1/202608 name is the frozen former line tip. The
+    # versioned checkpoint selector carries the maintained workspace protocol.
+    normal = NATIVE_STMM_CHECKPOINT_TARGET.removesuffix("-checkpoint")
     return firmware_matrix(targets, qualification["stock_radxa_releases"], [selected],
-                           qualification["boards"], full)
+                           qualification["boards"], full,
+                           maintained_targets={normal: NATIVE_STMM_CHECKPOINT_TARGET})
 
 
 def main() -> None:
@@ -119,7 +128,8 @@ def main() -> None:
         matrix = stock_matrix(targets, policy)
     else:
         matrix = firmware_matrix(targets, radxa, edk2, qualification["boards"])
-    entries = {source_target_name(branch): entry for branch, entry in release_entries(ROOT).items()}
+    entries = {name: release_entry(ROOT, name, require=True)[1]
+               for name in sorted({row["release"] for row in matrix["include"]})}
     if args.stock:
         for row in matrix["include"]:
             validate_stock_entry(entries[row["release"]], qualification["baseline_edk2_release"], row["version"])

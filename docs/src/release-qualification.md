@@ -36,7 +36,11 @@ maintained Radxa release with firmware fixes and experimental settings enabled.
 The retained and current Radxa releases additionally exercise every fixes/menu
 combination at baseline, current and newest EDK2. The ordinary primary workflow
 retains its full option matrix. The two CIX-signed O6 controls run on their
-respective primary EDK2 shards. A missing source target fails enumeration.
+respective primary EDK2 shards. On Radxa 1.3.1/202608 use
+`RELEASE=edk2-202608/radxa-1.3.1/unofficial-checkpoint` for maintained O6 and
+O6N builds. The ordinary `unofficial` name preserves its former line tip
+and legacy workspace protocol for isolated historical builds.
+A missing source target fails enumeration.
 
 Each supported-matrix build records its rendered Git commit, full-flash hash
 and BuildOptions hash under the build lock. The artifact validator checks
