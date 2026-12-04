@@ -194,22 +194,120 @@ DFS and resume. Prefer a CIX-provided post-training snapshot over direct
 host access. The public TRM aperture, ACPI resources and the similar
 Denali IP name cannot establish access semantics. [CIX P1 documentation](https://dl.radxa.com/orion/docs/)
 
-For the kernel workstream, both Radxa SE generations and the inspected
-MS-R1 SE register command `0x82000011`. In the retained images its handler
-disables and unregisters SE DDR NVIC lines 219, 221, 223 and 225, with the
-two-channel path acting on 223 and 225. The vendor caller sends no payload
-and requests no reply. Callback presence establishes SE-side intent.
-Completion, pending-event drain, exclusive AP ownership, resume
-reacquisition and a reverse handoff need a vendor contract and physical
-evidence. Stock DCT0–3 already describe AP GSIVs 239/242/245/248 and
-`0x83c00000` shared CDOB. Their 0x20000 controller resource length exceeds
-the TRM's 0x10000 per-aperture description. Hand off both facts when
-validating resource use. [CIX vendor caller](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_dst/dst_ddr_exception.c)
+## SE identity and DDR interrupt handoff
 
-For initial native EDAC, the minimum firmware-related input is effective
-Inline ECC state for each active controller, expressed as enabled,
-disabled or unknown. Establish the correction-mode semantics and when the
-state is valid after initialization and resume. The existing candidate
-`DDRC + 0x410[25:24]` may provide that input once its interpretation
-and safe access are confirmed. Address decoding, rank attribution, syndrome
-and effective Link ECC state can be investigated separately.
+The hashes identify saved payloads. The SE window is BL1 file range
+`[0x1000,0x52000)`. The offsets below are BL1 file offsets. Thumb code
+at file offset 0x1000 maps to SE runtime address 0x20000000.
+
+| Payload | BL1 SHA-256 | SE window SHA-256 |
+| --- | --- | --- |
+| Radxa 1.2.4 `Firmwares` | `92fe13e4aee7fe5d18e3cc8a7f693c7d02d0b2d62739c2c031e31b9f1bb6eb5d` | `1df4ec5da0595da2b3fe3d21a411d25b66481eb5127f8b69a4090cc46a26285d` |
+| Radxa 1.2.4 `Firmwares2` | `ed15fa1ec411437812af1830816d624138824a1c6bafd64d5400a9da4f969676` | same as Radxa 1.2.4 |
+| CIX 2026Q1 `Firmwares` | `04be52c3a0df73fe4461cd5b41a5fe1be0e9d02a3b22cb0dd2514e305f102c74` | same as Radxa 1.2.4 |
+| MetaComputing FML13V04 | `6412e4d7ad8472aa71f20c291a1bcc22072413e0c5a3e6ba7b56bce4a254a706` | same as Radxa 1.2.4 |
+| Radxa 1.3.2 and 1.3.3 `Firmwares` | `fcddd093649e243b16e0b9f92ec3bec7e68e03fe78fed2c594952f0eefd72f15` | `ec76b91419856f3a76da35afd3ba558a40f525af6c517d7fe4783e7bf96070d5` |
+| Radxa 1.3.2 and 1.3.3 `Firmwares2` | `f7472148853fc795b60a4829c26ee64f04173eb14fc24f3eb7c8a42eea5651c0` | same as Radxa 1.3.2 |
+| Minisforum MS-R1 `MGP1WSB_20260429` | `7b1e83adddabf774bbab475cc60cc0e5afb6d19c255b19848230717e0a209412` | `a6587fda681a495ad1afdbf3fda3157c68627c506865cb8dd0087045f5c87bbf` |
+
+| SE generation | SE boot inventory string | `0x8200000f` callback | `0x82000011` callback | Register-mailbox dispatch / ACK store |
+| --- | --- | --- | --- | --- |
+| Legacy Radxa / CIX / MetaComputing | `beta2.0-4888f0b8d582` | `0x2e540` | `0x2ec54` | `0x28570` / `0x2859c` |
+| Later Radxa | `beta2.0-b212f86ffdf4` | `0x2e560` | `0x2ec74` | `0x285b8` / `0x285e4` |
+| April MS-R1 | `beta2.0-4c559380f5ef` | `0x2e520` | `0x2e608` | `0x2d308` / `0x2d334` |
+
+All three version callbacks return the same 12-byte tuple
+`{errcode=0, major=2, minor=0}`. TF-A documents the query on its secure
+AP-to-SE mailbox. The SE boot paths build the inventory string at SE
+`0x63e01000` using the Radxa literal pool at `0x3904`–`0x391c` or the
+MS-R1 pool at `0x194c`–`0x1964`. Radxa 1.3.2 `ShMemLib.lib`
+maps `SMEM_VER_SE` to AP `0x83e01000` (128 bytes). `FwVersionDxe`
+reads it and exports the SE component through SMBIOS Type 45. This is
+a self-reported boot inventory string. Admission needs a supported,
+fresh association with the exact loaded payload and a separately
+qualified command contract. [CIX TF-A mailbox](https://github.com/cixtech/cix_opensource__arm-trusted-firmware/blob/114fb20577bcc4038025de4e12bca60e04dd5212/plat/cix/sky1/drivers/mailbox/mailbox.c)
+
+The AP client sends words `8` and `0x82000011` asynchronously and
+requests no reply. A queue token can precede delivery. The examined SE
+register-mailbox path masks configurable interrupts with PRIMASK,
+dispatches synchronously, then raises its generic ACK, including on an
+unhandled command. The DDR callback disables 223/225 for two channels
+and additionally 219/221 otherwise. It uses NVIC ICER, zeroes the RAM
+dispatch slots, and issues barriers. There is no active-handler check,
+NVIC pending clear, controller status or mask access, or AP routing
+change in this callback. The writes repeat the same local state at a
+fixed topology. Retry after ambiguous submission has no supported
+semantics. No ownership query or reverse handoff was identified.
+Independent proof of relinquishment and a pending-event contract are
+required for admission. [CIX AP IPC client](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_ap2se_ipc.c)
+
+Later Radxa DDR initialization reaches `0x22b68` via `0x19616`,
+`0x1d2dc` and `0x1fb4a`. It installs and enables SE handlers by
+active mask and can acknowledge controller status through `0x1d0e8`.
+A cold-power recovery check must independently observe restored SE
+handlers. TF-A's normal system reset requests a warm reset, and system
+resume has a separate SE mailbox path. The PM payloads contain DDR DFS
+and retention paths. An SE restart that runs DDR IRQ initialization can
+invalidate AP ownership. Reboot, kexec and driver reprobe do not prove
+restoration. [CIX TF-A reset and resume](https://github.com/cixtech/cix_opensource__arm-trusted-firmware/blob/114fb20577bcc4038025de4e12bca60e04dd5212/plat/cix/sky1/sky1_pm.c)
+
+## CDOB and controller access
+
+The SE writes CDOB 1.0 at SE `0x63c00000`. The legacy signature
+literal is at `0x1f220`. The later Radxa and MS-R1 writers are at
+`0x1fbac` and `0x28f3c`. Radxa maps `SMEM_INFO_MEM` to AP
+`0x83c00000`, the DCT0–3 shared page within an EFI Runtime Services
+Data allocation. An archived Orion O6 1.2.4 Linux boot lists it as
+reserved. On the pilot verify the actual EFI and Linux maps, producer
+and record lifetime. Validate the 24-byte record, including magic,
+version, DDR type, channel mask, plausible ranks and frequency, and
+capacity consistent with the board and EFI map. Prefer the four-channel
+`0x0f` case. The vendor two-channel mask is `0x0c`. CDOB supplies
+aggregate geometry, and its ECC byte combines Inline and Link policy.
+The April MS-R1 DSDT (SHA-256
+`a8f27c65aceb30eb32d92946e25e75da073eee17c0b93176554b8085d5fcb321`)
+has the Orion DDR and mailbox wiring. The retained MetaComputing DSDT
+has the mailbox and lacks the DDR controller devices.
+
+The AP level-high GSIVs 239/242/245/248 map to DDRC0–3 at
+`0x0c010000 + n * 0x20000`. Limit mapping to 64 KiB. The second 64 KiB
+advertised in each ACPI resource covers another hardware block. SE
+word accesses use its `+0x40000000` peripheral alias. The BSP uses
+`readl` and `writel`. AP nonsecure permissions, clocks and read side
+effects require qualification for every active controller. [CIX P1 TRM](https://dl.radxa.com/orion/docs/CIX-P1-Technical%20Reference%20Manual-Public-font%20Inter-20260521.pdf)
+
+The BSP uses `+0x574` bit 1 as the ECC summary and names `+0x5c8`
+as the ECC mask without consulting it. The later SE table at
+`0x439ec` and handler at `0x1f950` corroborate `+0x580` bits
+0–1 for Inline CE and 2–3 for Inline UE, capture pairs
+`+0x438/+0x43c` and `+0x428/+0x42c`, and acknowledgement via
+`+0x5a4`. The SE captures before acknowledgement and reads the ACK
+register before OR-ing in a cause. The BSP writes its status snapshot
+before capture. Confirm mask polarity, capture latching, overflow and
+same-bit arrival during acknowledgement with CIX. The multiple bits
+indicate coalescing without supplying an event count. Agree how the AP
+handles pending and non-ECC causes on the same controller line.
+[CIX vendor DDR handler](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_dst/dst_ddr_exception.c)
+
+## Inline mode and crash evidence
+
+All three builds clear `+0x410[25:24]` on the disabled path, write mode
+1 before Inline BIST priming, and OR in mode 3 after the call on active
+controllers. The mode 1 / mode 3 instructions are `0x1fd38/0x1fd7a`
+(legacy), `0x20720/0x20762` (later Radxa) and `0x272cc/0x2730e`
+(MS-R1). Mode 2 at this offset remains undefined in the evidence.
+Qualify successful initialization, per-controller read access, codeword
+and correction guarantees, range coverage and validity after DFS,
+warm reset and resume before reporting effective protection. Basic
+controller-level CE/UE reporting has a separate admission gate.
+
+The April MS-R1 AP-watchdog path at `0x17a80` captures through
+`0x17c04` and can export a DDR record through `0x17cac`.
+Later Radxa has the corresponding capture/export at `0x16080/0x16128`.
+The layout has a type-0 local RCSU `+0x408` row and 16 type-1 DDRC
+rows for the status and ACK banks, including `+0x580`. It omits
+`+0x410`, the CE/UE capture banks, master summary and ECC mask.
+Vendor RDR registers a RAM buffer and exports CRC-checked records.
+Correlating a synchronous external abort with a DDR UE requires a
+same-incident snapshot or SE UART capture. Collection and persistence
+across reset need qualification. [SE crash collector](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_dst/se_crash_monitor/se_crash_drv.c)
