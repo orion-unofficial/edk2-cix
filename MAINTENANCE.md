@@ -628,7 +628,8 @@ creates a new baseline only when workflow content changed. This keeps vendor CI
 changes visible without inheriting vendor workflows that assume the old
 submodule-based `main` branch layout.
 
-Review adjacent vendor build inputs separately against the two immutable
+The snapshot also checks the contents and modes of `.github/common/Makefile`
+and `debian/rules`. Review other adjacent vendor build inputs against the two immutable
 vendor refs. This includes the build entry points, dependency declarations,
 and Git LFS metadata outside the workflow directory.
 
