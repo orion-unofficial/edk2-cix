@@ -382,7 +382,7 @@ def gitlinks(worktree: Path) -> list[dict[str, str]]:
     return entries
 
 
-def parse_gitmodules(worktree: Path) -> dict[str, dict[str, str]]:
+def parse_gitmodules(worktree: Path, *, index_only: bool = False) -> dict[str, dict[str, str]]:
     mappings: dict[str, dict[str, str]] = {}
     result = git(worktree, "ls-files", "-z", "--", ".gitmodules", ":(glob)**/.gitmodules", check=False)
     if result.returncode != 0:
@@ -390,11 +390,11 @@ def parse_gitmodules(worktree: Path) -> dict[str, dict[str, str]]:
     gitmodules_paths = sorted(path for path in result.stdout.split("\0") if path)
     for relative in gitmodules_paths:
         gitmodules = worktree / relative
+        location = ("--blob", ":" + relative) if index_only else ("-f", str(gitmodules))
         result = git(
             worktree,
             "config",
-            "-f",
-            str(gitmodules),
+            *location,
             "--get-regexp",
             r"^submodule\..*\.(path|url)$",
             check=False,
@@ -435,13 +435,18 @@ def fetch_submodule_commit(repo: Path, url: str, oid: str, verbose: bool) -> Non
         raise ReconstructionError(f"could not fetch submodule {oid} from {url}: {detail}")
 
 
-def materialise_submodules(repo: Path, worktree: Path, branch: str, verbose: bool) -> list[dict[str, str]]:
+def materialise_submodules(
+    repo: Path, worktree: Path, branch: str, verbose: bool, *, index_only: bool = False,
+) -> list[dict[str, str]]:
     report: list[dict[str, str]] = []
+    if index_only and git(worktree, "ls-files", "--", ".gitmodules").stdout:
+        # git rm also stages the corresponding root .gitmodules edit.
+        git(worktree, "checkout-index", "--", ".gitmodules")
     while True:
         links = gitlinks(worktree)
         if not links:
             break
-        mappings = parse_gitmodules(worktree)
+        mappings = parse_gitmodules(worktree, index_only=index_only)
         progressed = False
         for link in links:
             path = link["path"]
@@ -451,7 +456,8 @@ def materialise_submodules(repo: Path, worktree: Path, branch: str, verbose: boo
             if verbose:
                 print(f"Materialising gitlink {path} -> {link['object_id']}", file=sys.stderr)
             git(worktree, "rm", "-f", "--", path, capture=not verbose)
-            git(worktree, "read-tree", f"--prefix={path}/", "-u", link["object_id"], capture=not verbose)
+            checkout = () if index_only else ("-u",)
+            git(worktree, "read-tree", f"--prefix={path}/", *checkout, link["object_id"], capture=not verbose)
             report.append({
                 "path": path,
                 "object_id": link["object_id"],

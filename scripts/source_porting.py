@@ -73,12 +73,11 @@ def flatten_base_commit(repo: Path, base_ref: str, *, label: str, verbose: bool)
         return base_commit
     with temp_dir(repo, f"materialise-{safe_name(label)}-") as tmp:
         worktree = Path(tmp) / "worktree"
-        git(repo, "worktree", "add", "--detach", str(worktree), base_commit, capture=not verbose)
+        git(repo, "worktree", "add", "--detach", "--no-checkout",
+            str(worktree), base_commit, capture=not verbose)
         try:
-            materialise_submodules(repo, worktree, label, verbose)
-            status = git(worktree, "status", "--porcelain").stdout.strip()
-            if not status:
-                return base_commit
+            git(worktree, "read-tree", base_commit)
+            materialise_submodules(repo, worktree, label, verbose, index_only=True)
             return commit_index(repo, worktree, f"base: materialise submodules for {base_ref}")
         finally:
             git(repo, "worktree", "remove", "--force", str(worktree), check=False, capture=True)
