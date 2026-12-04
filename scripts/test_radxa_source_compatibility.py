@@ -73,11 +73,10 @@ class ExceptionLibraryTests(unittest.TestCase):
 
     def test_reviewed_merge_requires_all_three_inputs_and_the_exact_result(self):
         with patch("radxa_source_compatibility.ref_exists", return_value=True):
-            for path, (*inputs, result) in PORT_202611_RESOLUTIONS.items():
+            for path, (ref, *inputs, result) in PORT_202611_RESOLUTIONS.items():
                 with self.subTest(path=path), patch("radxa_source_compatibility.git") as lookup:
                     lookup.return_value = CompletedProcess([], 0, f"100644 blob {result}\t{path}\n", "")
-                    self.assertEqual(reviewed_202611_resolution(self.repo, path, tuple(inputs)),
-                                     "source/unofficial/edk2-stable202611")
+                    self.assertEqual(reviewed_202611_resolution(self.repo, path, tuple(inputs)), ref)
                     self.assertIsNone(reviewed_202611_resolution(self.repo, path, (inputs[1], inputs[0], inputs[2])))
                     lookup.return_value = CompletedProcess([], 0, f"100644 blob {inputs[0]}\t{path}\n", "")
                     self.assertIsNone(reviewed_202611_resolution(self.repo, path, tuple(inputs)))

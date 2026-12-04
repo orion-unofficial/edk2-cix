@@ -91,6 +91,13 @@
       "tree_id": "4180669ffc4475c49cc745e0a9594ee49d7c0f13"
     },
     {
+      "object_id": "810ed17a41f0dd5794bc8c624f913367b8329edd",
+      "ported_from": "source/port/radxa/1.2.1/edk2-stable202608",
+      "ported_from_object_id": "fb932e5de114620bdae799db355e1cc274b48e0c",
+      "ref": "source/port/radxa/1.2.1/edk2-stable202611",
+      "tree_id": "f51faf0865d2b23cf65b954caad066689706107b"
+    },
+    {
       "object_id": "3c23f51136ebd7d5c3450f08a7bc129cfd53850c",
       "ref": "source/port/radxa/1.2.2/edk2-stable202211",
       "tree_id": "24c349881e3e111ac6716430c78eb133b7eb6a38"
@@ -177,6 +184,13 @@
       "object_id": "e75c14e3423ebed28df2eea4fb2a845829bae603",
       "ref": "source/port/radxa/1.2.2/edk2-stable202608",
       "tree_id": "6dc92f0feb61a6831cd6577f3f134feb85854b19"
+    },
+    {
+      "object_id": "349e236028e4a7b87e5b71831a8be08c1804b914",
+      "ported_from": "source/port/radxa/1.2.2/edk2-stable202608",
+      "ported_from_object_id": "e75c14e3423ebed28df2eea4fb2a845829bae603",
+      "ref": "source/port/radxa/1.2.2/edk2-stable202611",
+      "tree_id": "bcd8c2b67094d27905bfed914171fb3a4352a620"
     },
     {
       "object_id": "751f761776e535b8d07b9dceaf3721e1fccf9559",

@@ -235,6 +235,23 @@
       "type": "unofficial-release-checkpoint"
     },
     {
+      "edk2_base": "edk2-stable202611",
+      "from_edk2_base": "edk2-stable202608",
+      "immutable": true,
+      "line": "1.2",
+      "object_id": "f18c7a1f16fea8ffc44f0f5f61e534e7e97c320d",
+      "previous_radxa_source_object_id": "fb932e5de114620bdae799db355e1cc274b48e0c",
+      "previous_unofficial_object_id": "b0a898fb870b0682ca694b9c65b1141425fbc6b5",
+      "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202608",
+      "radxa_release": "1.2.1",
+      "radxa_source_object_id": "810ed17a41f0dd5794bc8c624f913367b8329edd",
+      "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202611",
+      "ref": "source/unofficial/1.2.1/edk2-stable202611",
+      "resolution_object_id": "f9deb34fdf91e4be9deb5bcbf96cf4b1eebfaffd",
+      "tree_id": "c363f40744c5f03e52f09f075550475bc83600e6",
+      "type": "unofficial-release-checkpoint"
+    },
+    {
       "edk2_base": "edk2-stable202208",
       "immutable": true,
       "line": "1.2",
@@ -466,6 +483,23 @@
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202608",
       "ref": "source/unofficial/1.2.2/edk2-stable202608",
       "tree_id": "4ab1267453043c90d9b75a2f6467cbba17d914c8",
+      "type": "unofficial-release-checkpoint"
+    },
+    {
+      "edk2_base": "edk2-stable202611",
+      "from_edk2_base": "edk2-stable202608",
+      "immutable": true,
+      "line": "1.2",
+      "object_id": "7cb4f662f2cf5de1a644fcf1212a358e1db66d1e",
+      "previous_radxa_source_object_id": "e75c14e3423ebed28df2eea4fb2a845829bae603",
+      "previous_unofficial_object_id": "b8d8b1ae3e1a48199addb71e359902a350d699c2",
+      "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202608",
+      "radxa_release": "1.2.2",
+      "radxa_source_object_id": "349e236028e4a7b87e5b71831a8be08c1804b914",
+      "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202611",
+      "ref": "source/unofficial/1.2.2/edk2-stable202611",
+      "resolution_object_id": "9f17dd80e8645565bb92b59d2b849515beed1af1",
+      "tree_id": "35795bf42899f4396303d4560291844b8473a10a",
       "type": "unofficial-release-checkpoint"
     },
     {
