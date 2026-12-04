@@ -448,7 +448,11 @@ def update_selection(
         if not update_policy_file and not policy_matches:
             raise ReconstructionError("UPDATE_CURRENT=1 requires policy to already select this tuple or UPDATE_POLICY=1")
         if old_current != candidate:
-            included = old_current == previous_object_id or git(
+            previous_base = normalise_edk2_base(str(selected.get("current_edk2_release", "")))
+            previous_radxa = str(selected.get("current_radxa_release", ""))
+            old_checkpoint = f"source/unofficial/{previous_radxa}/{previous_base}"
+            changing_tuple = old_checkpoint != target_ref
+            included = (changing_tuple and old_current == previous_object_id) or git(
                 repo, "merge-base", "--is-ancestor", old_current, candidate, check=False,
             ).returncode == 0
             if not included:
@@ -457,10 +461,7 @@ def update_selection(
                     "port the current changes into a reviewed checkpoint before promoting"
                 )
             updates.append((branch_to_ref(current_ref), candidate, local_current or ZERO_OID))
-            previous_base = normalise_edk2_base(str(selected.get("current_edk2_release", "")))
-            previous_radxa = str(selected.get("current_radxa_release", ""))
-            old_checkpoint = f"source/unofficial/{previous_radxa}/{previous_base}"
-            if tree_id(repo, old_current) != tree_id(repo, old_checkpoint):
+            if changing_tuple and tree_id(repo, old_current) != tree_id(repo, old_checkpoint):
                 history_ref = f"source/unofficial/history/{previous_radxa}/{previous_base}"
                 if ref_exists(repo, history_ref):
                     if rev_parse(repo, history_ref) != old_current:

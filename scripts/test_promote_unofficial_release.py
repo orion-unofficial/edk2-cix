@@ -104,6 +104,21 @@ class PromoteUnofficialReleaseTests(unittest.TestCase):
         policy = load_json(repo / "config/policies.json")
         self.assertEqual(policy["unofficial_source_policy"]["lines"]["1.3"]["current_edk2_release"], "202611")
 
+    def test_same_tuple_correction_preserves_ancestry_without_archiving_a_former_line(self):
+        repo, candidate, old, current, target, create, select = self.fixture()
+        with (patch("promote_unofficial_release.repo_root", return_value=repo),
+              patch("promote_unofficial_release.port_unofficial", return_value=candidate)):
+            promote([*create, "--write", "1"])
+            policy = load_json(repo / "config/policies.json")
+            policy["unofficial_source_policy"]["lines"]["1.3"]["current_edk2_release"] = "202611"
+            write_file(repo, "config/policies.json", json.dumps(policy))
+            clear_metadata_caches()
+            promote([*select, "--write", "1"])
+        self.assertEqual(git(repo, "rev-parse", current).stdout.strip(), candidate)
+        self.assertEqual(git(repo, "rev-parse", target).stdout.strip(), candidate)
+        self.assertFalse(git(repo, "for-each-ref", "refs/heads/source/unofficial/history").stdout)
+        self.assertEqual(git(repo, "merge-base", old, candidate).stdout.strip(), old)
+
     def test_handoff_binds_release_and_input_objects(self):
         repo, candidate, old, _, _, _, _ = self.fixture()
         label = "unofficial-1.3-1.3.3-edk2-stable202611"
