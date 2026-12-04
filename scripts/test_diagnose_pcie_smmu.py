@@ -132,26 +132,36 @@ class DecoderTests(unittest.TestCase):
         dev.bus.self.dev_flags = 1 << 9
         self.assertEqual(aliases(dev, "6.18"), [0x400])
 
-
     def test_drgn_probe_requires_types_without_walking_devices(self):
         from unittest.mock import patch
         tree = ast.parse(Path(__file__).with_name("pcie_smmu_kernel_state.py").read_text())
         definition = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "snapshot")
+
         def forbidden(*args):
             raise AssertionError("probe walked devices")
+
         namespace = {"drgn": SimpleNamespace(__version__="0.3.0"),
                      "for_each_pci_dev": forbidden}
         exec(compile(ast.Module(body=[definition], type_ignores=[]), "snapshot", "exec"), namespace)
+
         class Text:
-            def __init__(self, text): self.text = text
-            def string_(self): return self.text.encode()
+            def __init__(self, text):
+                self.text = text
+
+            def string_(self):
+                return self.text.encode()
+
         class Program:
             missing = False
+
             def __getitem__(self, key):
                 return SimpleNamespace(name=SimpleNamespace(release=Text("7.2.15-cix"), machine=Text("aarch64")))
+
             def type(self, name):
-                if self.missing: raise LookupError("missing debug type " + name)
+                if self.missing:
+                    raise LookupError("missing debug type " + name)
                 return SimpleNamespace(member=lambda field: object())
+
         prog = Program()
         with patch("sys.argv", ["reader", "--probe"]):
             self.assertTrue(namespace["snapshot"](prog)["probe"])

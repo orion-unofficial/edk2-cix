@@ -413,8 +413,8 @@ def main() -> None:
                              for row in applicability['cases'] if row['status'] == 'blocked')
         parser.error(blockers)
     if args.command == 'matrix':
-        print(json.dumps({'include': [{'key': row['key'], 'board': row['board']}
-                                       for row in applicability['cases']]}))
+        cases = [{'key': row['key'], 'board': row['board']} for row in applicability['cases']]
+        print(json.dumps({'include': cases}))
     elif args.command == 'case':
         if not args.case or not args.output:
             parser.error('case requires --case and --output')

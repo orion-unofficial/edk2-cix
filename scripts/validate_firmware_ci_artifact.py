@@ -233,7 +233,7 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     signature_path = ("src", "Build", board, leaf, FULL_IMAGE)
     catalog = load_catalog()
     bl1_digest = validate_bl1_report(read_report(bl1_report), extract_bl1(image_bytes, str(image)),
-                                    catalog, selected_bl1(repo, match[2], cix_signed), signature_path)
+                                     catalog, selected_bl1(repo, match[2], cix_signed), signature_path)
     validate_image_version(image_bytes, version)
     image_digest = hashlib.sha256(image_bytes).hexdigest()
     validate_chain_report(read_report(chain), image_digest, bl1_digest, cix_signed, signature_path)

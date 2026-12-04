@@ -53,8 +53,7 @@ SECURE_BOOT_OVERLAY = (
 
 # A source port can reuse a reviewed result only with all three preimages.
 PORT_RESOLUTIONS = {
-    ("src/edk2/MdeModulePkg/Library/BootMaintenanceManagerUiLib/"
-     "BootMaintenanceManagerCustomizedUiSupport.c", (
+    ("src/edk2/MdeModulePkg/Library/BootMaintenanceManagerUiLib/BootMaintenanceManagerCustomizedUiSupport.c", (
         "30f6b40fd31bc14ed961b6b3b4ebbcf3f6edee3f",
         "7b51523e8a275c8701b0dce2c26cff0e3cc0beb2",
         "62c99f9064603553e0285494a21f550cd74ee86c",

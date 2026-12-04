@@ -534,6 +534,7 @@ class BuildboxLockTests(unittest.TestCase):
         historical = 'source/unofficial/1.2.1/edk2-stable202302'
         modern = 'source/unofficial/1.3.1/edk2-stable202611'
         argument = 'argument with spaces and $ punctuation'
+
         def delegate(profile):
             log.unlink(missing_ok=True)
             result = subprocess.run([

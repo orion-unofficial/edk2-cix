@@ -234,8 +234,8 @@ def main() -> None:
                 rec["alias_mapping_error"] = str(exc)
     for bdf in args.bdf:
         rid = requester_id(bdf)
-        result.setdefault("calculated", []).append(dict(bdf=bdf, rid=rid,
-            mapping=map_rid(result["iort"], int(bdf[:4], 16), rid) if "iort" in result else None))
+        mapping = map_rid(result["iort"], int(bdf[:4], 16), rid) if "iort" in result else None
+        result.setdefault("calculated", []).append(dict(bdf=bdf, rid=rid, mapping=mapping))
     if not result:
         parser.error("select --collect, --iort, --events or --bdf")
     print(json.dumps(result, indent=2, sort_keys=True))

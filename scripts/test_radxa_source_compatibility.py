@@ -121,7 +121,7 @@ class ExceptionLibraryTests(unittest.TestCase):
             with self.assertRaisesRegex(ReconstructionError, "unexpected GCC5 recipe preimage"):
                 gcc_toolchain_updates(tree, {})
             blobs[LTO_MAKEFILE] = (b"\tbuild -a AARCH64 -t GCC\n"
-                                  b"CIX_RELEASE_STMM_ARGS = --cross-compile " + STMM_GCC_PREFIX_FALLBACK + b"\n")
+                                   b"CIX_RELEASE_STMM_ARGS = --cross-compile " + STMM_GCC_PREFIX_FALLBACK + b"\n")
             self.assertEqual(gcc_toolchain_updates(tree, {}), {})
             blobs[LTO_MAKEFILE] += b"\tbuild -a AARCH64 -t GCC5\n"
             with self.assertRaisesRegex(ReconstructionError, "unexpected GCC5 recipe preimage"):

@@ -130,9 +130,10 @@ def snapshot(prog):
                         raise ValueError("SID outside linear stream table")
                     ste = cfg.linear.table[sid]
                 words = [int(ste.data[i]) for i in range(8)]
-                rec["stes"].append(dict(sid=sid, valid=bool(words[0] & 1),
-                    config=(words[0] >> 1) & 7, eats=(words[1] >> 28) & 3,
-                    raw=[f"0x{w:016x}" for w in words]))
+                rec["stes"].append(dict(
+                    sid=sid, valid=bool(words[0] & 1), config=(words[0] >> 1) & 7,
+                    eats=(words[1] >> 28) & 3, raw=[f"0x{w:016x}" for w in words],
+                ))
             if (int(iommu.fwspec) != int(spec) or
                     int(spec.num_ids) != len(rec["fwspec_ids"]) or
                     [int(spec.ids[i]) for i in range(int(spec.num_ids))] != rec["fwspec_ids"] or
@@ -150,4 +151,4 @@ def snapshot(prog):
 
 if __name__ == "__main__":
     # prog is supplied by drgn. Missing/mismatched debug types remain explicit errors.
-    print(json.dumps(snapshot(prog), indent=2, sort_keys=True))
+    print(json.dumps(snapshot(prog), indent=2, sort_keys=True))  # noqa: F821
