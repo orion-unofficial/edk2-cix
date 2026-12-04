@@ -928,12 +928,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "f8d4292943d4edd69c1395cb4192bd27c6cfb273",
-      "object_id": "1c430b1553db49008870a01b9eaece5d2c5b3543",
+      "object_id": "ee3d2ec79dd816404a437ce25daa30f3ee52b519",
       "previous_unofficial_ref": "source/unofficial/1.2/current",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202608",
       "ref": "source/unofficial/1.2.4/edk2-stable202608",
-      "tree_id": "ba9aa6eefc288efd93de29e39557433a3d3b5031",
+      "tree_id": "aba995ba18a92532ba45606db3d39eac9b0135bf",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1417,12 +1417,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "4548d2024e38359c7b8fee15df4300f04b0319fc",
-      "object_id": "01f7fc650bd31a7996b9cef4d5d13fc31254a62b",
+      "object_id": "f5a83d262be63740cf902564e8a276f86e4a3a8b",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202208",
       "radxa_release": "1.3.2",
       "radxa_source_ref": "source/vendor/radxa/1.3.2/edk2-stable202208",
       "ref": "source/unofficial/1.3.2/edk2-stable202208",
-      "tree_id": "c1385766f1685603f58abb7bfc1b646927aa188a",
+      "tree_id": "ac959eca9901dceb9f4afcbccb13646b60329c5a",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1443,12 +1443,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "7223a294dad449fd4b4e280224e22a8e04e8389d",
-      "object_id": "5fc1bd160ccc16f4d586b87801d288ba15b76503",
+      "object_id": "f8533967cad682d2bba6b66f69ea62e1b162f3a7",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202208",
       "radxa_release": "1.3.3",
       "radxa_source_ref": "source/vendor/radxa/1.3.3/edk2-stable202208",
       "ref": "source/unofficial/1.3.3/edk2-stable202208",
-      "tree_id": "81533ae67a2bb7839eb41dd7339d4279cfaa635b",
+      "tree_id": "cfc5ab23e1e09d43378202cb8c18deea651e6ad3",
       "type": "unofficial-release-checkpoint"
     },
     {
