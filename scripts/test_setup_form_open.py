@@ -5,14 +5,28 @@ SOURCE_TEST_REF/SOURCE_TEST_ROOT select the firmware source, as in the existing
 setup tests. The harness compiles the selected production functions with
 mock EFI interfaces.
 """
+import os
 import re
+import subprocess
 import unittest
 
-from test_firmware_update_safety import function, run_c, source as raw_source
+from reconstruction_common import resolve_ref
+from test_firmware_update_safety import ROOT, function, run_c, source as raw_source
 
 
 def source(path):
-    return raw_source(path).replace('\r\n', '\n')
+    if os.environ.get('SOURCE_TEST_ROOT'):
+        return raw_source(path).replace('\r\n', '\n')
+    # Historical normal forms are Git symlinks to their vendor source.
+    ref = resolve_ref(ROOT, os.environ.get('SOURCE_TEST_REF', 'source/unofficial/1.3/current'))
+    result = subprocess.run(
+        ['git', '-C', str(ROOT), 'cat-file', '--batch', '--follow-symlinks'],
+        input=f'{ref}:{path}\n'.encode(), capture_output=True, check=True)
+    header, _, data = result.stdout.partition(b'\n')
+    fields = header.split()
+    if len(fields) != 3 or fields[1] != b'blob' or len(data) != int(fields[2]) + 1:
+        raise AssertionError(f'expected in-tree source blob for {path}: {header!r}')
+    return data[:-1].decode().replace('\r\n', '\n')
 
 
 SETUP = 'src/edk2/MdeModulePkg/Universal/SetupBrowserDxe/'
