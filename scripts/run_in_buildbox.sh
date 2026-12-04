@@ -522,6 +522,7 @@ runtime_exec_command() {
 
     local -a exec_args=()
     local -a command_args=()
+    local setup_script=""
 
     while (( $# > 0 )); do
         if [[ "$1" == "--" ]]; then
@@ -550,6 +551,25 @@ EOF
         command_args=(env EDK2_CIX_BUILD_LOCK_ROOT="$workspace_path/.buildbox/locks"
                       EDK2_CIX_BUILD_LOCK_NAME=repo-build-delegated
                       /build-infra/scripts/with_repo_lock.sh "${command_args[@]}")
+        if [[ "$dep_profile" != "replay" ]]; then
+            # Reuse the dependency bootstrap cache without changing the
+            # compiler version selected by a source-owned resolver.
+            exec_args+=(-e "EDK2_CIX_ACPICA_CACHE_ROOT=${container_tmpdir}/acpica")
+            if grep -Eq '^[[:blank:]]*if command -v iasl >/dev/null 2>&1; then' "${repo_root}/src/Makefile" &&
+               ! grep -Eq '^[[:blank:]]*IASL_RESOLVER[[:blank:]]*[:+?!=]*=' "${repo_root}/src/Makefile"; then
+                # These recipes derive IASL_PREFIX from bare iasl in PATH.
+                # Select the verified bootstrap compiler in this exec only.
+                # shellcheck disable=SC2016
+                setup_script='
+iasl_path="$(/build-infra/scripts/ensure_iasl.sh --print-path)"
+export PATH="${iasl_path%/*}:$PATH"
+if [[ "$(command -v iasl)" != "$iasl_path" ]]; then
+    printf "[buildbox] Cannot expose the verified ACPICA compiler as iasl: %s\n" "$iasl_path" >&2
+    exit 1
+fi
+'
+            fi
+        fi
         mirror_logs=1
     fi
 
@@ -562,6 +582,7 @@ EOF
     runtime exec "${exec_args[@]}" "$container_name" \
         bash -lc '
 set -euo pipefail
+'"$setup_script"'
 mirror_stdout=/proc/1/fd/1
 mirror_stderr=/proc/1/fd/2
 

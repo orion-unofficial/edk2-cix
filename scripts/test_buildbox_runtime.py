@@ -527,6 +527,34 @@ class BuildboxLockTests(unittest.TestCase):
         self.assertIn('no compatible lock protocol', result.stderr)
         self.assertFalse(self.engine_marker.exists())
 
+    def test_iasl_cache_and_path_follow_source_recipe_and_dependency_profile(self):
+        (self.workspace / 'Makefile').touch()
+        engine = fake_buildbox_engine(self.root)
+        log = engine.with_name('engine.jsonl')
+        historical = 'source/unofficial/1.2.1/edk2-stable202302'
+        modern = 'source/unofficial/1.3.1/edk2-stable202611'
+        argument = 'argument with spaces and $ punctuation'
+        for ref, profile, path_needed in (
+            (historical, 'firmware', True),
+            (historical, 'packaging', True),
+            (modern, 'firmware', False),
+            (historical, 'replay', False),
+        ):
+            with self.subTest(ref=ref, profile=profile):
+                (self.workspace / 'src/Makefile').write_bytes(show_file(ROOT, ref, 'src/Makefile'))
+                log.unlink(missing_ok=True)
+                result = subprocess.run([
+                    str(ROOT / 'scripts/run_in_buildbox.sh'), '--dep-profile', profile, 'true', argument,
+                ], env={**self.env, 'EDK2_CIX_CONTAINER_RUNTIME': str(engine)},
+                    capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                calls = [json.loads(line) for line in log.read_text().splitlines()]
+                delegated, = [call for call in calls if 'EDK2_CIX_BUILD_LOCK_NAME=repo-build-delegated' in call]
+                script = delegated[delegated.index('-lc') + 1]
+                self.assertEqual(delegated[-2:], ['true', argument])
+                self.assertEqual('EDK2_CIX_ACPICA_CACHE_ROOT=/hosttmp/acpica' in delegated, profile != 'replay')
+                self.assertEqual('/build-infra/scripts/ensure_iasl.sh --print-path' in script, path_needed)
+
     def test_policy_firmware_matrix_has_the_verified_workspace_protocol(self):
         from firmware_ci_matrix import qualification_releases
         from reconstruction_common import release_entry
