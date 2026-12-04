@@ -131,6 +131,29 @@ def test_import_checks_committed_lfs_bytes() -> None:
         shutil.rmtree(repo)
 
 
+def test_incremental_audit_checks_literal_new_names_and_survives_rejection() -> None:
+    repo = make_repo()
+    try:
+        label = "firmware/edk2-stable202608"
+        enforce_no_lfs_pointers(repo, "HEAD", label)
+        git(repo, "mv", "src/component/file.c", "renamed.c")
+        git(repo, "commit", "-m", "rename clean source")
+        enforce_no_lfs_pointers(repo, "HEAD", label)
+        name = ":(exclude)payload[0].bin"
+        write_file(repo, name, "version https://git-lfs.github.com/spec/v1\n")
+        git(repo, "--literal-pathspecs", "add", "--", name)
+        git(repo, "commit", "-m", "add unresolved payload under a literal name")
+        for _ in range(2):
+            try:
+                enforce_no_lfs_pointers(repo, "HEAD", label)
+            except ReconstructionError as exc:
+                require(name in str(exc), str(exc))
+            else:
+                raise AssertionError("incremental scan missed a committed pointer")
+    finally:
+        shutil.rmtree(repo)
+
+
 def test_fetched_lfs_pointer_never_reaches_source_ref() -> None:
     origin = make_repo()
     repo = make_repo()
@@ -167,6 +190,7 @@ def main() -> None:
     test_matching_overlay_symlink_is_allowed()
     test_bad_overlay_symlink_target_is_rejected()
     test_import_checks_committed_lfs_bytes()
+    test_incremental_audit_checks_literal_new_names_and_survives_rejection()
     test_fetched_lfs_pointer_never_reaches_source_ref()
     print("source_policy tests passed")
 

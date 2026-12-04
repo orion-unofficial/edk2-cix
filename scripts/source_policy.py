@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import posixpath
 import re
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -72,6 +73,7 @@ def index_entries(repo: Path) -> dict[str, TreeEntry]:
     }
 
 
+@lru_cache(maxsize=2048)
 def blob_text(repo: Path, object_id: str) -> str:
     return git(repo, "cat-file", "-p", object_id).stdout
 
@@ -156,12 +158,38 @@ LFS_POINTER_VERSIONS = (
 )
 
 
+# Within one integration process, a completed full-tree audit also covers the
+# identical committed files in a later source. The release label just chooses
+# a comparison candidate. The tree diff determines the entire scope of reuse.
+_verified_lfs_baselines: dict[tuple[Path, str], str] = {}
+
+
+def changed_audit_paths(repo: Path, previous: str, source: str) -> list[str] | None:
+    result = git(repo, "-c", "core.quotePath=true", "diff", "--no-ext-diff",
+                 "--no-renames", "--ignore-submodules=none", "--name-only", previous, source, "--")
+    paths = result.stdout.split("\n")
+    if paths[-1] == "":
+        paths.pop()
+    # Let Git scan the full tree when quoting or argument size would make
+    # narrowing ambiguous. A removed path needs no content check.
+    if any(path.startswith('"') for path in paths) or len(result.stdout.encode()) > 32768:
+        return None
+    return paths
+
+
 def enforce_no_lfs_pointers(repo: Path, ref: str, label: str) -> None:
-    source = resolve_ref(repo, ref)
+    source = git(repo, "rev-parse", "--verify", resolve_ref(repo, ref) + "^{commit}").stdout.strip()
+    key = (repo, label.rsplit("/", 1)[-1])
+    previous = _verified_lfs_baselines.get(key)
+    paths = changed_audit_paths(repo, previous, source) if previous else None
+    if paths == []:
+        _verified_lfs_baselines[key] = source
+        return
     version_pattern = "|".join(re.escape(line) for line in LFS_POINTER_VERSIONS)
-    result = git(repo, "grep", "--no-textconv", "-alzE", "-e", f"^({version_pattern})\r?$",
-                 source, "--", check=False)
+    result = git(repo, "--literal-pathspecs", "grep", "--no-textconv", "-alzE", "-e", f"^({version_pattern})\r?$",
+                 source, "--", *(paths or []), check=False)
     if result.returncode == 1:
+        _verified_lfs_baselines[key] = source
         return
     if result.returncode != 0:
         raise ReconstructionError(f"could not audit {label} for Git LFS pointers: {result.stderr.strip()}")
@@ -175,3 +203,4 @@ def enforce_no_lfs_pointers(repo: Path, ref: str, label: str) -> None:
         if first_line in {line.encode("ascii") for line in LFS_POINTER_VERSIONS}:
             raise ReconstructionError(f"{label}: unresolved Git LFS pointer at {path!r}; "
                                       "source inputs must contain the original payload bytes")
+    _verified_lfs_baselines[key] = source
