@@ -4,13 +4,14 @@
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from subprocess import CompletedProcess
 
 from radxa_source_compatibility import (
     DEPENDENCY_BINDINGS, DESCRIPTORS, DXE_EXCEPTION, LEGACY_EXCEPTION, adapt_source_libraries,
     inf_library_classes, TRANSFER_LIST_INPUTS, TRANSFER_LIST_NEW, TRANSFER_LIST_OLD,
-    PORT_RESOLUTIONS, reviewed_port_resolution, validate_source_libraries,
+    LTO_MAKEFILE, LTO_NEW_PATH, LTO_OLD_PATH, PORT_RESOLUTIONS,
+    lto_linker_updates, reviewed_port_resolution, validate_source_libraries,
 )
 from reconstruction_common import ReconstructionError, git
 from validate_radxa13_source import GitTree
@@ -80,6 +81,25 @@ class ExceptionLibraryTests(unittest.TestCase):
                     self.assertIsNone(reviewed_port_resolution(self.repo, path, (inputs[1], inputs[0], inputs[2])))
                     lookup.return_value = CompletedProcess([], 0, f"100644 blob {inputs[0]}\t{path}\n", "")
                     self.assertIsNone(reviewed_port_resolution(self.repo, path, inputs))
+
+    def test_lto_updates_only_the_reviewed_custom_linker_flags(self):
+        old = LTO_OLD_PATH.encode()
+        makefile = (
+            b'\tif [[ "$(ARTEFACT_MODE)" == "custom" ]]; then \\\r\n'
+            b'\t\tlto_flag=\r\n'
+            b'\t\t\t"  DEBUG_GCC5_AARCH64_DLINK_FLAGS = -L\\$$(WORKSPACE)/' + old + b' -llto-aarch64"\r\n'
+            b'\t\t\t"RELEASE_GCC5_AARCH64_DLINK_FLAGS = -L\\$$(WORKSPACE)/' + old + b' -llto-aarch64"\r\n'
+            b'\tif [[ "$${#tool_def_overrides[@]}" -ne 0 ]]; then\r\n'
+        )
+        archive = f"src/edk2/{LTO_NEW_PATH}/liblto-aarch64.a"
+        tree = Mock(spec=GitTree)
+        tree.entries = {LTO_MAKEFILE: Mock(mode="100644"), archive: Mock(mode="100644")}
+        blobs = {LTO_MAKEFILE: makefile, archive: b"\x7fELF\x02\x01" + b"\0" * 10 + b"\x01\x00\xb7\x00"}
+        tree.blob.side_effect = blobs.__getitem__
+        self.assertEqual(lto_linker_updates(tree), {LTO_MAKEFILE: makefile.replace(old, LTO_NEW_PATH.encode())})
+        blobs[LTO_MAKEFILE] = makefile.replace(b"DEBUG_GCC5", b"UNKNOWN_GCC5")
+        with self.assertRaisesRegex(ReconstructionError, "one DEBUG and one RELEASE"):
+            lto_linker_updates(tree)
 
     def transfer_list_fixture(self, *, missing_input=False, duplicate=False):
         self.fixture(historical=True, mirror=True)
