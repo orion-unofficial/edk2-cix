@@ -76,7 +76,7 @@ download_source() {
     local destination="$2"
 
     if command -v curl >/dev/null 2>&1; then
-        curl --fail --location --silent --show-error "$url" --output "$destination"
+        curl --fail --location --retry 3 --silent --show-error "$url" --output "$destination"
         return 0
     fi
     python3 -c \

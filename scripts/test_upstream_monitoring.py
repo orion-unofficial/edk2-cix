@@ -8,6 +8,7 @@ import unittest
 
 from check_upstream_versions import (
     RemoteRef,
+    stable_tag_differences,
     remote_selected_at_or_before,
     validate_remote_monitoring,
 )
@@ -87,6 +88,18 @@ class UpstreamMonitoringTests(unittest.TestCase):
                 },
             )
             validate_remote_monitoring(root, [])
+
+    def test_stable_tag_inventory_checks_point_tags_and_peeled_objects(self) -> None:
+        refs = [RemoteRef("older", "refs/tags/edk2-stable202205"),
+                RemoteRef("base", "refs/tags/edk2-stable202508"),
+                RemoteRef("tag", "refs/tags/edk2-stable202508.01"),
+                RemoteRef("fix", "refs/tags/edk2-stable202508.01^{}")]
+        recorded = {"edk2-stable202508": "base"}
+        self.assertEqual(stable_tag_differences(recorded, refs), ["missing local edk2-stable202508.01"])
+        recorded["edk2-stable202508.01"] = "fix"
+        self.assertEqual(stable_tag_differences(recorded, refs), [])
+        recorded["edk2-stable202508"] = "unexpected"
+        self.assertEqual(stable_tag_differences(recorded, refs), ["upstream object differs for edk2-stable202508"])
 
     def test_date_coupled_snapshot_selects_the_expected_commit(self) -> None:
         timestamp = "2026-08-12T12:34:56Z"
