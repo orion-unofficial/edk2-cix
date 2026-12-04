@@ -25,6 +25,7 @@ from reconstruction_common import (
     show_file,
 )
 from render_release_branch import apply_release_metadata, ensure_worktree, render_from_plan, validate_release_metadata
+from test_buildbox_runtime import fake_buildbox_engine
 from test_support import commit_all, git, run, write_file
 from test_firmware_chain import SignedFirmwareFixture, vendor
 
@@ -206,12 +207,14 @@ class ReleaseTreeExpectationTests(unittest.TestCase):
         write_file(self.repo, 'config/refs-unofficial.json', json.dumps(manifest))
         shutil.copy2(ROOT / "Makefile", self.repo / "Makefile")
         shutil.copytree(ROOT / "scripts", self.repo / "scripts", dirs_exist_ok=True, ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / "containers/replay-bookworm", self.repo / "containers/replay-bookworm")
+        engine = fake_buildbox_engine(Path(self.temp.name) / "engine")
         commit_all(self.repo, "real profile orchestration")
         for profile in ("", *policy["firmware_profile_policy"]["profiles"]):
             with self.subTest(profile=profile or "default"):
                 clone = Path(self.temp.name) / f"profile-{profile or 'default'}"
                 run(["git", "clone", "--no-local", str(self.repo), str(clone)], cwd=self.repo)
-                args = ["make", "FIRMWARE_BOARD=O6", "REPLAY_DOWNLOAD=0"]
+                args = ["make", "FIRMWARE_BOARD=O6", "REPLAY_DOWNLOAD=0", f"EDK2_CIX_CONTAINER_RUNTIME={engine}"]
                 if profile:
                     args.append(f"PROFILE={profile}")
                 result = run(args, cwd=clone, check=False)

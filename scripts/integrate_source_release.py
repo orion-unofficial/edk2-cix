@@ -714,6 +714,8 @@ def integrate_checkpoint_correction(repo: Path, args: argparse.Namespace, *, rad
     data = json.loads(original)
     matches = [item for item in data.get("refs", []) if item.get("ref") == target]
     if len(matches) != 1:
+        if component:
+            raise ReconstructionError(f"expected exactly one explicitly mutable Unofficial component: {target}")
         raise ReconstructionError(f"expected exactly one recorded checkpoint: {target}")
     record = matches[0]
     if radxa_port:
