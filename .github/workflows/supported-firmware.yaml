@@ -64,6 +64,63 @@ jobs:
           echo "controls=${controls}" >>"${GITHUB_OUTPUT}"
           echo "builds=${builds}" >>"${GITHUB_OUTPUT}"
 
+  staged-source-quality:
+    name: Staged source, lint, signatures and minimised clone
+    needs: matrix
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' &&
+          startsWith(github.ref_name, 'qualification/orion-160-') &&
+          contains(fromJSON(needs.matrix.outputs.controls), 'baseline') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout the workflow commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Require the exact dispatch harness
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: bash scripts/check_qualification_harness.sh
+      - name: Fetch required source refs
+        run: |
+          git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
+          git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
+                "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
+            make prepare-ci-source-refs WRITE=1
+          fi
+      - name: Admit native storage and unprivileged file access
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(id -u)" -ne 0
+          df -h . "${RUNNER_TEMP}"
+          for path in . .git "${RUNNER_TEMP}"; do
+            filesystem="$(findmnt -n -o FSTYPE -T "${path}")"
+            case "${filesystem}" in ext4|xfs|btrfs) ;; *) echo "Unexpected filesystem: ${filesystem}"; exit 1;; esac
+          done
+          git update-index --refresh
+          TMPDIR="${GITHUB_WORKSPACE}" python3 -m unittest discover -s scripts -p test_bl1_report_permissions.py
+      - name: Run native source-model and minimised-clone checks
+        run: make test
+      - name: Run lint
+        if: ${{ !cancelled() }}
+        run: make lint
+      - name: Check vendor signatures against pinned inputs
+        if: ${{ !cancelled() }}
+        run: >-
+          python3 scripts/qualify_bootloader1_signatures.py --download
+          --report .cache/edk2-cix/qualification/bootloader1-signatures.json
+      - name: Preserve the signature result
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: staged-bootloader1-signatures
+          if-no-files-found: error
+          include-hidden-files: true
+          path: .cache/edk2-cix/qualification/bootloader1-signatures.json
+
   firmware:
     name: >-
       ${{ matrix.release }} / ${{ matrix.board }} /
