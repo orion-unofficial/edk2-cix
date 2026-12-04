@@ -76,8 +76,8 @@ class FirmwareEvidenceTests(unittest.TestCase):
         self.worktree = self.output.parent.parent / "producer"
         subprocess.run(["git", "init", "-q", str(self.worktree)], check=True)
         _, selection = release_entry(evidence.ROOT, RELEASE)
-        commit = (f"tree {selection['tree_id']}\nauthor Test <test@example.org> 0 +0000\n"
-                  "committer Test <test@example.org> 0 +0000\n\nrender fixture\n").encode()
+        commit = (f"tree {selection['tree_id']}\nauthor Test <test@example.invalid> 0 +0000\n"
+                  "committer Test <test@example.invalid> 0 +0000\n\nrender fixture\n").encode()
         git = ["git", "-C", str(self.worktree)]
         self.render = subprocess.check_output([*git, "hash-object", "-t", "commit", "-w", "--stdin"],
                                               input=commit).decode().strip()

@@ -33,6 +33,18 @@ class FixtureEmailTests(unittest.TestCase):
                 self.assertEqual(len(problems), 1)
                 self.assertIn("generated assistant identity", problems[0])
 
+    def test_reviewed_replay_container_paths_are_bound_to_recipe_bytes(self):
+        root = Path(__file__).resolve().parents[1]
+        for rel in identity.REPLAY_CONTAINER_RECIPES:
+            with self.subTest(rel=rel):
+                data = (root / rel).read_bytes()
+                self.assertEqual(self.scan_bytes(rel, data), [])
+                self.assertTrue(self.scan_bytes("containers/other/Dockerfile", data))
+                changed = data + b"\nCOPY /" + b"tmp/private-input /input\n"
+                problems = self.scan_bytes(rel, changed)
+                self.assertTrue(any("host path" in p for p in problems))
+                self.assertIn(f"{rel}:{len(changed.splitlines())}: host path: /" + "tmp/", problems)
+
     def test_agent_instructions_still_reject_other_identity_patterns(self):
         for value, label in (
             ("/" + "Users/fixture/project", "host path"),

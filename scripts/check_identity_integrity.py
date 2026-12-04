@@ -63,6 +63,13 @@ IMPORTED_ATTRIBUTIONS = {
     ),
 }
 
+# Both reviewed recipes copy package manifests into a temporary directory
+# inside the build image. A changed recipe must be reviewed on its own bytes.
+REPLAY_CONTAINER_RECIPES = {
+    "containers/replay-bookworm/Dockerfile": "44124f51615f305b932a60408af864dbee998b30bf63c825a5cdcbbe3de524b8",
+    "containers/replay-bookworm/Dockerfile.rolling": "74ca2d3128dbca8e68c8ff0a9146d7aa63809fc5a5ae52e87c7fb332d6b66e76",
+}
+
 
 def imported_attribution_lines(rel: str, data: bytes) -> set[int]:
     record = IMPORTED_ATTRIBUTIONS.get(rel)
@@ -120,12 +127,15 @@ def scan_files(repo: Path, verbose: bool) -> list[str]:
             continue
         text = data.decode("utf-8", errors="ignore")
         imported_lines = imported_attribution_lines(rel, data)
+        reviewed_recipe = rel in REPLAY_CONTAINER_RECIPES and hashlib.sha256(data).hexdigest() == REPLAY_CONTAINER_RECIPES[rel]
         for label, pattern in patterns:
             # Root agent instructions may name the assistant they configure.
             if rel == "AGENTS.md" and label == "generated assistant identity":
                 continue
             for match in pattern.finditer(text):
                 line = text.count("\n", 0, match.start()) + 1
+                if label == "host path" and reviewed_recipe and text.startswith("/" + "tmp/replay-packages", match.start()):
+                    continue
                 # Reserved fixture identities are not personal email addresses.
                 if (label == "embedded email" and
                         Path(rel).parent == Path("scripts") and
