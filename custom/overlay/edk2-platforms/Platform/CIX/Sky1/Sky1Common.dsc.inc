@@ -992,7 +992,7 @@
 !if $(SE_CONFIG_UPDATE_SUPPORT) == TRUE
   Platform/CIX/Sky1/Drivers/SeConfigUpdateDxe/SeConfigUpdateDxe.inf
 !endif
-!if $(MEM_CONFIG_UPDATE_SUPPORT) == TRUE
+!if $(MEM_CONFIG_UPDATE_SUPPORT) == TRUE && $(ENABLE_FIRMWARE_FIXES) != TRUE
   Platform/CIX/Sky1/Drivers/MemConfigUpdateDxe/MemConfigUpdateDxe.inf
 !endif
   Platform/CIX/Sky1/Drivers/FwVersionDxe/FwVersionDxe.inf
