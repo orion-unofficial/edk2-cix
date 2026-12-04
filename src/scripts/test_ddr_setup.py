@@ -316,7 +316,7 @@ static const UINT32 gPlatformSetupVariableGuid = 3;
 static const UINT32 gSetupSaveVariableCallBackGuid = 4;
 static PLATFORM_SETUP_DATA Variable;
 static unsigned SetCalls, NotificationCalls;
-static int SetFailure, EditEcc = -1, ConcurrentVariableChange, ParseFailure;
+static int SetFailure, EditEcc = -1, EditStateAfterG3 = -1, ConcurrentVariableChange, ParseFailure;
 static UINTN StrLen(EFI_STRING text) {
   UINTN n = 0;
   while (text[n]) n++;
@@ -326,6 +326,7 @@ static EFI_STATUS fake_convert(ROUTING *self, EFI_STRING config, UINT8 *data, UI
                               EFI_STRING *progress) {
   assert(self && *size == sizeof(Variable));
   if (EditEcc >= 0) ((PLATFORM_SETUP_DATA *)data)->MemIEcc = EditEcc;
+  if (EditStateAfterG3 >= 0) ((PLATFORM_SETUP_DATA *)data)->StateAfterG3 = EditStateAfterG3;
   if (ConcurrentVariableChange) Variable.CpuCoreNum++;
   *progress = config + StrLen(config);
   return ParseFailure ? EFI_INVALID_PARAMETER : EFI_SUCCESS;
@@ -372,15 +373,20 @@ int main(void) {
   UINT8 *bset = fixture(2, 0, 0x400000, 0xc0);
   Variable.MemIEcc = 0;
   Variable.CpuCoreNum = 12;
-  // An unrelated save reconciles stale Setup from BSET without a flash write.
+  // A numeric power-policy edit reconciles stale DDR data without writing BSET.
+  EditStateAfterG3 = 1;
   assert(RouteOrionSetup(config, &progress) == EFI_SUCCESS);
   assert(progress == config + 1 && Variable.MemIEcc == 255 && Variable.CpuCoreNum == 12);
   assert(Writes == 0 && SetCalls == 1 && NotificationCalls == 1);
+  assert(Variable.StateAfterG3 == 1);
+  EditStateAfterG3 = 0;
   EditEcc = 1;
   ParseFailure = 1;
   progress = config;
   assert(RouteOrionSetup(config, &progress) == EFI_INVALID_PARAMETER);
   assert(progress == config && Writes == 0 && SetCalls == 1 && NotificationCalls == 1);
+  assert(Variable.StateAfterG3 == 1);
+  EditStateAfterG3 = -1;
   ParseFailure = 0;
   WriteScenario = 1;
   assert(RouteOrionSetup(config, &progress) == EFI_DEVICE_ERROR);
