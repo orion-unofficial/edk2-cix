@@ -1,15 +1,19 @@
 #!/usr/bin/env python3
 """Exercise evidence binding through the assembled CI artifact interface."""
 
+import base64
 import hashlib
 import json
 from pathlib import Path
+import os
 import struct
+import subprocess
 import tempfile
 import unittest
 
 from firmware_chain import UUIDS
-from reconstruction_common import ReconstructionError
+from mirror_build_outputs import record_ci_build
+from reconstruction_common import ReconstructionError, release_entry
 import validate_firmware_ci_artifact as evidence
 
 
@@ -25,7 +29,7 @@ class FirmwareEvidenceTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.output = Path(temporary.name) / "dist/build"
 
-    def fixture(self, *, fixes=False, experimental=False, cix=False, chain=False):
+    def fixture(self, *, fixes=False, experimental=False, cix=False, chain=True):
         mode = "custom+fixes" if fixes else "custom"
         root = self.output / RELEASE / mode / BOARD / LEAF
         root.mkdir(parents=True)
@@ -68,29 +72,72 @@ class FirmwareEvidenceTests(unittest.TestCase):
                 "check": "vendor-anchored-firmware-chain", "status": "verified",
                 "reference": {"output_bl1_sha256" if cix else "bl1_sha256": digest},
                 "images": [{"path": IMAGE_SOURCE, "image_sha256": hashlib.sha256(image).hexdigest()}]}))
+        # A renderer commit need not exist in the later artifact reader's clone.
+        self.worktree = self.output.parent.parent / "producer"
+        subprocess.run(["git", "init", "-q", str(self.worktree)], check=True)
+        _, selection = release_entry(evidence.ROOT, RELEASE)
+        commit = (f"tree {selection['tree_id']}\nauthor Test <test@example.org> 0 +0000\n"
+                  "committer Test <test@example.org> 0 +0000\n\nrender fixture\n").encode()
+        git = ["git", "-C", str(self.worktree)]
+        self.render = subprocess.check_output([*git, "hash-object", "-t", "commit", "-w", "--stdin"],
+                                              input=commit).decode().strip()
+        subprocess.run([*git, "update-ref", "HEAD", self.render], check=True)
+        built = self.worktree / "src/Build" / BOARD / LEAF
+        built.mkdir(parents=True)
+        os.link(self.image, built / self.image.name)
+        os.link(self.options, built / self.options.name)
+        self.producer = root / "firmware-build-source.json"
+        record_ci_build(evidence.ROOT, self.worktree, RELEASE, BOARD, LEAF, self.render, self.producer)
         return version
 
     def validate(self):
         return evidence.validate(self.output, RELEASE, BOARD, *self.flags)
 
-    def test_accepts_exact_release_with_optional_chain(self):
-        version = self.fixture(experimental=True, chain=True)
+    def test_accepts_matching_producer_and_complete_chain(self):
+        version = self.fixture(experimental=True)
         receipt = self.validate()
         self.assertEqual(receipt["version"], version)
         self.assertTrue(receipt["firmware_chain_verified"])
         self.assertEqual(receipt["sha256"], hashlib.sha256(self.image.read_bytes()).hexdigest())
-        self.chain.unlink()
-        self.assertFalse(self.validate()["firmware_chain_verified"])
+        self.assertEqual(receipt["render_commit"], self.render)
 
-    def test_point_tag_selects_its_own_output_directory(self):
+    def test_requires_chain_for_every_build(self):
         self.fixture()
-        (self.output / "edk2-202208").rename(self.output / "edk2-202508.01")
-        target = RELEASE.replace("202208", "202508.01")
-        receipt = evidence.validate(self.output, target, BOARD, *self.flags)
-        self.assertTrue(receipt["image"].startswith(target + "/"))
+        self.chain.unlink()
+        with self.assertRaisesRegex(ReconstructionError, "exactly one firmware-chain"):
+            self.validate()
+
+    def test_rejects_relabelled_edk2_shard_even_with_updated_label(self):
+        self.fixture()
+        target = RELEASE.replace("202208", "202305")
+        row = json.loads(self.producer.read_text())
+        row["release"] = target
+        self.producer.write_text(json.dumps(row))
+        (self.output / "edk2-202208").rename(self.output / "edk2-202305")
+        with self.assertRaisesRegex(ReconstructionError, "producer rendered tree differs"):
+            evidence.validate(self.output, target, BOARD, *self.flags)
+
+    def test_rejects_mismatched_or_missing_producer(self):
+        self.fixture()
+        original = json.loads(self.producer.read_text())
+        for field, value in (("image_sha256", "0" * 64), ("build_options_sha256", "0" * 64),
+                             ("harness_commit", "0" * 40), ("render_commit", "0" * 40),
+                             ("render_commit_object", base64.b64encode(b"wrong tree").decode())):
+            with self.subTest(field=field):
+                self.producer.write_text(json.dumps({**original, field: value}))
+                with self.assertRaisesRegex(ReconstructionError, "producer"):
+                    self.validate()
+        self.producer.unlink()
+        with self.assertRaisesRegex(ReconstructionError, "exactly one firmware-build-source"):
+            self.validate()
+
+    def test_producer_rejects_checkout_changed_during_build(self):
+        self.fixture()
+        with self.assertRaisesRegex(ReconstructionError, "changed during firmware build"):
+            record_ci_build(evidence.ROOT, self.worktree, RELEASE, BOARD, LEAF, "0" * 40, self.producer)
 
     def test_rejects_missing_chain_for_cix_signed_even_with_a_verified_bl1(self):
-        self.fixture(fixes=True, cix=True)
+        self.fixture(fixes=True, cix=True, chain=False)
         with self.assertRaisesRegex(ReconstructionError, "exactly one firmware-chain"):
             self.validate()
 

@@ -114,6 +114,7 @@ elif args[0] == "exec":
         certs = values.get("SIGNING_CERT_SOURCE_DIR", "")
         if certs.startswith("/"):
             assert mapped(certs).is_dir(), certs
+        (raw / "BuildOptions").write_text("fixture compiler options")
         (raw / "cix_flash_all.bin").write_text(values["ARTEFACT_MODE"] + "/" + values.get("ENABLE_FIRMWARE_FIXES", ""))
 elif args[0] not in ("info", "version", "pull"):
     sys.exit(f"unexpected fixture runtime command: {args}")

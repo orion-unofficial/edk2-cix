@@ -100,6 +100,7 @@ jobs:
           set -euo pipefail
           mkdir -p .cache/edk2-cix/qualification
           make build \
+            CI_FIRMWARE_EVIDENCE=1 \
             RELEASE="${RELEASE}" \
             ARTEFACT_MODE=custom \
             FIRMWARE_BOARD="${FIRMWARE_BOARD}" \
@@ -128,6 +129,7 @@ jobs:
             dist/**/BuildOptions
             dist/**/bootloader1-validation.json
             dist/**/firmware-chain-validation.json
+            dist/**/firmware-build-source.json
 
   cix-signed-1-2-4:
     needs: matrix
@@ -178,6 +180,7 @@ jobs:
           )"
           release="edk2-${edk2_release}/radxa-1.2.4/unofficial"
           make build \
+            CI_FIRMWARE_EVIDENCE=1 \
             RELEASE="${release}" \
             ARTEFACT_MODE=custom \
             FIRMWARE_BOARD=O6 \
@@ -206,3 +209,4 @@ jobs:
             dist/**/BuildOptions
             dist/**/bootloader1-validation.json
             dist/**/firmware-chain-validation.json
+            dist/**/firmware-build-source.json

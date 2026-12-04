@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import base64
 import hashlib
 import json
 from pathlib import Path
@@ -29,10 +30,8 @@ def require(condition: bool, message: str) -> None:
         raise ReconstructionError(message)
 
 
-def evidence_path(output: Path, name: str, *, required: bool = True) -> Path | None:
+def evidence_path(output: Path, name: str) -> Path:
     found = list(output.rglob(name))
-    if not found and not required:
-        return None
     require(len(found) == 1, f"expected exactly one {name}, found {len(found)}")
     path = found[0]
     require(path.is_file() and path == path.resolve(), f"not a regular, non-symlinked evidence file: {path}")
@@ -177,6 +176,36 @@ def validate_chain_report(report: dict, image_digest: str, bl1_digest: str,
             "firmware chain report does not verify this full flash image")
 
 
+def validate_source(report: dict, repo: Path, release: str, board: str, leaf: str,
+                    image_digest: str, options: Path) -> dict:
+    expected = {"release": release, "board": board, "build_leaf": leaf,
+                "image_sha256": image_digest, "build_options_sha256": hashlib.sha256(options.read_bytes()).hexdigest(),
+                "harness_commit": rev_parse(repo, "HEAD")}
+    for field, value in expected.items():
+        require(report.get(field) == value, f"producer {field} differs from the selected firmware build")
+
+    encoded = report.get("render_commit_object")
+    require(isinstance(encoded, str), "missing producer Git commit object")
+    try:
+        obj = base64.b64decode(encoded, validate=True)
+    except ValueError as exc:
+        raise ReconstructionError("invalid producer Git commit object") from exc
+    oid = hashlib.sha1(f"commit {len(obj)}\0".encode() + obj, usedforsecurity=False).hexdigest()
+    require(oid == report.get("render_commit"), "producer Git commit object hash differs")
+    tree_line = re.fullmatch(rb"tree ([0-9a-f]{40})", obj.partition(b"\n")[0])
+    require(tree_line is not None, "producer Git commit is missing its source tree")
+    rendered_tree = tree_line[1].decode()
+    _, entry = release_entry(repo, release)
+    require(rendered_tree == entry.get("tree_id"), "producer rendered tree differs from selected release")
+    ref = entry["source_ref"]
+    pin = one_record([row for row in ref_manifest_records(repo, "refs-unofficial.json")
+                      if row["ref"] == ref], "Unofficial source checkpoint")
+    commit, tree = rev_parse(repo, ref), tree_id(repo, ref)
+    require((commit, tree) == (pin["object_id"], pin["tree_id"]), "source differs from the build manifest")
+    return {"harness_commit": expected["harness_commit"], "render_commit": oid, "render_tree": rendered_tree,
+            "source_ref": ref, "source_commit": commit, "source_tree": tree}
+
+
 def validate(output: Path, release: str, board: str, fixes: bool, experimental: bool,
              cix_signed: bool = False, *, repo: Path = ROOT) -> dict:
     match = RELEASE.fullmatch(release)
@@ -187,13 +216,14 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     image = evidence_path(output, FULL_IMAGE)
     options = evidence_path(output, "BuildOptions")
     bl1_report = evidence_path(output, "bootloader1-validation.json")
-    chain = evidence_path(output, "firmware-chain-validation.json", required=cix_signed)
+    chain = evidence_path(output, "firmware-chain-validation.json")
+    producer = evidence_path(output, "firmware-build-source.json")
     mode = "custom+fixes" if fixes else "custom"
     expected_parent = output / release / mode / board
     leaf = image.parent.name
     require(image.parent.parent == expected_parent and bool(re.fullmatch(r"RELEASE_[A-Z0-9]+", leaf)),
             f"full flash image is outside the selected release, mode or board: {image}")
-    require(all(item.parent == image.parent for item in (options, bl1_report, chain) if item is not None),
+    require(all(item.parent == image.parent for item in (options, bl1_report, chain, producer)),
             "firmware build and validation evidence must be siblings of the full flash image")
     require(image.stat().st_size == FLASH_SIZE, "full flash image is not exactly 8 MiB")
     image_bytes = image.read_bytes()
@@ -205,10 +235,10 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
                                     catalog, selected_bl1(repo, match[2], cix_signed), signature_path)
     validate_image_version(image_bytes, version)
     image_digest = hashlib.sha256(image_bytes).hexdigest()
-    if chain is not None:
-        validate_chain_report(read_report(chain), image_digest, bl1_digest, cix_signed, signature_path)
+    validate_chain_report(read_report(chain), image_digest, bl1_digest, cix_signed, signature_path)
+    source = validate_source(read_report(producer), repo, release, board, leaf, image_digest, options)
     return {"image": str(image.relative_to(output)), "sha256": image_digest, "size": len(image_bytes),
-            "version": version, "bl1_sha256": bl1_digest, "firmware_chain_verified": chain is not None}
+            "version": version, "bl1_sha256": bl1_digest, "firmware_chain_verified": True, **source}
 
 
 def main() -> None:
@@ -222,13 +252,6 @@ def main() -> None:
     args = parser.parse_args()
     receipt = validate(args.output, args.release, args.board, args.fixes == "true",
                        args.experimental == "true", args.cix_signed)
-    _, entry = release_entry(ROOT, args.release)
-    ref = entry["source_ref"]
-    pin = one_record([row for row in ref_manifest_records(ROOT, "refs-unofficial.json")
-                      if row["ref"] == ref], "Unofficial source checkpoint")
-    commit, tree = rev_parse(ROOT, ref), tree_id(ROOT, ref)
-    require((commit, tree) == (pin["object_id"], pin["tree_id"]), "source differs from the build manifest")
-    receipt.update(harness_commit=rev_parse(ROOT, "HEAD"), source_ref=ref, source_commit=commit, source_tree=tree)
     print(json.dumps(receipt, sort_keys=True))
 
 

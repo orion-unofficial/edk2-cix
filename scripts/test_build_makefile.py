@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 from pathlib import Path
+import hashlib
 import json
 import os
 import shlex
@@ -119,6 +120,22 @@ print('fixture helper: ' + script, file=sys.stderr)
                     self.assertIn("fixture-render-failure", result.stderr)
                     self.assertFalse((repo / ".cache/delegated").exists())
                     self.assertEqual(fixture_source_state(repo), before)
+
+    def test_qualification_build_binds_the_actual_render_and_rejects_reused_outputs(self):
+        with rendering_fixture() as repo:
+            engine = fake_buildbox_engine(repo / '.cache')
+            options = ('CI_FIRMWARE_EVIDENCE=1', 'FIRMWARE_BOARD=O6', 'FIRMWARE_TARGET=RELEASE',
+                       'FIRMWARE_DISTRO=trixie', 'ARTEFACT_MODE=custom')
+            run = self.run_rendered_fixture(repo, 'build', '0', engine=engine, options=options)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            proof, = (repo / 'dist/build').rglob('firmware-build-source.json')
+            row = json.loads(proof.read_text())
+            self.assertEqual(row['release'], CUSTOM_TARGET)
+            self.assertEqual(row['image_sha256'], hashlib.sha256((proof.parent / 'cix_flash_all.bin').read_bytes()).hexdigest())
+            self.assertNotEqual(row['harness_commit'], row['render_commit'])
+            retry = self.run_rendered_fixture(repo, 'build', '0', engine=engine, options=options)
+            self.assertNotEqual(retry.returncode, 0)
+            self.assertIn('CI firmware requires a', retry.stderr)
 
     def test_public_build_modes_share_the_source_buildbox_and_mirror_separately(self):
         with rendering_fixture() as repo:

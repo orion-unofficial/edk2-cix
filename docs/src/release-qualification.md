@@ -38,6 +38,12 @@ combination at baseline, current and newest EDK2. The ordinary primary workflow
 retains its full option matrix. The two CIX-signed O6 controls run on their
 respective primary EDK2 shards. A missing source target fails enumeration.
 
+Each supported-matrix build records its rendered Git commit, full-flash hash
+and BuildOptions hash under the build lock. The artifact validator checks
+the commit object's tree against the selected render and requires both the
+BL1 and full-image chain reports. These requirements apply to new runs.
+Earlier runs retain the evidence originally archived for them.
+
 Use an explicitly approved candidate staging ref for unpublished inputs.
 Verify its full commit before dispatch. Compare the job set to the enumerated
 shard and retain the exact artifact hashes and evidence before expiry. Retry
