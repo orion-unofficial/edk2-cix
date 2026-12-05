@@ -10,13 +10,14 @@ from pathlib import Path
 
 from reconstruction_common import (
     active_unofficial_source_ref, unofficial_firmware_refs, main_wrapper, ReconstructionError,
-    rev_parse, show_file, tree_id, unofficial_checkpoints_by_edk2, unofficial_source_ref,
+    ref_manifest_records, rev_parse, show_file, tree_id, unofficial_checkpoints_by_edk2, unofficial_source_ref,
     unofficial_line_policies, unofficial_source_policy,
     UNOFFICIAL_CHECKPOINT_RE, UNOFFICIAL_CORRECTION_RE, UNOFFICIAL_LINE_CURRENT_RE,
     UNOFFICIAL_LINE_HISTORY_RE,
 )
 from source_lifecycle import tree_entries
 from source_porting import git_blob_bytes_batch
+from stmm_integration import secure_world_profile
 from validate_firmware_chain import CIX_KEY_SHA256, CIX_SIGNING_KEYS, PACKAGE
 from firmware_trust_audit import (
     PACKAGE_INPUTS, compatible_reference, parse_catalogue, require_provenance,
@@ -487,6 +488,7 @@ def main() -> None:
     refs = effective_source_refs(ROOT)
     _, lines = unofficial_line_policies(unofficial_source_policy(ROOT))
     current_catalogue = parse_catalogue((ROOT / "config/firmware-trust.json").read_bytes())
+    components = ref_manifest_records(ROOT, "refs-cix.json")
     checked = {}
     catalogue_provenance = {}
     catalogue_path = "src/scripts/firmware-trust.json"
@@ -541,8 +543,10 @@ def main() -> None:
                 profile = CIX_STMM_HELPER_PROFILES.get(hashlib.sha256(helper).hexdigest(), {})
                 stmm_entries = {path: entries[path] for path in profile if path in entries}
                 stmm_blobs = git_blob_bytes_batch(ROOT, [item.object_id for item in stmm_entries.values()])
+                selected = secure_world_profile(ROOT, ref, components)
                 checked[tree].extend(stmm_helper_problems(
-                    helper, {path: stmm_blobs[item.object_id] for path, item in stmm_entries.items()}))
+                    helper, {path: stmm_blobs[item.object_id] for path, item in stmm_entries.items()},
+                    secure_world_202611=any(row["secure_world_profile"] == "202611" for row in selected)))
         problems.extend(f"{ref}: {problem}" for problem in checked[tree])
         if tree in catalogue_provenance:
             try:

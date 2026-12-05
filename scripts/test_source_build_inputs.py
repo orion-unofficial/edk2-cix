@@ -98,6 +98,11 @@ class SourceBuildInputsTests(unittest.TestCase):
         modern_helper = show_file(repo, 'source/unofficial/1.3/current', 'src/scripts/build_cix_release_bootloader2.sh')
         self.assertTrue(chain_validator_problems(validator, keys, modern_helper, current))
 
+    def test_audit_verifies_the_selected_profile_against_its_actual_source(self):
+        refs = ['source/unofficial/1.3/current', 'source/unofficial/1.2.4/edk2-stable202608']
+        with patch('check_source_build_inputs.effective_source_refs', return_value=refs):
+            audit_main()
+
     def test_hybrid_signing_requires_every_reviewed_payload_helper(self):
         repo = Path(__file__).resolve().parents[1]
         ref = 'source/unofficial/1.3/current'
