@@ -1176,7 +1176,7 @@ $(call CIX_RELEASE_BOOTLOADER2_STAMP,%): \
 		--tee-dir "$(abspath $(CIX_RELEASE_V12_TEE_SOURCE_DIR))" \
 		--helper-script "$(abspath $(CIX_RELEASE_BOOTLOADER2_HELPER))" \
 		--mode "$(shell printf '%s' '$(FIRMWARE_TARGET)' | tr '[:upper:]' '[:lower:]')" \
-		--cross-compiler "$(GCC_AARCH64_PREFIX)gcc" \
+		--cross-compiler "$(GCC5_AARCH64_PREFIX)gcc" \
 		--host-compiler "$${CC:-cc}" \
 		--stmm-path "$(abspath $(call BUILD_STAGE_DIR,$*))/Firmwares/BL32_AP_EFI_STMM.fd" \
 		--stmm-ffa-version "$(CIX_RELEASE_STMM_FFA_VERSION)" \
