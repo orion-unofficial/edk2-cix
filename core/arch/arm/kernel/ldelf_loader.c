@@ -6,6 +6,7 @@
  */
 
 #include <assert.h>
+#include <io.h>
 #include <kernel/ldelf_loader.h>
 #include <kernel/ldelf_syscalls.h>
 #include <ldelf.h>
