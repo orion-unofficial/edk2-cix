@@ -50,7 +50,7 @@ class FirmwareCIMatrixTests(unittest.TestCase):
         targets.insert(0, 'edk2-202608/radxa-1.3.1/unofficial-checkpoint')
         for e in supported:
             rows = campaign_shard(targets, policy, supported, e)['include']
-            self.assertEqual(len(rows), 16 if e == '202508.01' else 28)
+            self.assertEqual(len(rows), 28 if e in ('202208', '202611') else 16)
             self.assertEqual({(r['release'], r['board']) for r in rows},
                              {(t, b) for t in targets if t.startswith(f'edk2-{e}/')
                               for b in ('O6', 'O6N')})

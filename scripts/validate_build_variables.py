@@ -183,7 +183,7 @@ def validate_cix_source(repo: Path, entry: dict, problems: list[str]) -> None:
             if radxa == "1.3.3" and not selection:
                 raise ReconstructionError("Radxa 1.3.3 hybrid StandaloneMM requires the reviewed 202611 secure-world profile")
             if radxa not in {"1.2.4", "1.3.1", "1.3.2", "1.3.3"}:
-                raise ReconstructionError("hybrid StandaloneMM supports Radxa 1.2.4, 1.3.1 or 1.3.2 only")
+                raise ReconstructionError("hybrid StandaloneMM supports Radxa 1.2.4 and 1.3.1–1.3.3 only")
             stmm_components = [component for component in components
                                if component.get("path") == "src/cix-v1.2/stmm-unofficial"]
             if helper_hash == CIX_NATIVE_SIGNING_HELPER_SHA256 and (

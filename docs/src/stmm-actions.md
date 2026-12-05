@@ -1,7 +1,9 @@
 # Release-matched StandaloneMM Actions preparation
 
-The manually dispatched `stmm-release-matched.yaml` workflow prepares independent
-release-native StandaloneMM cases. It currently supports input preflight and a
+The manually dispatched `stmm-release-matched.yaml` workflow preserves the
+independent historical release-native StandaloneMM cases. Use the supported
+firmware workflow's secure-world cases for the maintained shared 202611
+implementation. It currently supports input preflight and a
 native compilation adapter. Full firmware, emulator and storage qualification
 remain on their existing execution paths until their portability blockers are
 resolved. A green preparation run does not qualify firmware or change production
@@ -10,8 +12,10 @@ support guards. Existing firmware workflows remain required.
 `config/stmm-ci.json` is the consumed input/acceptance manifest. It selects four Radxa 1.3.1 cases and the EDK2 202608
 O6 RELEASE checkpoints for Radxa 1.2.4 and 1.3.2. Eligibility continues to come from the source manifests and
 policies. Each source and component has an exact commit/tree pin. Maintained
-selection must match the live source ref and `refs-unofficial.json`; a moved ref
-fails until reviewed and repinned. Candidate selection uses isolated objects and
+selection must match the live source ref and `refs-unofficial.json`. The
+superseded 202208, 202411 and 202502 cases instead verify the exact published
+historical manifest pin and its ancestry in the current declared source.
+Candidate selection uses isolated objects and
 never falls back to a maintained tip. EDK2, platform and non-OSI trees, native DSC,
 component, reviewed CryptoPkg blob, stage-specific helper/test hashes and harness commit are
 recorded in each result. Native libraries, GCC/GCC5 selection and vendor executable

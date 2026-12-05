@@ -92,6 +92,32 @@ def file_hashes(names: tuple[str, ...]) -> dict:
     return {name: sha((ROOT / 'scripts' / name).read_bytes()) for name in names}
 
 
+def require_maintained_source(policy: dict, case: dict, entry: dict, selected: dict) -> None:
+    ref = selected['ref']
+    live = git('rev-parse', ref)
+    expected = selected['commit'], selected['tree']
+    if not case.get('superseded_by'):
+        if live != expected[0]:
+            raise ValueError('maintained ref moved; review and repin before running')
+        if (entry['object_id'], entry['tree_id']) != expected:
+            raise ValueError('maintained manifest mismatch')
+        return
+
+    archived = policy.get('retained_source_manifest', '')
+    if case['superseded_by'] != 'shared-202611' or not re.fullmatch('[0-9a-f]{40}', archived):
+        raise ValueError('unrecognised archived source transition')
+    if live != entry['object_id'] or git('rev-parse', live + '^{tree}') != entry['tree_id']:
+        raise ValueError('live source differs from the current manifest')
+    records = json.loads(git('show', f'{archived}:config/refs-unofficial.json'))['refs']
+    matches = [r for r in records if r['ref'] == ref]
+    if len(matches) != 1 or (matches[0]['object_id'], matches[0]['tree_id']) != expected:
+        raise ValueError('retained source differs from the historical manifest')
+    try:
+        git('merge-base', '--is-ancestor', expected[0], live)
+    except subprocess.CalledProcessError as exc:
+        raise ValueError('retained source is absent from the live source ancestry') from exc
+
+
 def subject(policy: dict, case: dict, selection: str, stage: str = 'preflight') -> dict:
     selected = case.get(selection)
     if selected is None:
@@ -106,13 +132,8 @@ def subject(policy: dict, case: dict, selection: str, stage: str = 'preflight') 
             or entry['radxa_release'] != case['radxa']):
         raise ValueError('case is not eligible under the source manifest')
     object_pin(selected)
-    # A maintained ref must agree with both this manifest and the source model.
     if selection == 'maintained':
-        ref = selected['ref']
-        if git('rev-parse', ref) != selected['commit']:
-            raise ValueError('maintained ref moved; review and repin before running')
-        if (entry['object_id'], entry['tree_id']) != (selected['commit'], selected['tree']):
-            raise ValueError('maintained manifest mismatch')
+        require_maintained_source(policy, case, entry, selected)
     components = policy['components'][selection]
     for pin in components.values():
         object_pin(pin)

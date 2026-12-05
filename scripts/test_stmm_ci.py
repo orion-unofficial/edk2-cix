@@ -170,8 +170,40 @@ class StmmCiTests(unittest.TestCase):
 
     def test_moved_maintained_ref_is_rejected(self):
         with patch.object(ci, 'object_pin'), patch.object(ci, 'git', return_value='f' * 40):
-            with self.assertRaisesRegex(ValueError, 'ref moved'):
+            with self.assertRaisesRegex(ValueError, 'live source differs'):
                 ci.subject(self.policy, self.case, 'maintained')
+
+    def test_archived_source_requires_published_pin_and_live_fast_forward(self):
+        case = self.case
+        selected = case['maintained']
+        live = 'a' * 40
+        tree = 'b' * 40
+        entry = dict(object_id=live, tree_id=tree)
+        archived = self.policy['retained_source_manifest']
+        original = dict(ref=selected['ref'], object_id=selected['commit'], tree_id=selected['tree'])
+
+        def respond(*args):
+            if args == ('rev-parse', selected['ref']):
+                return live
+            if args == ('rev-parse', live + '^{tree}'):
+                return tree
+            if args == ('show', f'{archived}:config/refs-unofficial.json'):
+                return json.dumps({'refs': [original]})
+            if args == ('merge-base', '--is-ancestor', selected['commit'], live):
+                return ''
+            self.fail(f'unexpected git command: {args}')
+
+        with patch.object(ci, 'git', side_effect=respond) as mock:
+            ci.require_maintained_source(self.policy, case, entry, selected)
+            mock.assert_called_with('merge-base', '--is-ancestor', selected['commit'], live)
+        with patch.object(ci, 'git', side_effect=[live, tree, '{"refs":[]}']):
+            with self.assertRaisesRegex(ValueError, 'historical manifest'):
+                ci.require_maintained_source(self.policy, case, entry, selected)
+        with patch.object(ci, 'git', side_effect=[
+            live, tree, json.dumps({'refs': [original]}), subprocess.CalledProcessError(1, 'git'),
+        ]):
+            with self.assertRaisesRegex(ValueError, 'absent from the live source ancestry'):
+                ci.require_maintained_source(self.policy, case, entry, selected)
 
     def test_local_id_in_registry_field_cannot_trigger_a_compile(self):
         policy = copy.deepcopy(self.policy)
@@ -258,6 +290,12 @@ class StmmCiTests(unittest.TestCase):
         refs[self.case['maintained']['ref']] = self.case['maintained']['commit']
 
         def resolve(*args):
+            if args[0] == 'show':
+                return json.dumps({'refs': [entry]})
+            if args[0] == 'merge-base':
+                return ''
+            if args[-1] == entry['object_id'] + '^{tree}':
+                return entry['tree_id']
             return refs.get(args[-1], 'a' * 40)
 
         with patch.object(ci, 'ROOT', self.output), patch.object(ci, 'POLICY', policy_path):
