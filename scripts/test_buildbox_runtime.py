@@ -583,7 +583,14 @@ class BuildboxLockTests(unittest.TestCase):
 
     def native_make(self, ref):
         recipe = self.workspace / "src/Makefile"
-        recipe.write_bytes(show_file(ROOT, ref, "src/Makefile") + (
+        source = show_file(ROOT, ref, "src/Makefile")
+        for name in ("selection.mk", "payload.mk"):
+            fragment = f"src/stmm-integration-v1/{name}"
+            if fragment.encode() in source or f"include stmm-integration-v1/{name}".encode() in source:
+                path = self.workspace / fragment
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(show_file(ROOT, ref, fragment))
+        recipe.write_bytes(source + (
             b'\n.PHONY: lock-probe lock-probe-inner\n'
             b'lock-probe:\n\t@$(LOCKED_MAKE) lock-probe-inner\n'
             b'lock-probe-inner:\n\t@$(ENSURE_REPO_LOCK)\n'

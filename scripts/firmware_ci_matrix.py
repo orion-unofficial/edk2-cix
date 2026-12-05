@@ -134,7 +134,8 @@ def select_build_keys(matrix: dict, value: str) -> dict:
     return {"include": rows}
 
 
-def secure_world_cases(repo: Path, policy: dict, requested: str) -> list[dict[str, str]]:
+def secure_world_cases(repo: Path, policy: dict, requested: str, *,
+                       include_control: bool = True) -> list[dict[str, str]]:
     if not requested:
         return []
     releases = json.loads(requested)
@@ -153,7 +154,7 @@ def secure_world_cases(repo: Path, policy: dict, requested: str) -> list[dict[st
         validate_inputs(repo, entry)
     rows = [{'release': release, 'stmm': 'unofficial'} for release in releases]
     control = f'edk2-{edk2[-1]}/radxa-{radxa[-1]}/unofficial'
-    if control in releases:
+    if include_control and control in releases:
         rows.append({'release': control, 'stmm': 'vendor'})
     return rows
 
@@ -164,13 +165,19 @@ def main() -> None:
     group.add_argument("--edk2-release", help="Qualify one EDK2 release on every maintained Radxa version")
     group.add_argument("--stock", action="store_true", help="Enumerate maintained vendor replays")
     group.add_argument("--secure-world-cases", help="Select exact O6 signed qualification sources")
+    parser.add_argument("--without-secure-world-control", action="store_true",
+                        help="Reuse a verified vendor FD control for a signed-image retry")
     parser.add_argument("--build-keys", help="JSON array of existing row keys for a targeted EDK2 shard")
     args = parser.parse_args()
     if args.build_keys is not None and not args.edk2_release:
         parser.error("--build-keys requires --edk2-release")
     policy = json.loads((ROOT / "config/policies.json").read_text())
     if args.secure_world_cases is not None:
-        print(json.dumps(secure_world_cases(ROOT, policy, args.secure_world_cases)))
+        cases = secure_world_cases(
+            ROOT, policy, args.secure_world_cases,
+            include_control=not args.without_secure_world_control,
+        )
+        print(json.dumps(cases))
         return
     qualification = policy["firmware_qualification_policy"]
     branches, _ = matrix_release_branches(ROOT)

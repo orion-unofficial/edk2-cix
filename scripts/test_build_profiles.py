@@ -33,7 +33,11 @@ class BuildProfileTests(unittest.TestCase):
         profile = resolve_profile(REPO_ROOT, requested_profile="latest")
 
         self.assertEqual(profile["build_kind"], "source-build")
-        self.assertEqual(profile["release"], "edk2-202608/radxa-1.3.3/unofficial-1.3.3")
+        source = json.loads((REPO_ROOT / "config/policies.json").read_text())["unofficial_source_policy"]
+        line = source["default_line"]
+        expected = source["lines"][line]
+        self.assertEqual(profile["release"],
+                         f"edk2-{expected['current_edk2_release']}/radxa-{expected['current_radxa_release']}/unofficial-{expected['current_radxa_release']}")
         self.assertEqual(profile["artefact_mode"], "custom")
         self.assertEqual(profile["enable_firmware_fixes"], "false")
         self.assertEqual(profile["cix_early_boot_release"], "")

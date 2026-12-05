@@ -16,6 +16,11 @@ on:
         description: JSON array of primary source targets for encrypted O6 source-built qualification
         required: false
         type: string
+      secure_world_vendor_control:
+        description: Build the vendor FD control alongside the selected hybrid cases
+        required: false
+        type: boolean
+        default: true
       secure_world_receiver:
         description: Base64 PEM certificate for encrypting the selected source-built images
         required: false
@@ -59,6 +64,7 @@ jobs:
           BUILD_KEYS: ${{ inputs.build_keys }}
           SECURE_WORLD_CASES: ${{ inputs.secure_world_cases }}
           SECURE_WORLD_RECEIVER: ${{ inputs.secure_world_receiver }}
+          SECURE_WORLD_VENDOR_CONTROL: ${{ inputs.secure_world_vendor_control }}
         shell: bash
         run: |
           set -euo pipefail
@@ -86,7 +92,11 @@ jobs:
             test -z "${EDK2_SHARD}${BUILD_KEYS}"
             test -n "${SECURE_WORLD_RECEIVER}"
           fi
-          secure_world="$(python3 scripts/firmware_ci_matrix.py --secure-world-cases "${SECURE_WORLD_CASES}")"
+          secure_args=(--secure-world-cases "${SECURE_WORLD_CASES}")
+          if [[ -n "${SECURE_WORLD_CASES}" && "${SECURE_WORLD_VENDOR_CONTROL}" == false ]]; then
+            secure_args+=(--without-secure-world-control)
+          fi
+          secure_world="$(python3 scripts/firmware_ci_matrix.py "${secure_args[@]}")"
           echo "secure_world=${secure_world}" >>"${GITHUB_OUTPUT}"
 
   staged-source-quality:

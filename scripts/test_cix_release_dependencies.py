@@ -88,6 +88,7 @@ CIX_RELEASE_V12_TEE_SOURCE_DIR := tee
 CIX_RELEASE_SIGNING_KEYS_DIR := keys
 CIX_RELEASE_CACHE_ROOT := $(abspath ../cache)
 GCC_AARCH64_PREFIX := missing-fixture-cross-
+GCC5_AARCH64_PREFIX := missing-fixture-cross-
 FIPTOOL_BIN := fiptool
 HELPER_BUILD_JOBS := 1
 ENSURE_REPO_LOCK = :

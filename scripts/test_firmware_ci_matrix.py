@@ -5,9 +5,10 @@ import copy
 import hashlib
 import json
 import unittest
+from unittest.mock import patch
 
 from firmware_ci_matrix import (
-    ROOT, campaign_shard, firmware_matrix, primary_matrix, qualification_releases, select_build_keys, stock_matrix, validate_stock_entry,
+    ROOT, campaign_shard, firmware_matrix, primary_matrix, secure_world_cases, qualification_releases, select_build_keys, stock_matrix, validate_stock_entry,
 )
 from reconstruction_common import (
     ReconstructionError, matrix_release_branches, release_entries, show_file, source_target_name,
@@ -59,6 +60,21 @@ class FirmwareCIMatrixTests(unittest.TestCase):
             campaign_shard(targets, policy, supported, '209999')
         with self.assertRaisesRegex(ValueError, 'missing primary'):
             campaign_shard(targets[:-1], policy, supported, supported[-1])
+
+    def test_signed_retry_can_reuse_a_verified_vendor_control(self):
+        policy = self.policy()
+        edk2, radxa = qualification_releases(policy)
+        target = f'edk2-{edk2[-1]}/radxa-{radxa[-1]}/unofficial'
+        profile = {'render': {'steps': [{'component': {'path': 'src/cix-v1.2/tf-a-unofficial'}}]}}
+        with patch('firmware_ci_matrix.release_entry', return_value=(None, profile)), patch(
+                'firmware_ci_matrix.validate_inputs'):
+            cases = json.dumps([target])
+            self.assertEqual(secure_world_cases(ROOT, policy, cases), [
+                {'release': target, 'stmm': 'unofficial'}, {'release': target, 'stmm': 'vendor'},
+            ])
+            self.assertEqual(secure_world_cases(ROOT, policy, cases, include_control=False), [
+                {'release': target, 'stmm': 'unofficial'},
+            ])
 
     def test_targeted_keys_preserve_the_actual_shard_rows(self):
         target = 'edk2-202608/radxa-1.2.4/unofficial'

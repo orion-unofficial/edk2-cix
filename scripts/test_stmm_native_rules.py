@@ -26,6 +26,17 @@ class NativeStmmRulesTests(unittest.TestCase):
                 for path in ('src/stmm-integration-v1/selection.mk', 'src/stmm-integration-v1/payload.mk'):
                     self.assertEqual(show_file(ROOT, REFS[0], path), show_file(ROOT, REFS[1], path))
 
+    def test_public_wrapper_selects_only_the_hybrid_o6_dsc(self):
+        probe = 'probe-delegation:\n\t@printf "%s\\n" $(DELEGATED_BUILD_ARGS)\n'
+        dsc = 'DSC=edk2-platforms/Platform/Radxa/Orion/O6/O6.dsc'
+        invocation = ['make', '--no-print-directory', '-f', 'Makefile', '-f', '-', 'probe-delegation']
+        for mode, cix in (('unofficial', 'unofficial'), ('vendor', 'unofficial'), ('vendor', '')):
+            with self.subTest(mode=mode, cix=cix):
+                result = subprocess.run(invocation + [f'STMM={mode}', f'CIX_RELEASE={cix}'],
+                                        cwd=ROOT, input=probe, capture_output=True, text=True, timeout=20, check=True)
+                explicit = [argument for argument in result.stdout.splitlines() if argument.startswith('DSC=')]
+                self.assertEqual(explicit, [dsc] if mode == 'unofficial' else [])
+
     def test_selection_default_guards_payload_and_ffa_rules(self):
         for ref in REFS:
             with self.subTest(ref=ref), patch.dict(os.environ, SOURCE_TEST_REF=ref):

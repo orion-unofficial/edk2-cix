@@ -87,7 +87,7 @@ class SourceBuildInputsTests(unittest.TestCase):
 
     def test_historical_verifier_is_pinned_to_its_signing_helper(self):
         repo = Path(__file__).resolve().parents[1]
-        ref = 'source/unofficial/1.3.1/edk2-stable202602'
+        ref = '22bf383af3b9ce61ed98fb621bdbbb2f7b1f6c54'  # pinned 1.3.1 / EDK2 202602 signer test
         current = (repo / 'scripts/validate_firmware_chain.py').read_bytes()
         validator = show_file(repo, ref, 'src/scripts/validate_firmware_chain.py')
         helper = show_file(repo, ref, 'src/scripts/build_cix_release_bootloader2.sh')
@@ -106,16 +106,20 @@ class SourceBuildInputsTests(unittest.TestCase):
         self.assertLessEqual({'src/scripts/stage_vendor_stmm.py', 'src/scripts/build_hybrid_stmm.py'},
                              profile.keys())
         contents = {path: show_file(repo, ref, path) for path in profile}
-        self.assertEqual(stmm_helper_problems(helper, contents), [])
+
+        def verify(files):
+            return stmm_helper_problems(helper, files, secure_world_202611=True)
+
+        self.assertEqual(verify(contents), [])
         for path in contents:
             with self.subTest(path=path):
-                self.assertEqual(len(stmm_helper_problems(helper, {**contents, path: b''})), 1)
-                self.assertEqual(len(stmm_helper_problems(helper, {**contents, path: contents[path] + b'# drift'})), 1)
+                self.assertEqual(len(verify({**contents, path: b''})), 1)
+                self.assertEqual(len(verify({**contents, path: contents[path] + b'# drift'})), 1)
 
     def test_shared_profile_binds_all_five_source_helpers(self):
         from stmm_integration import feature_files
         repo = Path(__file__).resolve().parents[1]
-        files = feature_files(repo, 'source/unofficial/1.3.1/edk2-stable202208')
+        files = feature_files(repo, '3181a26ac58d699bb727825f817b3814787608bf')
         helper = files['src/scripts/build_cix_release_bootloader2.sh'][1]
         profile = CIX_STMM_HELPER_PROFILES[hashlib.sha256(helper).hexdigest()]
         self.assertEqual(len(profile), 4)
