@@ -256,21 +256,18 @@ static int cdns_xspi_check_command_status() {
 
   if (cmd_status & CDNS_XSPI_CMD_STATUS_COMPLETED) {
     if ((cmd_status & CDNS_XSPI_CMD_STATUS_FAILED) != 0) {
+      ret = -EIO;
       if (cmd_status & CDNS_XSPI_CMD_STATUS_DQS_ERROR) {
         ERROR("Incorrect DQS pulses detected\n");
-        ret = -EIO;
       }
       if (cmd_status & CDNS_XSPI_CMD_STATUS_CRC_ERROR) {
         ERROR("CRC error received\n");
-        ret = -EIO;
       }
       if (cmd_status & CDNS_XSPI_CMD_STATUS_BUS_ERROR) {
         ERROR("Error resp on system DMA interface\n");
-        ret = -EIO;
       }
       if (cmd_status & CDNS_XSPI_CMD_STATUS_INV_SEQ_ERROR) {
         ERROR("Invalid command sequence detected\n");
-        ret = -EIO;
       }
     }
   } else {
@@ -329,7 +326,8 @@ static void iowrite8_rep(uint32_t addr, const void *buffer,
   }
 }
 
-static void cdns_xspi_sdma_handle(struct cdns_xspi_dev *cdns_xspi) {
+static int cdns_xspi_sdma_handle(struct cdns_xspi_dev *cdns_xspi,
+                               const struct spi_mem_op *op) {
   uint32_t sdma_size, sdma_trd_info;
   uint8_t sdma_dir;
   uint32_t length_4;
@@ -337,6 +335,10 @@ static void cdns_xspi_sdma_handle(struct cdns_xspi_dev *cdns_xspi) {
   sdma_size = mmio_read_32(CDNS_XSPI_BASE + CDNS_XSPI_SDMA_SIZE_REG);
   sdma_trd_info = mmio_read_32(CDNS_XSPI_BASE + CDNS_XSPI_SDMA_TRD_INFO_REG);
   sdma_dir = FIELD_GET(CDNS_XSPI_SDMA_DIR, sdma_trd_info);
+  if (sdma_size != op->data.nbytes ||
+      (sdma_dir == CDNS_XSPI_SDMA_DIR_READ ?
+       op->data.dir != SPI_MEM_DATA_IN : op->data.dir != SPI_MEM_DATA_OUT))
+    return -EPROTO;
   length_4 = sdma_size / CDNS_XSPI_AXI_WIDTH_BYTES;
 
   switch (sdma_dir) {
@@ -356,6 +358,7 @@ static void cdns_xspi_sdma_handle(struct cdns_xspi_dev *cdns_xspi) {
             cdns_xspi->out_buffer, sdma_size);
     break;
   }
+  return 0;
 }
 
 static int __cdns_xspi_mem_op_execute(struct spi_mem_op *op) {
@@ -398,7 +401,9 @@ VERBOSE("cmd:%x,cmd.width:%x,addr.nbytes:%x,addr.width:%x,addr.val:%lx,\
     g_cdns_xspi.out_buffer = op->data.buf;
 
     cdns_xspi_trigger_command(cmd_regs);
-    cdns_xspi_sdma_handle(&g_cdns_xspi);
+    ret = cdns_xspi_sdma_handle(&g_cdns_xspi, op);
+    if (ret)
+      return ret;
   }
 
   ret = cdns_xspi_wait_for_controller_idle();
@@ -426,12 +431,16 @@ static int cdns_xspi_read_flash_size(uint32_t *size)
 	op.data.nbytes = 3;
 	op.data.buf = id;
 	ret = __cdns_xspi_mem_op_execute(&op);
-	*size  = 2 << id[2];
+	if (ret)
+		return ret;
+	if (id[2] > 30)
+		return -EPROTO;
+	*size = 2U << id[2];
 	VERBOSE("%s jedec=0x%x,0x%x,0x%x\n",__func__,id[0],id[1],id[2]);
 	return ret;
 }
 
-static bool is_cross_regional(uint64_t addr_val,unsigned int len,uint8_t *cur_section_num)
+static int is_cross_regional(uint64_t addr_val,unsigned int len,uint8_t *cur_section_num)
 {
 	uint8_t section_num = 0;
 	uint64_t end_addr = addr_val + len;
@@ -440,7 +449,10 @@ static bool is_cross_regional(uint64_t addr_val,unsigned int len,uint8_t *cur_se
 	static bool already_read_jedec_id = false;
 
 	if(already_read_jedec_id == false){
-		cdns_xspi_read_flash_size(&size);
+		int ret = cdns_xspi_read_flash_size(&size);
+
+		if (ret)
+			return ret;
 		max_section_num = size / SZ_2M;
 		already_read_jedec_id = true;
 	}
@@ -459,14 +471,19 @@ static int cdns_xspi_mem_op_execute(struct spi_mem_op *op)
 	uint8_t section_num = 0;
 	uint64_t raw_addr = op->addr.val;
 	uint32_t raw_len = op->data.nbytes;
+	uint8_t *raw_buf = op->data.buf;
 	uint32_t remaining_bytes = raw_len;
-	int ret = 0;
+	int ret = is_cross_regional(raw_addr, raw_len, &cur_section_num);
 
-	if(is_cross_regional(op->addr.val,op->data.nbytes,&cur_section_num)) {
+	if (ret < 0)
+		return ret;
+	if (ret) {
 		while(remaining_bytes > 0){
 			if(section_num == 0){
 				op->data.nbytes = cur_section_num * SZ_2M - raw_addr;
-				ret +=__cdns_xspi_mem_op_execute(op);
+				ret = __cdns_xspi_mem_op_execute(op);
+				if (ret)
+					return ret;
 				remaining_bytes = raw_len - (cur_section_num * SZ_2M - raw_addr);
 			}
 			if(remaining_bytes > SZ_2M){
@@ -477,10 +494,12 @@ static int cdns_xspi_mem_op_execute(struct spi_mem_op *op)
 				op->data.nbytes = remaining_bytes;
 				remaining_bytes = 0;
 			}
-			op->data.buf = (uint8_t *)op->data.buf + \
-			(cur_section_num + section_num) * SZ_2M - raw_addr;
+			op->data.buf = raw_buf +
+				((cur_section_num + section_num) * SZ_2M - raw_addr);
 			op->addr.val = (cur_section_num + section_num) * SZ_2M;
-			ret += __cdns_xspi_mem_op_execute(op);
+			ret = __cdns_xspi_mem_op_execute(op);
+			if (ret)
+				return ret;
 			section_num++;
 		}
 	}else
