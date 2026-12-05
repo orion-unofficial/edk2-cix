@@ -166,6 +166,7 @@ Device (SCMI) {
       ToUUID ("daffd814-6eba-4d8c-8a91-bc9bbf4aa301"),
       Package () {
           Package () { "reg", 0x13 },
+          Package () { "#power-domain-cells", 1 },
       }
     })
   }
