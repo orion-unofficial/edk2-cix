@@ -126,10 +126,11 @@ The candidate still includes the NOR, serial and firmware-version executables.
 Hardware boot, physical cache coherency, signed full-image validation for the
 changed FD, real variable persistence and safe FTW recovery tests remain gates.
 
-## First hardware-test build
+## Historical 202608 cache-regression reproduction
 
-Use `RELEASE=edk2-202608/radxa-1.3.1/unofficial` for the first test. This matches
-the reported failing configuration and retains its modern core/CPU and mode-12
+Use `RELEASE=edk2-202608/radxa-1.3.1/unofficial` to reproduce this historical
+cache regression. This matches the reported failing configuration and retains
+its 202608 core/CPU and mode-12
 loader, changing the cache binding. The normal-world EDK2 release does not
 select the independently maintained StandaloneMM core version. A 202208 target
 has separate legacy qualification and selector restrictions; it is not preferable
@@ -149,3 +150,5 @@ make buildbox-firmware-build \
 retains the original trusted FIP. Preserve the complete build report and UART
 log, then check variable-service initialization and persistence. Successful boot
 alone does not establish full variable/FTW or physical cache qualification.
+Use the [shared O6 integration](standalone-mm.md#building-the-shared-o6-integration)
+for the maintained 202611 configuration.

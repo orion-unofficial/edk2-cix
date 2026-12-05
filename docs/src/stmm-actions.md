@@ -1,16 +1,15 @@
-# Release-matched StandaloneMM Actions preparation
+# Historical release-matched StandaloneMM Actions preparation
 
 The manually dispatched `stmm-release-matched.yaml` workflow preserves the
 independent historical release-native StandaloneMM cases. Use the supported
 firmware workflow's secure-world cases for the maintained shared 202611
-implementation. It currently supports input preflight and a
-native compilation adapter. Full firmware, emulator and storage qualification
-remain on their existing execution paths until their portability blockers are
-resolved. A green preparation run does not qualify firmware or change production
-support guards. Existing firmware workflows remain required.
+implementation. This historical workflow supports input preflight and native
+compilation only. A green preparation run does not qualify firmware or change
+production support guards.
 
-`config/stmm-ci.json` is the consumed input/acceptance manifest. It selects four Radxa 1.3.1 cases and the EDK2 202608
-O6 RELEASE checkpoints for Radxa 1.2.4 and 1.3.2. Eligibility continues to come from the source manifests and
+`config/stmm-ci.json` pins the historical workflow's inputs and acceptance
+criteria. It covers four Radxa 1.3.1 cases and the EDK2 202608 O6 RELEASE
+checkpoints for Radxa 1.2.4 and 1.3.2. Eligibility continues to come from the source manifests and
 policies. Each source and component has an exact commit/tree pin. Maintained
 selection must match the live source ref and `refs-unofficial.json`. The
 superseded 202208, 202411 and 202502 cases instead verify the exact published
@@ -41,7 +40,7 @@ normal descendant integration workflow. No CI preflight or native compile emits
 must bind the exact source/tree/dependencies, helper/test-suite identities, image
 and firmware hashes to reproducible evidence for every required criterion.
 
-## First approved dispatch
+## Dispatching the historical preparation workflow
 
 Publish the qualification tooling on the build branch after local review.
 Input-only preflight uses the standard library and Git, and consumes no native
@@ -79,8 +78,8 @@ preimages and preserve original source and patch line endings.
 Host preparation tests perform no native firmware compilation, emulator or NOR
 execution. A passing host test does not change a case's `not-integrated` state
 or establish firmware qualification. Maintained compilation requires a reviewed
-integrated source and current source/component pins. Full acceptance and the
-EDK2 202502 qualification gap remain outstanding.
+integrated source and current source/component pins. The historical release-native EDK2 202502 case retains its own incomplete
+qualification. The shared 202611 route has separate evidence.
 
 The original failures in run `39028460047`, job `117384260914`, were repaired
 in build ancestry. Baseline run `39953414390` passed source-model tests, lint,
@@ -194,7 +193,7 @@ The full-image build resolves its checkpoint via the source model and uses
 its own toolchain. The outer `buildbox-firmware-build` uses the buildbox image and
 dependencies. A rendered source tree also provides `firmware-build` on an
 appropriately provisioned native host. Neither entry point consumes
-`compiler_image`. For the maintained 202608 O6 image, use
+`compiler_image`. To reproduce the historical release-native 202608 O6 image, use
 `edk2-202608/radxa-1.3.1/unofficial-checkpoint` and the reviewed
 `CIX_RELEASE=unofficial STMM=unofficial` settings. A container-free backend for
 the compile-only adapter would need separately pinned host packages, compiler
@@ -247,7 +246,7 @@ fixture/auth derivation and failed-cut artifacts must be added before those
 workloads are enabled. Keep complete candidate/control pairs and ordinal plans
 together. An artifact-upload failure is a failed workflow dependency.
 
-## Maintained EDK2 202608 / Radxa 1.3.1
+## Historical EDK2 202608 / Radxa 1.3.1
 
 The O6 RELEASE checkpoint `8c3ea084af5c479270baec3c0bc135d23bb882c7`
 passed hosted input validation and native compilation with harness
@@ -276,7 +275,7 @@ variable writes had different intermediate states and six heap permission
 ranges differed at cold initialization. The checkpoint remains
 `integrated-unqualified`.
 
-## Maintained EDK2 202608 / Radxa 1.2.4 and 1.3.2
+## Historical EDK2 202608 / Radxa 1.2.4 and 1.3.2
 
 Select `202608-radxa-1.2.4` or `202608-radxa-1.3.2` with the maintained
 preflight. Both cases check the selected firmware's trusted FIP and MM
@@ -333,7 +332,7 @@ Physical boot, cache coherency and SPI-NOR persistence require board evidence.
 
 ## Secure-world release gates for the reviewed O6 images
 
-The earlier 202608 builds below retain their own exact evidence. The
+The historical 202608 builds above retain their own exact evidence. The
 maintained profile uses shared StandaloneMM on EDK2 202611, the corrected
 CIX TF-A BL31 and the maintained CIX OP-TEE port. The build pins all three
 source trees independently of the normal-world EDK2 base. The six advisory

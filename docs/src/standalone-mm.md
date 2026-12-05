@@ -173,15 +173,14 @@ PCD configuration and relocations checked against the replacement core. Keep
 the pinned production payload until a replacement passes the qualification
 below; do not weaken the payload guard merely to admit a newly built FD.
 
-## Hybrid qualification target
+## Historical EDK2 202608 hybrid qualification target
 
 `source/unofficial/stmm/edk2-stable202608` contains a reproducible qualification
 platform, pinned in `config/refs-cix.json`. It descends from the upstream EDK2
 202608 component, materializes the required dependencies, and backports the
-upstream CryptoPkg native-width integer fix. It is consumed by the qualification
-build command and by firmware rendering at `src/cix-v1.2/stmm-unofficial`.
-`STMM=unofficial` builds this component independently of the normal-world EDK2
-selection, using the maintained OP-TEE loader in FF-A 1.2 mode.
+upstream CryptoPkg native-width integer fix. The historical qualification command below builds this component independently
+of the normal-world EDK2 selection. The current shared O6 build uses the
+EDK2 202611 component through the [shared O6 integration](#building-the-shared-o6-integration).
 
 | Component | Implementation |
 | --- | --- |
@@ -208,7 +207,7 @@ constructor runs. The variable driver also requires
 constructor leaves policy disabled and permits authenticated deletion without
 signature verification.
 
-To build the isolated qualification FD:
+To reproduce the historical isolated 202608 qualification FD:
 
 ```sh
 docker build -f scripts/stmm.Dockerfile -t edk2-cix-stmm-qualification .
@@ -347,7 +346,7 @@ complete UART log and test variable persistence across a cold boot, including
 Secure Boot state, before treating the hybrid image as hardware qualified. The
 inherited NOR/FTW power-loss recovery limitation described above remains deferred.
 
-Both Radxa 1.2.4 and 1.3.1 O6 paths have passed full-image assembly and
+The historical Radxa 1.2.4 and 1.3.1 O6 images passed full-image assembly and
 vendor-anchored certificate-chain validation with EDK2 202608 in the trixie
 buildbox. Each exact embedded StandaloneMM payload also passed offline
 authenticated-variable and cold-persistence checks. The 1.2.4 reconstruction
