@@ -17,8 +17,9 @@ classifier; unknown or firmware-affecting paths run all of these gates:
   Unofficial checkpoint;
 - the primary custom targets selected by `firmware_qualification_policy`
   and the maintained `unofficial_source_policy` line through public `make build`,
-  with fixes off/on and experimental menus off/on (RELEASE, Trixie, vendor early-boot payloads retained): 16 O6
-  builds and 16 O6N builds;
+  with fixes and experimental menus off/on in all combinations for O6
+  (16 builds), and the ordinary fixes-on, menus-off configuration for O6N
+  (four builds). These use RELEASE, Trixie and vendor trusted firmware;
 - additional O6 builds of the baseline and latest EDK2/Radxa 1.2.4 targets
   with `CIX_RELEASE=1.2`, checking each packaged 8 MiB image and
   certificate-chain report;
@@ -27,7 +28,7 @@ classifier; unknown or firmware-affecting paths run all of these gates:
   after its stock-payload image and verifies both certificates and BL1 identity;
   and
 - exact replay of stock Radxa 1.2.1, 1.2.2, 1.2.3, 1.2.4, 1.3.0, 1.3.1, 1.3.2 and 1.3.3 on
-  EDK2 `202208` for O6 and O6N: **14 stock replay builds**.
+  EDK2 `202208` for O6 and O6N: **16 stock replay builds**.
 
 `firmware_qualification_policy` keeps EDK2 202208 and Radxa 1.2.4 as fixed custom
 baselines. The other custom axis values come from the deliberately selected
@@ -41,7 +42,7 @@ whose base is not its exact vendor ref.
 
 The stock workflow keeps the existing upstream build and byte-comparison path.
 Expanding its callers does not change vendor source bytes, warning policy,
-compiler options or packaging. All fourteen stock replay builds must pass CI before
+compiler options or packaging. All sixteen stock replay builds must pass CI before
 claiming that all stock replays have been requalified at a candidate commit.
 
 A future replay dependency image could move Debian Snapshot access out of
@@ -72,12 +73,13 @@ no concurrency group is also allowed to finish independently.
 push to `build`. Pull requests, merge-queue candidates, reusable calls, and
 local `act` runs build and archive the site without deploying it.
 
-The primary matrix keeps the stock firmware's 202208 base and current 202608
-base. The 202605 base is superseded for routine qualification. Historical source
-refs remain available, but mismatched custom aliases are excluded from public
-help and fail the provenance guard. Passing compilation does not establish
-boot behavior: only O6 is currently available for qualification on hardware;
-O6N remains covered by CI builds.
+The primary matrix uses EDK2 202208 and 202611 with Radxa 1.2.4 and 1.3.3.
+Historical source refs remain available. The broader matrix uses deterministic
+source checks and targeted builds at compatibility boundaries. O6N coverage
+here is build-only; either board requires a physical test for boot claims.
+Use the supported firmware workflow's explicit secure-world cases for
+signed-image binding and certificate-chain checks. These cases upload encrypted
+evidence for authorised retrieval.
 
 ## Build-branch qualification
 

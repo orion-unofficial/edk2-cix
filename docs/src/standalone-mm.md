@@ -32,15 +32,15 @@ recipe preimages, secure-world baseline, board/target and Radxa vendor-service
 identities. It adapts selection and staging within the reviewed recipe. Stock
 deterministic replay uses its existing render plan.
 
-The maintained component is
-`source/unofficial/cix/1.2/op-tee/3.17.0`, descended directly from the unchanged
-public `source/vendor/cix/1.2/op-tee` release. It preserves the existing curated
-compiler adaptations, completes the applicable ODP PR 85 changes, returns the
-CIX key-retrieval status (issue 87), and fails closed when the CIX entropy
-adapter receives a failed or incomplete hardware read (issue 86).
-The renderer selects this component into `src/cix-v1.2/tee-unofficial` using
-`config/refs-cix.json`; the existing `tee` subtree remains the `1.2` selection.
-Future component changes advance that one branch and its build metadata.
+The current OP-TEE component is
+`source/unofficial/cix/1.2/op-tee/edk2-stable202611`. It inherits the curated
+ODP PR 85 work, key-retrieval status handling (issue 87) and fail-closed entropy
+handling (issue 86). It also incorporates the reviewed session, authenticated
+decryption and shared-memory corrections. The renderer assembles it into
+`src/cix-v1.2/tee-unofficial` using `config/refs-cix.json`. The maintained
+TF-A source includes the GICv3 fixes and the CIX xSPI transport checks used by
+that OP-TEE. The `1.2` selection still uses the curated `tee` and `tf-a`
+subtrees. Historical OP-TEE component refs retain their original identities.
 
 The source-tree selectors execute inside the rendered Makefiles so direct
 worktree builds enforce the same restrictions as the outer build command.

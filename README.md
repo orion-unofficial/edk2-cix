@@ -216,7 +216,7 @@ form is the prefixless source-target name shown by `make help-source-targets`:
 
 ```bash
 make build \
-  RELEASE=edk2-202608/radxa-1.3.3/unofficial \
+  RELEASE=edk2-202611/radxa-1.3.3/unofficial \
   FIRMWARE_BOARD=O6N \
   FIRMWARE_TARGET=RELEASE
 ```
@@ -236,7 +236,7 @@ edits to a cached tree:
 
 ```bash
 firmware_tree="$(python3 scripts/render_release_branch.py \
-  --release edk2-202608/radxa-1.3.3/unofficial --print-worktree)"
+  --release edk2-202611/radxa-1.3.3/unofficial --print-worktree)"
 EDK2_CIX_BUILD_INFRA_ROOT="$PWD" make -C "$firmware_tree" buildbox-firmware-build \
   ARTEFACT_MODE=custom FIRMWARE_BOARD=O6 FIRMWARE_TARGET=RELEASE \
   FIRMWARE_DISTRO=trixie ENABLE_FIRMWARE_FIXES=false ENABLE_CORE_ORDER=cix \
@@ -260,10 +260,13 @@ CI, and maintainer validation, see [`MAINTENANCE.md`](MAINTENANCE.md).
 The build verifies BL1 provenance and the trusted/UEFI FIP certificate chains,
 payload digests, delegation and reference counters before publishing images.
 Leave `CIX_RELEASE=` to retain the selected vendor BL1, BL31 and OP-TEE
-payloads. For custom O6 builds based on reviewed Radxa 1.2.4 or 1.3.1 checkpoints,
-`CIX_RELEASE=1.2` opts into source-built BL31 and OP-TEE signed with CIX's
-published keys. The build verifies the resulting chain against the stock
-vendor trust anchor and flash layout. Board acceptance and runtime behavior
-still require a separate boot test.
+payloads. On the admitted custom O6 targets, `CIX_RELEASE=1.2` uses the
+curated source-built BL31 and OP-TEE. `CIX_RELEASE=unofficial` selects the
+maintained TF-A and OP-TEE, with an optional shared EDK2 202611 StandaloneMM
+via `STMM=unofficial`. The build verifies the resulting chain against the
+stock vendor trust anchor and flash layout. See the
+[StandaloneMM selection matrix](docs/src/standalone-mm.md) for exact
+applicability. Board acceptance and runtime behavior require a separate
+boot test.
 See [firmware chain validation](docs/src/firmware-chain-validation.md) for the
 scope of these checks and their limits.

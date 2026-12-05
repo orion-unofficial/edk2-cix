@@ -73,11 +73,11 @@
     {
       "component": "tf-a",
       "immutable": false,
-      "object_id": "537a87c493baba324a93a153220f1e9a364e4975",
+      "object_id": "f4691079f96dd0e05f37ba9f4ada4a608b8324a8",
       "ref": "source/unofficial/cix/1.2/tf-a/edk2-stable202611",
       "render_path": "src/cix-v1.2/tf-a-unofficial",
       "secure_world_profile": "202611",
-      "tree_id": "9fa078aa4ae463f1295ff34877718915a80f9e06",
+      "tree_id": "80521ead558f780948414fcbadfff4fa0eadea43",
       "type": "unofficial-component"
     },
     {

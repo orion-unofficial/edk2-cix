@@ -246,20 +246,21 @@ Default: `ccache`
 CIX 2026Q1 BL1 and compiles BL31 and OP-TEE from the curated V1.2 sources.
 OP-TEE embeds a checkpoint-pinned vendor StandaloneMM image for the secure
 SPI-NOR and variable services; see [CIX StandaloneMM](standalone-mm.md).
-The reviewed selection currently supports O6 with Radxa 1.2.4 or 1.3.1 source
-checkpoints at EDK2 `202208`, `202605` and `202608`; other boards and source
-checkpoints fail preflight.
+The [StandaloneMM selection matrix](standalone-mm.md) defines the admitted
+O6 combinations and the retained historical routes. Unsupported selections
+fail preflight.
 The trusted FIP is signed with [CIX-published keys](firmware-chain-validation.md)
 whose root public key matches the selected stock firmware's trusted-world
 anchor. The build rejects changed keys, a bad certificate chain, changed BL1,
 rollback counters below the vendor reference, or an oversized flash payload.
 
-`CIX_RELEASE=unofficial` selects the maintained OP-TEE component instead of
-the existing curated subtree, with the same TF-A and signing path.
-`STMM=vendor` (the default) retains the pinned StandaloneMM image for either
-source selection. `STMM=unofficial` is reserved and fails explicitly on every
-EDK2 base until the reconstructed payload and its UEFI client compatibility
-have been qualified, including the pre-2025 bases.
+`CIX_RELEASE=unofficial` selects the maintained TF-A and OP-TEE on the
+current profile, using the same guarded signing path.
+`STMM=vendor` (the default) retains the pinned vendor StandaloneMM image.
+`STMM=unofficial` requires `CIX_RELEASE=unofficial` and selects the shared
+EDK2 202611 StandaloneMM for admitted custom O6 RELEASE builds. Normal-world
+EDK2 stays at the version specified by `RELEASE`. The historical 202608
+routes keep their original components.
 
 Leave `CIX_RELEASE` unset or empty to retain the selected vendor BL1, BL31
 and OP-TEE. A `/cix-1.2/` segment in `RELEASE` identifies imported source
