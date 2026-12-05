@@ -13,6 +13,10 @@
 #include <kernel/msg_param.h>
 #include <kernel/notif.h>
 #include <kernel/panic.h>
+#ifdef CFG_WITH_STMM_SP
+#include <kernel/stmm_sp.h>
+#include <pta_stmm.h>
+#endif
 #include <kernel/tee_misc.h>
 #include <mm/core_memprot.h>
 #include <mm/core_mmu.h>
@@ -172,7 +176,8 @@ static TEE_Result set_rmem_param(const struct optee_msg_param_rmem *rmem,
 static TEE_Result copy_in_params(const struct optee_msg_param *params,
 				 uint32_t num_params,
 				 struct tee_ta_param *ta_param,
-				 uint64_t *saved_attr)
+				 uint64_t *saved_attr,
+				 struct optee_msg_param_value *first_inout)
 {
 	TEE_Result res;
 	size_t n;
@@ -198,12 +203,21 @@ static TEE_Result copy_in_params(const struct optee_msg_param *params,
 			break;
 		case OPTEE_MSG_ATTR_TYPE_VALUE_INPUT:
 		case OPTEE_MSG_ATTR_TYPE_VALUE_OUTPUT:
-		case OPTEE_MSG_ATTR_TYPE_VALUE_INOUT:
+		case OPTEE_MSG_ATTR_TYPE_VALUE_INOUT: {
+			uint64_t a = READ_ONCE(params[n].u.value.a);
+			uint64_t b = READ_ONCE(params[n].u.value.b);
+
 			pt[n] = TEE_PARAM_TYPE_VALUE_INPUT + attr -
 				OPTEE_MSG_ATTR_TYPE_VALUE_INPUT;
-			ta_param->u[n].val.a = READ_ONCE(params[n].u.value.a);
-			ta_param->u[n].val.b = READ_ONCE(params[n].u.value.b);
+			ta_param->u[n].val.a = a;
+			ta_param->u[n].val.b = b;
+			/* Preserve the wire values for the StandaloneMM check. */
+			if (first_inout && !n && attr == OPTEE_MSG_ATTR_TYPE_VALUE_INOUT) {
+				first_inout->a = a;
+				first_inout->b = b;
+			}
 			break;
+		}
 #ifdef CFG_CORE_FFA
 		case OPTEE_MSG_ATTR_TYPE_FMEM_INPUT:
 		case OPTEE_MSG_ATTR_TYPE_FMEM_OUTPUT:
@@ -366,7 +380,7 @@ static void entry_open_session(struct optee_msg_arg *arg, uint32_t num_params)
 		goto out;
 
 	res = copy_in_params(arg->params + num_meta, num_params - num_meta,
-			     &param, saved_attr);
+			     &param, saved_attr, NULL);
 	if (res != TEE_SUCCESS)
 		goto cleanup_shm_refs;
 
@@ -421,10 +435,13 @@ static void entry_invoke_command(struct optee_msg_arg *arg, uint32_t num_params)
 	struct tee_ta_session *s;
 	struct tee_ta_param param = { 0 };
 	uint64_t saved_attr[TEE_NUM_PARAMS] = { 0 };
+	uint32_t cmd = READ_ONCE(arg->func);
+	struct optee_msg_param_value first_inout = { 0 };
 
 	bm_timestamp();
 
-	res = copy_in_params(arg->params, num_params, &param, saved_attr);
+	res = copy_in_params(arg->params, num_params, &param, saved_attr,
+			     &first_inout);
 	if (res != TEE_SUCCESS)
 		goto out;
 
@@ -434,8 +451,22 @@ static void entry_invoke_command(struct optee_msg_arg *arg, uint32_t num_params)
 		goto out;
 	}
 
+#ifdef CFG_WITH_STMM_SP
+	if (cmd == PTA_STMM_CMD_COMMUNICATE &&
+	    is_stmm_ctx(s->ts_sess.ctx)) {
+		if (first_inout.b > UINT32_MAX)
+			res = TEE_ERROR_EXCESS_DATA;
+		else if (first_inout.a > UINT32_MAX)
+			res = TEE_ERROR_BAD_PARAMETERS;
+		if (res != TEE_SUCCESS) {
+			tee_ta_put_session(s);
+			goto out;
+		}
+	}
+#endif
+
 	res = tee_ta_invoke_command(&err_orig, s, NSAPP_IDENTITY,
-				    TEE_TIMEOUT_INFINITE, arg->func, &param);
+				    TEE_TIMEOUT_INFINITE, cmd, &param);
 
 	bm_timestamp();
 

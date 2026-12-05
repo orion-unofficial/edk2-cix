@@ -455,10 +455,8 @@ static TEE_Result stmm_enter_invoke_cmd(struct ts_session *s, uint32_t cmd)
 
 	ns_buf_size = ta_sess->param->u[0].val.b;
 
-	if (ns_buf_size > spc->ns_comm_buf_size) {
-		ns_buf_size = spc->ns_comm_buf_size;
+	if (ns_buf_size > spc->ns_comm_buf_size)
 		return TEE_ERROR_EXCESS_DATA;
-	}
 
 	va = phys_to_virt(ta_sess->param->u[0].val.a, MEM_AREA_RAM_NSEC, ns_buf_size);
 
@@ -894,18 +892,61 @@ static void stmm_handle_debug_message_service(struct thread_svc_regs *regs)
 }
 
 #define CIX_SIP_NOR_STORAGE  0xC200000B
+#define CIX_NOR_DATA_IN 1
+#define CIX_NOR_DATA_OUT 2
+
+/* EL3 consumes a contiguous 32-bit physical span and a separate length. */
+static bool stmm_nor_buffer_pa(uint32_t va, uint32_t len, uint32_t dir,
+			      paddr_t *pa)
+{
+	struct stmm_ctx *spc = to_stmm_ctx(ts_get_current_session()->ctx);
+	uint32_t flags = TEE_MEMORY_ACCESS_SECURE;
+	uint64_t end = (uint64_t)va + len;
+	uint64_t page = 0;
+
+	if (!va || end > (uint64_t)UINT32_MAX + 1)
+		return false;
+	if (dir == CIX_NOR_DATA_IN)
+		flags |= TEE_MEMORY_ACCESS_WRITE;
+	else if (dir == CIX_NOR_DATA_OUT)
+		flags |= TEE_MEMORY_ACCESS_READ;
+	else
+		return false;
+
+	if (vm_check_access_rights(&spc->uctx, flags, va, len) ||
+	    vm_va2pa(&spc->uctx, (void *)(vaddr_t)va, pa) ||
+	    !*pa || *pa > UINT32_MAX - (len - 1))
+		return false;
+
+	page = ROUNDDOWN((uint64_t)va, SMALL_PAGE_SIZE) + SMALL_PAGE_SIZE;
+	for (; page < end; page += SMALL_PAGE_SIZE) {
+		paddr_t next = 0;
+
+		if (vm_va2pa(&spc->uctx, (void *)(vaddr_t)page, &next) ||
+		    next != *pa + (page - va))
+			return false;
+	}
+
+	return true;
+}
 
 static bool stmm_handle_nor_flash_service(struct thread_svc_regs *regs)
 {
 	uint32_t stmm_rc = STMM_RET_SUCCESS;
+	uint64_t buffer = SVC_REGS_A5(regs);
+	uint32_t len = buffer >> 32;
+	paddr_t pa = 0;
 	struct thread_smc_args args = {
 		.a0 = CIX_SIP_NOR_STORAGE,
 		.a1 = SVC_REGS_A2(regs),
 		.a2 = SVC_REGS_A3(regs),
 		.a3 = SVC_REGS_A4(regs),
-		.a4 = SVC_REGS_A5(regs) & GENMASK_64(63, 32) | \
-				virt_to_phys((void *)(SVC_REGS_A5(regs) & GENMASK_64(31, 0))),
 	};
+
+	if (len && !stmm_nor_buffer_pa((uint32_t)buffer, len,
+				       (uint64_t)args.a2 >> 32, &pa))
+		goto abort;
+	args.a4 = (buffer & GENMASK_64(63, 32)) | pa;
 
 	DMSG_RAW("%s enter\n", __func__);
 
@@ -922,11 +963,14 @@ static bool stmm_handle_nor_flash_service(struct thread_svc_regs *regs)
 	 */
 	if (args.a0) {
 		EMSG("NOR transaction failed: %#lx", args.a0);
-		return_from_sp_helper(true, TEE_ERROR_STORAGE_NOT_AVAILABLE, regs);
-		return false;
+		goto abort;
 	}
 	service_compose_direct_resp(regs, stmm_rc);
 	return true;
+
+abort:
+	return_from_sp_helper(true, TEE_ERROR_STORAGE_NOT_AVAILABLE, regs);
+	return false;
 }
 
 static void spm_eret_error(int32_t error_code, struct thread_svc_regs *regs)
