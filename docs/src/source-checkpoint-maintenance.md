@@ -81,7 +81,7 @@ such aliases before they can produce a misleading firmware label.
 
 ## Uplift checkpoints to a new EDK2 base
 
-Use the [EDK2 stable-release uplift](../../MAINTENANCE.md#upstream-edk2-stable-release-uplift)
+Use the [EDK2 stable-release uplift](https://github.com/orion-unofficial/edk2-cix/blob/build/MAINTENANCE.md#upstream-edk2-stable-release-uplift)
 to create a checkpoint for one Radxa release or enumerate all maintained
 release pairs. A historical line can receive checkpoints independently of
 its former development tip. After qualification, use `PROMOTE_EXISTING=1`

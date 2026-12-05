@@ -22,3 +22,4 @@
 - [ACPI Table Upgrade coverage](acpi-upgrade-coverage.md)
 - [Unattended Release Expansion](release-expansion.md)
 - [Firmware Build Validation](release-qualification.md)
+- [Orion DDR Configuration and ECC Qualification](ddr-ecc-qualification.md)
