@@ -1,4 +1,4 @@
-# Independent secure-world EDK2 202608, with FF-A 1.2.
+# Independent secure-world EDK2 202611, with FF-A 1.2.
 CIX_RELEASE_STMM_HELPER := $(if $(filter unofficial,$(STMM)),scripts/build_hybrid_stmm.py,scripts/stage_vendor_stmm.py)
 CIX_RELEASE_STMM_SOURCE := $(abspath $(CIX_RELEASE_SOURCE_DIR)/stmm-unofficial)
 CIX_RELEASE_STMM_FFA_VERSION := $(if $(filter unofficial,$(STMM)),12,10)
