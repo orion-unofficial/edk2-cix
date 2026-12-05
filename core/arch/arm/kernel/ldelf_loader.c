@@ -139,14 +139,20 @@ TEE_Result ldelf_init_with_ldelf(struct ts_session *sess,
 		return res;
 
 	if (is_user_ta_ctx(uctx->ts_ctx)) {
+		uint32_t flags = READ_ONCE(arg->flags);
+
 		/*
 		 * This is already checked by the elf loader, but since it runs
 		 * in user mode we're not trusting it entirely.
 		 */
-		if (arg->flags & ~TA_FLAGS_MASK)
+		if (flags & ~TA_FLAGS_MASK)
 			return TEE_ERROR_BAD_FORMAT;
 
-		to_user_ta_ctx(uctx->ts_ctx)->ta_ctx.flags = arg->flags;
+		/* TA_FLAG_CONCURRENT is for pseudo-TAs only. */
+		if (flags & TA_FLAG_CONCURRENT)
+			return TEE_ERROR_BAD_FORMAT;
+
+		to_user_ta_ctx(uctx->ts_ctx)->ta_ctx.flags = flags;
 	}
 
 	uctx->is_32bit = arg->is_32bit;
