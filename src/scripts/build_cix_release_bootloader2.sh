@@ -197,6 +197,7 @@ case "$STMM" in
   STMM_HELPER="${SCRIPT_DIR}/build_hybrid_stmm.py"
   STMM_FFA_VERSION=12
   STMM_ARGS=(--source "$STMM_SOURCE" --cache-root "${CACHE_ROOT:-${BUILD_ROOT}/.cix-cache}/stmm" --cross-compile "$CROSS_COMPILE" --jobs "$JOBS")
+
   ;;
  *) printf 'Unknown StandaloneMM selection: %s\n' "$STMM" >&2; exit 1 ;;
 esac
