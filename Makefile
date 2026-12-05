@@ -413,6 +413,21 @@ TF_CFLAGS		+=	-fsanitize=undefined -fno-sanitize-recover	\
 				-fsanitize-undefined-trap-on-error
 endif
 
+# Newer binutils/lld warn about RWX LOAD segments by default. Evaluate support
+# only after LD has been finalized so clang-based builds probe the selected
+# linker, not the host default.
+ifneq ($(findstring gcc,$(notdir $(LD))),)
+TF_LDFLAG_NO_WARN_RWX	:=	$(shell $(LD) -Wl,--help 2>/dev/null | \
+				grep -q -- --no-warn-rwx-segments && \
+				echo -Wl,--no-warn-rwx-segments)
+else ifneq ($(findstring armlink,$(notdir $(LD))),)
+TF_LDFLAG_NO_WARN_RWX	:=
+else
+TF_LDFLAG_NO_WARN_RWX	:=	$(shell $(LD) --help 2>/dev/null | \
+				grep -q -- --no-warn-rwx-segments && \
+				echo --no-warn-rwx-segments)
+endif
+
 GCC_V_OUTPUT		:=	$(shell $(CC) -v 2>&1)
 
 # LD = armlink
@@ -449,6 +464,8 @@ ifeq ($(findstring ld.lld,$(notdir $(LD))),)
 TF_LDFLAGS		+=	$(TF_LDFLAGS_$(ARCH))
 endif
 endif
+
+TF_LDFLAGS		+=	$(TF_LDFLAG_NO_WARN_RWX)
 
 DTC_FLAGS		+=	-I dts -O dtb
 DTC_CPPFLAGS		+=	-P -nostdinc -Iinclude -Ifdts -undef \

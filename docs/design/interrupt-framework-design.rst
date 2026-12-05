@@ -1,4 +1,4 @@
-Interrupt Management Framework 
+Interrupt Management Framework
 ==============================
 
 This framework is responsible for managing interrupts routed to EL3. It also

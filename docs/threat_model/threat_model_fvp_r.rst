@@ -78,7 +78,7 @@ implementation:
       through the external debug and trace interface.
 
     - ID 08:  Memory corruption due to memory overflows and lack of boundary
-      checking when accessing resources could allow an attacker to execute 
+      checking when accessing resources could allow an attacker to execute
       arbitrary code, modify some state variable to change the normal flow of
       the program, or leak sensitive.
 
