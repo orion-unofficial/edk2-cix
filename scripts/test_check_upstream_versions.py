@@ -7,6 +7,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 from check_upstream_versions import (
     LocalState,
@@ -16,6 +17,7 @@ from check_upstream_versions import (
     compare_head,
     compare_tag,
     comparison_items,
+    evaluate_comparison,
     latest_docker_tag_from_snapshot,
     latest_remote_subject_from_snapshot,
     latest_remote_tag,
@@ -175,6 +177,32 @@ def test_latest_remote_subject_snapshot() -> None:
     require(latest.label == "P1 GA 2026Q2 [COMMUNITY] RELEASE", "expected release subject label")
 
 
+def test_detached_release_gate_requires_exact_upstream_baseline_and_keeps_monitoring() -> None:
+    oid = "1" * 40
+    new = "2" * 40
+    branch = "refs/heads/development"
+    config = {
+        "remote": "vendor", "ref": branch, "kind": "release_subject", "mode": "strict",
+        "subject_pattern": r"^Community V(?P<version>\d+\.\d+)$",
+        "detached_release": {"object_id": oid, "reason": "advertised history replaced"},
+    }
+    head = RemoteRef(new, branch, "Release candidate")
+    pin = RemoteRef(oid, oid, "Community V1.2")
+    for refs, selected, status, fails in (
+        ([head, pin], oid, "detached-baseline", False),
+        ([head], oid, "unavailable", True),
+        ([head, RemoteRef(oid, oid, "Community V1.1")], oid, "unavailable", True),
+        ([head, RemoteRef(new, oid, "Community V1.2")], oid, "unavailable", True),
+        ([head, pin, RemoteRef(new, branch + "~1", "Community V1.3")], oid, "stale", True),
+        ([head, pin], new, "unavailable", True),
+    ):
+        with patch("check_upstream_versions.local_state", return_value=LocalState("cix-1.2/bios", "1.2", selected)):
+            result = evaluate_comparison(Path("."), {"id": "vendor"}, "release", config, {"vendor": refs}, False)
+        require(result.status == status, f"expected {status}, got {result}")
+        require(should_fail(result, "policy") == fails and should_fail(result, "strict") == fails,
+                f"unexpected failure policy for {result}")
+
+
 def test_github_summary_table() -> None:
     result = UpstreamVersionResult(
         source_id="cix-bootloader1",
@@ -332,6 +360,7 @@ def main() -> None:
     test_grouped_comparison_items()
     test_grouped_release_subject_comparison_items()
     test_latest_remote_subject_snapshot()
+    test_detached_release_gate_requires_exact_upstream_baseline_and_keeps_monitoring()
     test_github_summary_table()
     test_local_file_regex()
     test_local_json_field_rejects_ambiguous_current_ref()

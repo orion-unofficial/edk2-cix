@@ -25,7 +25,8 @@ jobs:
     name: Classify change
     runs-on: ubuntu-latest
     outputs:
-      build_affecting: ${{ steps.changes.outputs.build_affecting }}
+      scope: ${{ steps.changes.outputs.scope }}
+      build_affecting: ${{ steps.changes.outputs.scope == 'full' && 'true' || 'false' }}
       reason: ${{ steps.changes.outputs.reason }}
 
     steps:
@@ -41,37 +42,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           HEAD_SHA: ${{ github.sha }}
         shell: bash
-        run: |
-          set -euo pipefail
-          if [[ "${EVENT_NAME}" == workflow_dispatch || "${EVENT_NAME}" == merge_group ]]; then
-            echo "build_affecting=true" >>"${GITHUB_OUTPUT}"
-            echo "reason=${EVENT_NAME} requests full qualification" >>"${GITHUB_OUTPUT}"
-            exit 0
-          fi
-          if [[ -z "${BASE_SHA}" || "${BASE_SHA}" =~ ^0+$ ]] \
-            || ! git cat-file -e "${BASE_SHA}^{commit}" 2>/dev/null; then
-            echo "build_affecting=true" >>"${GITHUB_OUTPUT}"
-            echo "reason=no comparable base commit" >>"${GITHUB_OUTPUT}"
-            exit 0
-          fi
-          mapfile -t changed < <(git diff --name-only "${BASE_SHA}" "${HEAD_SHA}")
-          if ((${#changed[@]} == 0)); then
-            echo "build_affecting=false" >>"${GITHUB_OUTPUT}"
-            echo "reason=no changed paths" >>"${GITHUB_OUTPUT}"
-            exit 0
-          fi
-          for path in "${changed[@]}"; do
-            case "${path}" in
-              README.md|LICENSES/*|docs/*) ;;
-              *)
-                echo "build_affecting=true" >>"${GITHUB_OUTPUT}"
-                echo "reason=firmware-affecting path: ${path}" >>"${GITHUB_OUTPUT}"
-                exit 0
-                ;;
-            esac
-          done
-          echo "build_affecting=false" >>"${GITHUB_OUTPUT}"
-          echo "reason=documentation/licensing-only change" >>"${GITHUB_OUTPUT}"
+        run: python3 scripts/classify_firmware_ci.py "${BASE_SHA}" "${HEAD_SHA}" "${EVENT_NAME}" >>"${GITHUB_OUTPUT}"
 
   source-coherence:
     name: Published source-ref coherence
@@ -94,15 +65,19 @@ jobs:
     needs:
       - classify
       - source-coherence
-    if: ${{ always() && needs.classify.outputs.build_affecting == 'true' }}
+    if: ${{ always() && contains(fromJSON('["full", "source"]'), needs.classify.outputs.scope) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Checkout build branch
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: Compare published source refs with candidate metadata
+        if: ${{ needs.classify.outputs.scope == 'source' }}
+        run: make check-remote-source-coherence REMOTE=origin
 
       - name: Fetch source refs required by the build branch
         shell: bash
@@ -250,7 +225,7 @@ jobs:
     steps:
       - name: Report qualification result
         env:
-          BUILD_AFFECTING: ${{ needs.classify.outputs.build_affecting }}
+          SCOPE: ${{ needs.classify.outputs.scope }}
           CLASSIFY_RESULT: ${{ needs.classify.result }}
           CURRENT_SOURCE_RESULT: ${{ needs.current-source.result }}
           REASON: ${{ needs.classify.outputs.reason }}
@@ -278,9 +253,15 @@ jobs:
             echo "| Maintained Radxa exact replays, O6/O6N | ${UPSTREAM_REPLAY_RESULT} |"
           } >>"${GITHUB_STEP_SUMMARY}"
           [[ "${CLASSIFY_RESULT}" == success ]]
-          if [[ "${BUILD_AFFECTING}" == true ]]; then
+          case "${SCOPE}" in
+            full|source)
+              [[ "${SOURCE_MODEL_RESULT}" == success ]]
+              ;;
+            docs) ;;
+            *) exit 1 ;;
+          esac
+          if [[ "${SCOPE}" == full ]]; then
             [[ "${SOURCE_COHERENCE_RESULT}" == success ]]
-            [[ "${SOURCE_MODEL_RESULT}" == success ]]
             [[ "${CURRENT_SOURCE_RESULT}" == success ]]
             [[ "${SUPPORTED_SOURCE_RESULT}" == success ]]
             [[ "${REPLAY_MATRIX_RESULT}" == success ]]

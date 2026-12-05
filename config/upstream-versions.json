@@ -91,6 +91,10 @@
       "remote": "cix-bios",
       "release": {
         "description": "Latest CIX bios community release commit",
+        "detached_release": {
+          "object_id": "90f39f4469d39b3cd135ca8c5ae6400aca75b292",
+          "reason": "CIX replaced the advertised development history. Keep monitoring it for release markers and retain the Community BIOS compatibility baseline until a successor is reviewed."
+        },
         "kind": "release_subject",
         "mode": "strict",
         "ref": "refs/heads/cix_p1_dev",

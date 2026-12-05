@@ -557,6 +557,39 @@ def latest_remote_subject(
     return None
 
 
+def detached_release_subject(
+    repo: Path,
+    remote_key: str,
+    local: LocalState,
+    pattern: str,
+    snapshot: dict[str, list[RemoteRef]],
+) -> LocalState | None:
+    oid = local.object_id or ""
+    if not re.fullmatch(r"[0-9a-f]{40}", oid) or not local.version:
+        raise ReconstructionError(f"{remote_key}: detached release validation requires a full commit ID and version")
+
+    if remote_key in snapshot:
+        subjects = [item.subject for item in snapshot[remote_key] if item.ref == oid and item.oid == oid]
+        subject = subjects[0] if len(subjects) == 1 else ""
+    else:
+        url = configured_remote_url(repo, remote_key=remote_key)
+        with tempfile.TemporaryDirectory(prefix=f"upstream-release-{remote_key}-") as tmp:
+            run(["git", "init", "--quiet", tmp])
+            result = run(["git", "-C", tmp, "fetch", "--quiet", "--depth", "1", url, oid], check=False)
+            if result.returncode != 0:
+                detail = (result.stderr or result.stdout or "").strip()
+                raise ReconstructionError(f"{remote_key}: exact release {oid} unavailable from upstream: {detail}")
+            output = run(["git", "-C", tmp, "log", "-1", "--format=%H%x00%s", "FETCH_HEAD"]).stdout.rstrip("\n")
+        actual_oid, _, subject = output.partition("\x00")
+        if actual_oid != oid:
+            raise ReconstructionError(f"{remote_key}: upstream fetch returned {actual_oid} for exact release {oid}")
+
+    match = re.fullmatch(pattern, subject)
+    if match and match.groupdict().get("version") == local.version:
+        return LocalState(label=subject, version=local.version, object_id=oid)
+    return None
+
+
 def latest_docker_tag_from_names(tags: list[str], tag_pattern: str) -> LocalState | None:
     regex = re.compile(tag_pattern)
     candidates: list[LocalState] = []
@@ -870,15 +903,31 @@ def evaluate_comparison(
                 )
             status, detail = compare_object(local, remote, "date-coupled upstream commit")
         elif kind == "release_subject":
+            pattern = str(comparison["subject_pattern"])
             remote = latest_remote_subject(
                 repo,
                 remote_key,
                 str(comparison["ref"]),
-                str(comparison["subject_pattern"]),
+                pattern,
                 int(comparison.get("scan_depth", 64)),
                 snapshot,
                 verbose,
             )
+            detached = comparison.get("detached_release", {})
+            if remote is None and detached and detached["object_id"] == local.object_id:
+                remote = detached_release_subject(repo, remote_key, local, pattern, snapshot)
+                if remote is not None:
+                    return UpstreamVersionResult(
+                        check_id,
+                        comparison_id,
+                        kind_label,
+                        description,
+                        mode,
+                        "detached-baseline",
+                        local.label,
+                        f"{remote.label} ({remote.object_id})",
+                        f"No release marker on {comparison['ref']}. Exact pinned release verified upstream. {detached['reason']}",
+                    )
             if remote is None:
                 return UpstreamVersionResult(
                     check_id,
@@ -947,7 +996,7 @@ def evaluate_comparison(
 
 
 def should_fail(result: UpstreamVersionResult, mode: str) -> bool:
-    if result.status in {"current", "ahead", "unreleased"}:
+    if result.status in {"current", "ahead", "unreleased", "detached-baseline"}:
         return False
     if mode == "advisory" or result.mode == "advisory":
         return False

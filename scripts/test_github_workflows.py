@@ -7,6 +7,9 @@ from pathlib import Path
 import re
 import subprocess
 import unittest
+from unittest.mock import patch
+
+from classify_firmware_ci import CONTROLLER, classify, firmware_workflow
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -127,7 +130,7 @@ class GitHubWorkflowTests(unittest.TestCase):
             text.index("  source-model:") : text.index("\n  current-source:")
         ]
         self.assertIn(
-            "if: ${{ always() && needs.classify.outputs.build_affecting == 'true' }}",
+            "if: ${{ always() && contains(fromJSON('[\"full\", \"source\"]'), needs.classify.outputs.scope) }}",
             source_model,
         )
         self.assertIn("make prepare-ci-source-refs WRITE=1", source_model)
@@ -136,6 +139,27 @@ class GitHubWorkflowTests(unittest.TestCase):
         self.assertIn('[[ "${PREPARE_OUTCOME}" == success ]]', source_model)
         self.assertIn("qualify_bootloader1_signatures.py --download --allow-unavailable", source_model)
         self.assertIn('[[ "${BL1_OUTCOME}" == success ]]', source_model)
+        self.assertIn("timeout-minutes: 90", source_model)
+        self.assertIn("make check-remote-source-coherence REMOTE=origin", source_model)
+
+    def test_source_only_scope_preserves_firmware_configuration(self) -> None:
+        controller = (REPO_ROOT / CONTROLLER).read_bytes()
+        self.assertNotEqual(firmware_workflow(controller), (controller,))
+        timeout = controller.replace(b"timeout-minutes: 90", b"timeout-minutes: 60")
+        changed_build = controller.replace(b"firmware_distro: trixie", b"firmware_distro: bookworm")
+        for paths, previous, event, expected in (
+            ([b"docs/src/install.md"], controller, "push", "docs"),
+            ([b"scripts/check_upstream_versions.py", CONTROLLER.encode()], timeout, "push", "source"),
+            ([CONTROLLER.encode()], changed_build, "push", "full"),
+            ([b"config/refs-edk2.json"], controller, "push", "full"),
+            ([b".github/workflows/supported-firmware.yaml"], controller, "push", "full"),
+            ([b"docs/src/install.md"], controller, "workflow_dispatch", "full"),
+            ([b"docs/src/install.md"], controller, "merge_group", "full"),
+        ):
+            with self.subTest(paths=paths, event=event), patch(
+                "classify_firmware_ci.git", side_effect=[b"\0".join(paths) + b"\0", previous, controller]
+            ):
+                self.assertEqual(classify("1" * 40, "2" * 40, event)[0], expected)
 
     def test_reusable_firmware_workflows_do_not_reuse_caller_concurrency(self) -> None:
         for name in ("deterministic-replay.yaml", "secure-boot-audit.yaml"):

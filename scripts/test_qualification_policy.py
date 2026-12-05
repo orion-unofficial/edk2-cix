@@ -33,7 +33,7 @@ class QualificationPolicyTests(unittest.TestCase):
         )
         for trigger in triggers:
             self.assertIn(trigger, text)
-        self.assertIn("documentation/licensing-only change", text)
+        self.assertIn("scripts/classify_firmware_ci.py", text)
         self.assertIn("uses: ./.github/workflows/secure-boot-audit.yaml", text)
         self.assertIn(
             "uses: ./.github/workflows/deterministic-replay.yaml",

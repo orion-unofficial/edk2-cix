@@ -1129,8 +1129,11 @@ entry points live there with the implementation they exercise:
   and the current maintained Radxa release through public `make build` for
   O6/O6N with fixes and experimental menus off/on (32 builds), the current-source
   matrix, and exact stock Radxa 1.2.1, 1.2.2, 1.2.3, 1.2.4, 1.3.0, 1.3.1, 1.3.2 and 1.3.3
-  replays on both boards (14 builds). Documentation/licensing-only changes
-  stop after classification.
+  replays on both boards (16 builds). Changes confined to source-quality
+  diagnostics run source-ref coherence and the native quality gate without
+  rebuilding firmware. The classifier compares the firmware jobs and workflow
+  inputs with the base before treating a controller change as source-only.
+  Documentation/licensing-only changes stop after classification.
 - `Supported firmware release matrix` derives its targets from the public
   source model and `firmware_qualification_policy` in `config/policies.json`.
   It compiles and packages each selected target; it also retains failure logs.
@@ -1226,6 +1229,15 @@ The Arm TF-A and OP-TEE releases embedded in the CIX bundle are intentional
 vendor baselines rather than freely replaceable tool pins. Their newer upstream
 releases remain visible as advisories until a separately qualified CIX port is
 available.
+
+The CIX BIOS Community V1.2 pin remains an intentional compatibility baseline.
+If the advertised CIX branch has no matching release marker, the check fetches
+the configured exact commit from CIX and verifies its original versioned
+subject. This reports a detached baseline warning. A newly advertised matching
+release is still compared under strict policy, and failure to verify the exact
+baseline still fails the check. Development release candidates and unavailable
+CIX fork heads remain visible independently. Historical Radxa replay pins
+continue to identify their original release inputs.
 
 The same checker also reports advisory freshness for local build infrastructure
 pins such as the repo-managed `act` version, pinned GitHub Actions major
