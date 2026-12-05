@@ -305,6 +305,7 @@ void gicv3_cpuif_enable(unsigned int proc_num)
 	isb();
 
 	write_icc_sre_el2(read_icc_sre_el2() | icc_sre_el3);
+	isb();
 	write_icc_sre_el1(ICC_SRE_SRE_BIT);
 	isb();
 
@@ -325,6 +326,8 @@ void gicv3_cpuif_enable(unsigned int proc_num)
 	/* Enable Group1 Secure interrupts */
 	write_icc_igrpen1_el3(read_icc_igrpen1_el3() |
 				IGRPEN1_EL3_ENABLE_G1S_BIT);
+	/* and restore the original */
+	write_scr_el3(scr_el3);
 	isb();
 	/* Add DSB to ensure visibility of System register writes */
 	dsb();
@@ -665,6 +668,8 @@ void gicv3_rdistif_init_restore(unsigned int proc_num,
 	 */
 	gicr_write_ctlr(gicr_base,
 			rdist_ctx->gicr_ctlr & ~(GICR_CTLR_EN_LPIS_BIT));
+
+	gicr_wait_for_pending_write(gicr_base);
 
 	/* Restore registers' content */
 	gicr_write_propbaser(gicr_base, rdist_ctx->gicr_propbaser);
