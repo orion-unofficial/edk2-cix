@@ -13,8 +13,10 @@
 #include <kernel/user_mode_ctx.h>
 #include <mm/fobj.h>
 #include <mm/mobj.h>
+#include <mm/pgt_cache.h>
 #include <mm/vm.h>
 #include <pta_stmm.h>
+#include <string_ext.h>
 #include <tee_api_defines_extensions.h>
 #include <tee/tee_pobj.h>
 #include <tee/tee_svc.h>
@@ -527,13 +529,26 @@ static uint32_t stmm_get_instance_id(struct ts_ctx *ctx)
 	return to_stmm_ctx(ctx)->uctx.vm_info.asid;
 }
 
-static void stmm_ctx_destroy(struct ts_ctx *ctx)
+static void stmm_release_state(struct ts_ctx *ctx)
 {
 	struct stmm_ctx *spc = to_stmm_ctx(ctx);
 
+	/* A panicked session can outlive its partition address space. */
+	if (!spc->uctx.vm_info.asid)
+		return;
+
+	pgt_flush_ctx(ctx);
 	tee_pager_rem_um_regions(&spc->uctx);
 	vm_info_final(&spc->uctx);
-	free(spc);
+	memzero_explicit(&spc->regs, sizeof(spc->regs));
+	spc->ns_comm_buf_addr = 0;
+	spc->ns_comm_buf_size = 0;
+}
+
+static void stmm_ctx_destroy(struct ts_ctx *ctx)
+{
+	stmm_release_state(ctx);
+	free(to_stmm_ctx(ctx));
 }
 
 static uint32_t sp_svc_get_mem_attr(vaddr_t va)
@@ -1096,6 +1111,7 @@ const struct ts_ops stmm_sp_ops __weak __relrodata_unpaged("stmm_sp_ops") = {
 	.enter_invoke_cmd = stmm_enter_invoke_cmd,
 	.enter_close_session = stmm_enter_close_session,
 	.dump_state = stmm_dump_state,
+	.release_state = stmm_release_state,
 	.destroy = stmm_ctx_destroy,
 	.get_instance_id = stmm_get_instance_id,
 	.handle_svc = spm_handle_svc,
