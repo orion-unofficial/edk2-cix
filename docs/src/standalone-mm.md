@@ -318,8 +318,8 @@ image evidence apply only to the tested inputs.
 The frozen adapter checks its source preimage. Use the matching historical
 build tooling with an isolated worktree and separate caches. Native compilation
 and exact signed-image evidence are tracked in the [StandaloneMM qualification
-workflow](stmm-actions.md). Physical boot and NOR behaviour require separate
-testing.
+workflow](https://github.com/orion-unofficial/edk2-cix/blob/build/docs/src/stmm-actions.md).
+Physical boot and NOR behaviour require separate testing.
 
 This builds TF-A and maintained OP-TEE, builds the hybrid StandaloneMM component,
 selects `CFG_STMM_FFA_VERSION=12`, verifies the embedded payload before signing,

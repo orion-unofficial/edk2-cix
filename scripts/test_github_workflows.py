@@ -157,6 +157,8 @@ class GitHubWorkflowTests(unittest.TestCase):
         changed_build = controller.replace(b"firmware_distro: trixie", b"firmware_distro: bookworm")
         for paths, previous, event, expected in (
             ([b"docs/src/install.md"], controller, "push", "docs"),
+            ([b"FEATURES.md", b"docs/src/standalone-mm.md"], controller, "push", "docs"),
+            ([b"FEATURES.md", b"scripts/classify_firmware_ci.py"], controller, "push", "source"),
             ([b"scripts/check_upstream_versions.py", CONTROLLER.encode()], timeout, "push", "source"),
             ([CONTROLLER.encode()], changed_build, "push", "full"),
             ([b"config/refs-edk2.json"], controller, "push", "full"),

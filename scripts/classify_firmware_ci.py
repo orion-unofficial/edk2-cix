@@ -47,7 +47,7 @@ def classify(base: str, head: str, event: str) -> tuple[str, str]:
         return "full", "no comparable base commit"
     scope = "docs"
     for path in paths:
-        if path in {"", "README.md", "MAINTENANCE.md"} or path.startswith(("LICENSES/", "docs/")):
+        if path in {"", "README.md", "MAINTENANCE.md", "FEATURES.md"} or path.startswith(("LICENSES/", "docs/")):
             continue
         if path in SOURCE_PATHS:
             scope = "source"
