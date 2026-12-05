@@ -1,13 +1,5 @@
-ifneq ($(strip $(CIX_RELEASE)),)
-ifeq ($(filter 1.2 v1.2 V1.2,$(strip $(CIX_RELEASE))),)
-$(error CIX_RELEASE supports only 1.2 (or v1.2))
-endif
-ifneq ($(strip $(ARTEFACT_MODE)),)
-ifneq ($(ARTEFACT_MODE),custom)
-$(error CIX_RELEASE=1.2 requires ARTEFACT_MODE=custom)
-endif
-endif
-endif
+STMM_FEATURE_ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/..)
+include $(STMM_FEATURE_ROOT)/src/stmm-integration-v1/selection.mk
 
 FIRMWARE_TARGET ?= RELEASE
 # Specify DEBUG build for development
@@ -114,6 +106,7 @@ O6_SMBIOS_BASEBOARD_ASSET_TAG_C_LITERAL := $(if $(filter __INVALID__,$(O6_SMBIOS
 O6_SMBIOS_CHASSIS_ASSET_TAG_C_LITERAL_RAW := $(if $(strip $(O6_SMBIOS_CHASSIS_ASSET_TAG_EFFECTIVE)),$(shell python3 "$(MAKE_INPUT_VALIDATOR)" emit-c-string-literal --value "$(O6_SMBIOS_CHASSIS_ASSET_TAG_EFFECTIVE)" 2>/dev/null || printf '%s' __INVALID__),)
 O6_SMBIOS_CHASSIS_ASSET_TAG_C_LITERAL := $(if $(filter __INVALID__,$(O6_SMBIOS_CHASSIS_ASSET_TAG_C_LITERAL_RAW)),,$(O6_SMBIOS_CHASSIS_ASSET_TAG_C_LITERAL_RAW))
 FIRMWARE_LAYOUT_QUERY_ARGS = \
+	--stmm "$(STMM)" \
 	--artefact-mode "$(ARTEFACT_MODE)" \
 	--firmware-target "$(FIRMWARE_TARGET)" \
 	$(if $(filter TRUE,$(ENABLE_FIRMWARE_FIXES_NORMALIZED)),--enable-firmware-fixes TRUE) \
@@ -239,11 +232,13 @@ CCACHE_GCC5_AARCH64_PREFIX_EFFECTIVE := $(if $(filter TRUE,$(CCACHE_ENABLED_EFFE
 
 PACKAGE_TOOL := edk2-non-osi/Platform/CIX/Sky1/PackageTool
 CIX_RELEASE_SOURCE_DIR := cix-v1.2
-CIX_RELEASE_V12_TFA_SOURCE_DIR := $(CIX_RELEASE_SOURCE_DIR)/tf-a
-CIX_RELEASE_V12_TEE_SOURCE_DIR := $(CIX_RELEASE_SOURCE_DIR)/tee
+CIX_SECURE_WORLD := 202611
+CIX_RELEASE_V12_TFA_SOURCE_DIR := $(CIX_RELEASE_SOURCE_DIR)/$(if $(filter unofficial,$(CIX_RELEASE_NORMALIZED)),tf-a-unofficial,tf-a)
+CIX_RELEASE_V12_TEE_SOURCE_DIR := $(CIX_RELEASE_SOURCE_DIR)/$(if $(filter unofficial,$(CIX_RELEASE_NORMALIZED)),tee-unofficial,tee)
 CIX_RELEASE_V12_PAYLOAD_DIR := $(CIX_RELEASE_SOURCE_DIR)/release-payloads
 CIX_RELEASE_V12_BOOTLOADER1_PAYLOAD := $(CIX_RELEASE_V12_PAYLOAD_DIR)/bootloader1-2026q1.img
 CIX_RELEASE_BOOTLOADER2_HELPER := scripts/build_cix_release_bootloader2.sh
+include stmm-integration-v1/payload.mk
 CIX_RELEASE_CACHE_HELPER := $(abspath ../scripts/cix_release_cache.py)
 CIX_RELEASE_SIGNING_KEYS_DIR := ../custom/signing-keys/cix-1.2
 CIX_RELEASE_V12_REQUIRED_FILES := \
@@ -469,13 +464,18 @@ DSC := $(shell find edk2-platforms/Platform/Radxa -mindepth 3 -maxdepth 3 -name 
 	#    $(shell find edk2-platforms/Platform/CIX -mindepth 3 -maxdepth 3 -name "*.dsc" -type "f")
 
 FIRMWARE_BOARDS := $(foreach i,$(patsubst edk2-platforms/Platform/%.dsc,%,$(DSC)),$(lastword $(subst /, ,$(i))))
+ifeq ($(strip $(STMM)),unofficial)
+ifneq ($(filter-out O6,$(FIRMWARE_BOARDS)),)
+$(error STMM=unofficial supports O6 RELEASE only; select the O6 DSC)
+endif
+endif
 CIX_FLASH := $(foreach i, $(patsubst edk2-platforms/Platform/%.dsc,%,$(DSC)), Build/$(lastword $(subst /, ,$(i)))/$(UEFI_TARGET)_GCC5/cix_flash_all.bin) \
 				 $(foreach i, $(patsubst edk2-platforms/Platform/%.dsc,%,$(DSC)), Build/$(lastword $(subst /, ,$(i)))/$(UEFI_TARGET)_GCC5/cix_flash_ota.bin)
 BUILD_OUTPUT_DIR = Build/$1/$(UEFI_TARGET)_GCC5
 BUILD_STAGE_DIR = Build/$1/$(UEFI_TARGET)_GCC5.build
 BUILD_CONFIG_STAMP = $(call BUILD_OUTPUT_DIR,$1)/.edk2-cix-build-config
 CIX_RELEASE_BOOTLOADER2_STAMP = $(call BUILD_STAGE_DIR,$1)/.cix-release-bootloader2-inputs
-ACTIVE_CIX_RELEASE_BOOTLOADER2_STAMP = $(if $(and $(filter custom,$(ARTEFACT_MODE)),$(filter 1.2,$(CIX_RELEASE_NORMALIZED))),$(call CIX_RELEASE_BOOTLOADER2_STAMP,$1))
+ACTIVE_CIX_RELEASE_BOOTLOADER2_STAMP = $(if $(and $(filter custom,$(ARTEFACT_MODE)),$(filter 1.2 unofficial,$(CIX_RELEASE_NORMALIZED))),$(call CIX_RELEASE_BOOTLOADER2_STAMP,$1))
 .PHONY: build __build host-fiptool host-cix-regen-trusted-key-cert host-cert-uefi-create-rsa host-cix-package-tool
 build:
 	$(Q)$(LOCKED_MAKE) __build V="$(V)"
@@ -950,6 +950,7 @@ $(call BUILD_CONFIG_STAMP,%): FORCE
 		'ENABLE_FIRMWARE_FIXES=$(ENABLE_FIRMWARE_FIXES_NORMALIZED)' \
 		'ENABLE_CORE_ORDER=$(ENABLE_CORE_ORDER_NORMALIZED)' \
 		'CIX_RELEASE=$(CIX_RELEASE_NORMALIZED)' \
+		'STMM=$(STMM)' \
 		'ENABLE_TF_A_FIXES=$(ENABLE_TF_A_FIXES_NORMALIZED)' \
 		'ENABLE_EXPERIMENTAL_UEFI_SETTINGS=$(ENABLE_EXPERIMENTAL_UEFI_SETTINGS_NORMALIZED)' \
 		'UART3_ENABLE=$(UART3_ENABLE_EFFECTIVE)' \
@@ -1150,7 +1151,7 @@ Build/%/$(UEFI_TARGET)_GCC5/cix_flash_all.bin: $(call BUILD_CONFIG_STAMP,%) pref
 
 # Hash the selected sources on every build, preserving the stamp's mtime for
 # unchanged inputs. Staging must finish first so the OP-TEE STMM input exists.
-ifeq ($(ARTEFACT_MODE):$(CIX_RELEASE_NORMALIZED),custom:1.2)
+ifneq ($(and $(filter custom,$(ARTEFACT_MODE)),$(filter 1.2 unofficial,$(CIX_RELEASE_NORMALIZED))),)
 .NOTINTERMEDIATE: $(foreach board,$(FIRMWARE_BOARDS),$(call CIX_RELEASE_BOOTLOADER2_STAMP,$(board)))
 .SILENT: $(call CIX_RELEASE_BOOTLOADER2_STAMP,%)
 $(call CIX_RELEASE_BOOTLOADER2_STAMP,%): \
@@ -1159,7 +1160,12 @@ $(call CIX_RELEASE_BOOTLOADER2_STAMP,%): \
 	$(call BUILD_STAGE_DIR,%)/certs/trusted_key_no.crt \
 	FORCE
 	@$(ENSURE_REPO_LOCK)
+	@python3 "$(CIX_RELEASE_STMM_HELPER)" $(CIX_RELEASE_STMM_ARGS) \
+		--manifest "$(CIX_RELEASE_STMM_MANIFEST)" \
+		--vendor-fip "$(PACKAGE_TOOL)/Firmwares/bootloader2.img" \
+		--output "$(call BUILD_STAGE_DIR,$*)/Firmwares/BL32_AP_EFI_STMM.fd"
 	@python3 "$(CIX_RELEASE_CACHE_HELPER)" \
+		--recipe "$(abspath Makefile)" \
 		--cache-root "$(CIX_RELEASE_CACHE_ROOT)" \
 		--tfa-dir "$(abspath $(CIX_RELEASE_V12_TFA_SOURCE_DIR))" \
 		--tee-dir "$(abspath $(CIX_RELEASE_V12_TEE_SOURCE_DIR))" \
@@ -1168,6 +1174,7 @@ $(call CIX_RELEASE_BOOTLOADER2_STAMP,%): \
 		--cross-compiler "$(GCC_AARCH64_PREFIX)gcc" \
 		--host-compiler "$${CC:-cc}" \
 		--stmm-path "$(abspath $(call BUILD_STAGE_DIR,$*))/Firmwares/BL32_AP_EFI_STMM.fd" \
+		--stmm-ffa-version "$(CIX_RELEASE_STMM_FFA_VERSION)" \
 		$(if $(filter TRUE,$(ENABLE_TF_A_FIXES_NORMALIZED)),--enable-tf-a-fixes,) \
 		--stamp "$@"
 endif
@@ -1182,7 +1189,7 @@ $(call BUILD_STAGE_DIR,%)/Firmwares/bootloader2.img: \
 	| $(FIPTOOL_BIN)
 
 	@$(ENSURE_REPO_LOCK)
-	@if [[ "$(ARTEFACT_MODE)" != "custom" || "$(CIX_RELEASE_NORMALIZED)" != "1.2" ]]; then \
+	@if [[ "$(ARTEFACT_MODE)" != "custom" || -z "$(CIX_RELEASE_NORMALIZED)" ]]; then \
 		if [[ ! -s "$@" ]]; then \
 			echo "[build/$*] Expected staged bootloader2 image $@ was not found" >&2; \
 			exit 1; \
@@ -1193,6 +1200,7 @@ $(call BUILD_STAGE_DIR,%)/Firmwares/bootloader2.img: \
 	tmp_output="$@.tmp" && \
 	rm -f "$$tmp_output" && \
 	bash "$(abspath $(CIX_RELEASE_BOOTLOADER2_HELPER))" \
+		--stmm "$(STMM)" --stmm-source "$(CIX_RELEASE_STMM_SOURCE)" \
 		--tfa-dir "$(abspath $(CIX_RELEASE_V12_TFA_SOURCE_DIR))" \
 		--tee-dir "$(abspath $(CIX_RELEASE_V12_TEE_SOURCE_DIR))" \
 		--build-root "$(abspath $(call BUILD_STAGE_DIR,$*))" \
@@ -1390,7 +1398,7 @@ $(call BUILD_STAGE_DIR,%)/Firmwares/dummy.bin: $(call BUILD_CONFIG_STAMP,%)
 		echo "Found EC-less platform."; \
 		ln -sf dummy.bin "$(call BUILD_STAGE_DIR,$*)/Firmwares/ec_fw.bin"; \
 	fi; \
-	if [[ "$(ARTEFACT_MODE)" == "custom" && "$(CIX_RELEASE_NORMALIZED)" == "1.2" ]]; then \
+	if [[ "$(ARTEFACT_MODE)" == "custom" && -n "$(CIX_RELEASE_NORMALIZED)" ]]; then \
 		cp -f "$(CIX_RELEASE_V12_BOOTLOADER1_PAYLOAD)" "$(call BUILD_STAGE_DIR,$*)/Firmwares/bootloader1.img"; \
 	fi
 
