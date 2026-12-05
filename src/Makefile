@@ -1168,6 +1168,8 @@ $(call CIX_RELEASE_BOOTLOADER2_STAMP,%): \
 		--output "$(call BUILD_STAGE_DIR,$*)/Firmwares/BL32_AP_EFI_STMM.fd"
 	@python3 "$(CIX_RELEASE_CACHE_HELPER)" \
 		--recipe "$(abspath Makefile)" \
+		--recipe "$(abspath stmm-integration-v1/selection.mk)" \
+		--recipe "$(abspath stmm-integration-v1/payload.mk)" \
 		--cache-root "$(CIX_RELEASE_CACHE_ROOT)" \
 		--tfa-dir "$(abspath $(CIX_RELEASE_V12_TFA_SOURCE_DIR))" \
 		--tee-dir "$(abspath $(CIX_RELEASE_V12_TEE_SOURCE_DIR))" \
