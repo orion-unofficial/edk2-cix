@@ -306,11 +306,22 @@ board. Both Make fragments participate in the trusted-firmware input stamp.
 PCI C/INF overlays remain
 normal BL33 prerequisites, including edits in a dirty native worktree.
 
-Unmigrated checkpoints use the frozen adapter and its recipe preimage checks.
-Use their matching historical build tooling with an isolated worktree and
-separate caches. The adapter has its own source identity and representative
-compilation and signature checks.
-Physical O6/O6N boot and NOR behaviour require separate testing.
+Build admission for hybrid StandaloneMM is limited to custom O6 RELEASE.
+The table describes admitted source configurations. Compilation and signed
+image evidence apply only to the tested inputs.
+
+| Radxa | EDK2 combinations and build route |
+| --- | --- |
+| 1.2.4 | Shared rules on 202208, 202608 and 202611. Frozen adapter on 202605. The other maintained bases lack the reviewed integration. |
+| 1.3.1 | All 20 recorded bases. The ordinary 202608 selector uses the historical shared route. The explicit 202608 `unofficial-checkpoint` selector uses the release-native five-helper route. Other bases use the frozen adapter. |
+| 1.3.2 | Shared rules on all 20 recorded bases. |
+| 1.2.1–1.2.3, 1.3.0, 1.3.3 | No admitted hybrid build. |
+
+The frozen adapter checks its source preimage. Use the matching historical
+build tooling with an isolated worktree and separate caches. Native compilation
+and exact signed-image evidence are tracked in the [StandaloneMM qualification
+workflow](stmm-actions.md). Physical boot and NOR behaviour require separate
+testing.
 
 This builds TF-A and maintained OP-TEE, builds the hybrid StandaloneMM component,
 selects `CFG_STMM_FFA_VERSION=12`, verifies the embedded payload before signing,
@@ -330,7 +341,8 @@ The primary build validates the signer, prepared-component builder and vendor
 stager as a reviewed helper profile. Historical native-port builds retain
 their additional platform-adapter and source-porter identity checks. The native
 202608 porter keeps absolute build paths out of generated PE CodeView records.
-Pre-2025 bases remain rejected by the firmware build.
+The pre-2025 interface guard applies to the non-shared release-native route.
+An older BL33 base can use the independent shared StandaloneMM component.
 
 A successful build and offline tests do not establish hardware boot. Capture the
 complete UART log and test variable persistence across a cold boot, including

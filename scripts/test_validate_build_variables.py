@@ -31,6 +31,16 @@ class ValidateBuildVariableTests(unittest.TestCase):
             self.assertEqual(len(problems), 1)
             self.assertIn("STMM=unofficial requires CIX_RELEASE=unofficial", problems[0])
 
+    def test_hybrid_rejects_radxa_1_3_3_before_lookup_of_shared_capabilities(self) -> None:
+        _, entry = release_entry(REPO_ROOT, "edk2-202608/radxa-1.3.3/unofficial-1.3.3")
+        with patch.dict(os.environ, {"CIX_RELEASE": "unofficial", "STMM": "unofficial"}, clear=True), \
+                patch("stmm_integration.capability_problems") as capabilities:
+            problems: list[str] = []
+            validate_cix_source(REPO_ROOT, entry, problems)
+        self.assertEqual(len(problems), 1)
+        self.assertIn("hybrid StandaloneMM supports Radxa 1.2.4, 1.3.1 or 1.3.2 only", problems[0])
+        capabilities.assert_not_called()
+
     def problems_for(self, **values: str) -> list[str]:
         with patch.dict(os.environ, values, clear=True):
             problems: list[str] = []

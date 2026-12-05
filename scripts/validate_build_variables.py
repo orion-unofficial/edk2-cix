@@ -166,6 +166,8 @@ def validate_cix_source(repo: Path, entry: dict, problems: list[str]) -> None:
             if CIX_STMM_HYBRID_PATH not in profile:
                 raise ReconstructionError("hybrid StandaloneMM build integration is absent")
             radxa = entry.get("radxa_release") or show_file(repo, ref, "VERSION").decode().strip()
+            if radxa not in {"1.2.4", "1.3.1", "1.3.2"}:
+                raise ReconstructionError("hybrid StandaloneMM supports Radxa 1.2.4, 1.3.1 or 1.3.2 only")
             if helper_hash == CIX_NATIVE_SIGNING_HELPER_SHA256 and (
                 ref != NATIVE_STMM_CHECKPOINT_REF
                 or entry.get("edk2_release") != "edk2-stable202608"
@@ -184,8 +186,6 @@ def validate_cix_source(repo: Path, entry: dict, problems: list[str]) -> None:
                 missing = capability_problems(repo, ref)
                 if missing:
                     raise ReconstructionError("; ".join(missing))
-            if radxa not in {"1.2.4", "1.3.1", "1.3.2"}:
-                raise ReconstructionError("hybrid StandaloneMM supports Radxa 1.2.4, 1.3.1 or 1.3.2 only")
             if not shared and not show_file(repo, ref, "src/edk2/MdePkg/Include/IndustryStandard/ArmFfaBootInfo.h", check=False):
                 raise ReconstructionError("hybrid StandaloneMM requires EDK2 202502 or newer; pre-2025 bases are not qualified")
             if not any(component.get("path") == "src/cix-v1.2/stmm-unofficial" for component in components):
