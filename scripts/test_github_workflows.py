@@ -25,7 +25,7 @@ SOURCE_WORKFLOWS = (
 
 class GitHubWorkflowTests(unittest.TestCase):
     def test_qualification_dispatch_jobs_bind_checkout_and_workflow_sha(self) -> None:
-        for name, jobs in (("supported-firmware.yaml", 4), ("deterministic-replay.yaml", 2)):
+        for name, jobs in (("supported-firmware.yaml", 5), ("deterministic-replay.yaml", 2)):
             with self.subTest(workflow=name):
                 workflow = (REPO_ROOT / ".github/workflows" / name).read_text()
                 self.assertIn("WORKFLOW_SHA: ${{ github.workflow_sha }}", workflow)
@@ -104,7 +104,7 @@ class GitHubWorkflowTests(unittest.TestCase):
         ordinary, signed = workflow.split("\n  firmware:\n", 1)[1].split("\n  cix-signed-1-2-4:\n", 1)
         for build_job in (ordinary, signed):
             self.assertIn("if-no-files-found: error", build_job)
-        self.assertEqual(workflow.count("CI_FIRMWARE_EVIDENCE=1"), 2)
+        self.assertEqual(workflow.count("CI_FIRMWARE_EVIDENCE=1"), 3)
         self.assertEqual(workflow.count("dist/**/firmware-build-source.json"), 2)
 
     def test_build_ci_fetches_complete_history_for_minimised_export(self) -> None:

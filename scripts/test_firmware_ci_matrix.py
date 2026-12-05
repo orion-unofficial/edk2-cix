@@ -7,7 +7,7 @@ import json
 import unittest
 
 from firmware_ci_matrix import (
-    ROOT, campaign_shard, firmware_matrix, qualification_releases, select_build_keys, stock_matrix, validate_stock_entry,
+    ROOT, campaign_shard, firmware_matrix, primary_matrix, qualification_releases, select_build_keys, stock_matrix, validate_stock_entry,
 )
 from reconstruction_common import (
     ReconstructionError, matrix_release_branches, release_entries, show_file, source_target_name,
@@ -15,6 +15,16 @@ from reconstruction_common import (
 
 
 class FirmwareCIMatrixTests(unittest.TestCase):
+    def test_primary_ci_builds_all_o6_options_and_the_ordinary_o6n_control(self):
+        policy = self.policy()
+        edk2, radxa = qualification_releases(policy)
+        targets = [f'edk2-{release}/radxa-{version}/unofficial' for release in edk2 for version in radxa]
+        rows = primary_matrix(targets, policy)['include']
+        self.assertEqual(len([row for row in rows if row['board'] == 'O6']), 16)
+        self.assertEqual(len([row for row in rows if row['board'] == 'O6N']), 4)
+        self.assertTrue(all(row['firmware_fixes'] and not row['experimental']
+                            for row in rows if row['board'] == 'O6N'))
+
     def policy(self):
         return json.loads((ROOT / 'config/policies.json').read_text())
 

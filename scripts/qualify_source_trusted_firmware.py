@@ -40,7 +40,7 @@ if [[ "$3" == unofficial ]]; then
     fix_args+=(--stmm unofficial --stmm-source "$PWD/src/cix-v1.2/stmm-unofficial")
 fi
 bash src/scripts/build_cix_release_bootloader2.sh \
-    --tfa-dir "$PWD/src/cix-v1.2/tf-a" \
+    --tfa-dir "$PWD/src/cix-v1.2/$4" \
     --tee-dir "$PWD/src/cix-v1.2/$2" \
     --build-root "$build_root" \
     --signing-keys-dir "$PWD/custom/signing-keys/cix-1.2" \
@@ -63,6 +63,11 @@ def main():
     if args.stmm == 'unofficial' and args.cix_release != 'unofficial':
         parser.error('hybrid StandaloneMM requires --cix-release unofficial')
     worktree = args.worktree.resolve()
+    tfa = 'tf-a'
+    if args.cix_release == 'unofficial':
+        recipe = (worktree / 'src/Makefile').read_text()
+        if 'CIX_SECURE_WORLD := 202611' in recipe.splitlines():
+            tfa = 'tf-a-unofficial'
     package = worktree / PACKAGE
     selected = reference(package, load_catalog())
     preflight(package, selected, args.cix_release, 'custom')
@@ -71,7 +76,7 @@ def main():
         # Verify the helper's real signed output before a full-image build.
         subprocess.run([str(worktree / 'scripts/run_in_buildbox.sh'),
                         'bash', '-euc', DEVELOPMENT_BUILD, 'trusted-component-check', fixes,
-                        'tee-unofficial' if args.cix_release == 'unofficial' else 'tee', args.stmm],
+                        'tee-unofficial' if args.cix_release == 'unofficial' else 'tee', args.stmm, tfa],
                        cwd=worktree, env=dict(os.environ,
                                               CIX_RELEASE='',
                                               EDK2_CIX_BUILDBOX_IMAGE=os.environ.get('EDK2_CIX_BUILDBOX_IMAGE') or f'mcr.microsoft.com/devcontainers/base:{args.distro}',

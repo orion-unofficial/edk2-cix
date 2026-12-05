@@ -489,7 +489,13 @@ int main(void)
                                 '-isystem', str(SOURCE / 'core/arch/arm/include')))
 
     def test_communication_abort_destroys_context_and_reopen_loads_clean_state(self):
-        code = r'''
+        manager = (SOURCE / 'core/kernel/tee_ta_manager.c').read_text()
+        retained = 'static void release_ta_ctx(' in manager
+        if retained:
+            stmm = (SOURCE / 'core/arch/arm/kernel/stmm_sp.c').read_text()
+            self.assertIn('.release_state = stmm_release_state,', stmm)
+        code = '#define RETAINED_CONTEXT 1\n' if retained else ''
+        code += r'''
 #include <assert.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -525,6 +531,8 @@ struct ts_ctx;
 struct ts_session { struct ts_ctx *ctx; int handle_svc; };
 struct ts_ops {
     TEE_Result (*enter_invoke_cmd)(struct ts_session *, uint32_t);
+    void (*release_state)(struct ts_ctx *);
+    void (*enter_close_session)(struct ts_session *);
     void (*destroy)(struct ts_ctx *);
     int handle_svc;
 };
@@ -532,8 +540,8 @@ struct ts_ctx { const struct ts_ops *ops; TEE_UUID uuid; };
 struct tee_ta_ctx {
     struct ts_ctx ts_ctx;
     int flags, busy_cv;
-    size_t ref_count;
-    bool panicked;
+    unsigned ref_count, panic_code;
+    bool panicked, is_releasing;
     TAILQ_ENTRY(tee_ta_ctx) link;
 };
 struct tee_ta_param {
@@ -548,7 +556,7 @@ struct tee_ta_session {
 };
 TAILQ_HEAD(tee_ta_session_head, tee_ta_session);
 struct user_ta_ctx { struct { bool is_initializing; } uctx; struct tee_ta_session_head open_sessions; };
-struct user_mode_ctx { struct ts_ctx *ts_ctx; };
+struct user_mode_ctx { struct ts_ctx *ts_ctx; struct { unsigned asid; } vm_info; };
 struct stmm_ctx {
     struct tee_ta_ctx ta_ctx;
     struct user_mode_ctx uctx;
@@ -579,7 +587,10 @@ static void condvar_init(int *v) { *v = 0; }
 static void condvar_destroy(int *v) { assert(!*v); }
 static void condvar_wait(int *cv, int *m) { (void)cv; (void)m; assert(false); }
 static void pgt_flush_ctx(struct ts_ctx *ctx) { assert(ctx); }
+
+#ifndef RETAINED_CONTEXT
 static void nsec_sessions_list_head(struct tee_ta_session_head **head) { *head = &sessions; }
+#endif
 static bool is_user_ta_ctx(struct ts_ctx *ctx) { assert(ctx); return false; }
 static struct tee_ta_ctx *tee_ta_context_find(const TEE_UUID *uuid)
 {
@@ -597,10 +608,10 @@ static void tee_ta_set_busy(struct tee_ta_ctx *ctx) { assert(ctx && !busy); busy
 static void tee_ta_clear_busy(struct tee_ta_ctx *ctx) { assert(ctx && busy); busy = false; }
 static void set_invoke_timeout(struct tee_ta_session *s, uint32_t time)
 { assert(s && time == 0); }
-static int vm_info_init(struct user_mode_ctx *ctx) { assert(ctx->ts_ctx); return 0; }
+static int vm_info_init(struct user_mode_ctx *ctx) { assert(ctx->ts_ctx); ctx->vm_info.asid = 1; return 0; }
 static void vm_set_ctx(struct ts_ctx *ctx) { assert(!ctx && !current); }
 static void tee_pager_rem_um_regions(struct user_mode_ctx *uctx) { assert(uctx->ts_ctx); }
-static void vm_info_final(struct user_mode_ctx *uctx) { assert(uctx->ts_ctx); destroys++; }
+static void vm_info_final(struct user_mode_ctx *uctx) { assert(uctx->ts_ctx && uctx->vm_info.asid); uctx->vm_info.asid = 0; destroys++; }
 static void ts_push_current_session(struct ts_session *s) { assert(!current); current = s; }
 static void ts_pop_current_session(void) { assert(current); current = NULL; }
 static void *phys_to_virt(uint64_t pa, int type, size_t len)
@@ -620,8 +631,30 @@ static TEE_Result load_stmm(struct stmm_ctx *ctx, struct tee_ta_param *param)
     loads++;
     return TEE_SUCCESS;
 }
+#ifdef RETAINED_CONTEXT
+#define THREAD_EXCP_ALL 0xf
+#define CNTKCTL_PL0PCTEN 1
+#define TEE_TIMEOUT_INFINITE UINT32_MAX
+#define panic() abort()
+static unsigned thread_mask_exceptions(unsigned mask) { return mask; }
+static void thread_unmask_exceptions(unsigned mask) { (void)mask; }
+static uint64_t read_cntkctl(void) { return 0; }
+static void write_cntkctl(uint64_t v) { (void)v; }
+static void abort_print_current_ts(void) {}
+static void thread_user_clear_vfp(struct user_mode_ctx *ctx) { assert(ctx); }
+static void memzero_explicit(void *p, size_t n) { memset(p, 0, n); }
+static bool tee_ta_try_set_busy(struct tee_ta_ctx *ctx)
+{ tee_ta_set_busy(ctx); return true; }
+static void destroy_session(struct tee_ta_session *s, struct tee_ta_session_head *h)
+{ TAILQ_REMOVE(h, s, link); }
+static void __thread_enter_user_mode(void *regs, uint32_t *panicked, uint32_t *code)
+{
+    struct stmm_ctx *ctx = to_stmm_ctx(current->ctx);
+    assert(regs == &ctx->regs);
+#else
 static TEE_Result stmm_enter_user_mode(struct stmm_ctx *ctx)
 {
+#endif
     enters++;
     assert(current->ctx == &ctx->ta_ctx.ts_ctx && busy);
     assert(ctx->regs.x[0] == __FFA_MSG_SEND_DIRECT_REQ && ctx->regs.x[1] == 0x20001);
@@ -629,23 +662,38 @@ static TEE_Result stmm_enter_user_mode(struct stmm_ctx *ctx)
     assert(!memcmp(ctx->shared, client, sizeof(client)));
     if (transport_fault) {
         memset(ctx->shared, 0xde, sizeof(ctx->shared));
+#ifdef RETAINED_CONTEXT
+        *panicked = 1;
+        *code = 0x117;
+        return;
+#else
         ctx->ta_ctx.panicked = true;
         return TEE_ERROR_TARGET_DEAD;
+#endif
     }
     for (unsigned i = 0; i < sizeof(ctx->shared); i++)
         ctx->shared[i] ^= 0xa5;
     ctx->regs.x[4] = 17;
+#ifndef RETAINED_CONTEXT
     return TEE_SUCCESS;
+#endif
 }
 '''
+        if retained:
+            for name in ('stmm_enter_user_mode', 'stmm_release_state'):
+                code += function('core/arch/arm/kernel/stmm_sp.c', name) + '\n'
         for name in ('stmm_alloc_ctx', 'stmm_init_session', 'stmm_enter_invoke_cmd', 'stmm_ctx_destroy'):
             code += function('core/arch/arm/kernel/stmm_sp.c', name) + '\n'
-        for name in ('destroy_context', 'destroy_ta_ctx_from_session',
-                     'tee_ta_init_session_with_context', 'tee_ta_invoke_command'):
+        cleanup = ('release_ta_ctx', 'close_session') if retained else ('destroy_ta_ctx_from_session',)
+        for name in ('destroy_context', *cleanup, 'tee_ta_init_session_with_context',
+                     'tee_ta_invoke_command'):
             code += function('core/kernel/tee_ta_manager.c', name) + '\n'
         code += r'''
 static const struct ts_ops stmm_sp_ops = {
     .enter_invoke_cmd=stmm_enter_invoke_cmd, .destroy=stmm_ctx_destroy,
+#ifdef RETAINED_CONTEXT
+    .release_state=stmm_release_state,
+#endif
 };
 static TEE_Result invoke(struct tee_ta_session *s, struct tee_ta_param *p)
 {
@@ -676,7 +724,16 @@ int main(void)
     assert(invoke(&old, &p) == TEE_ERROR_TARGET_DEAD && enters == 1 && destroys == 1);
     for (unsigned i=0; i<sizeof(client); ++i)
         assert(client[i] == 0x79);
-    assert(!p.u[1].val.a && !old.ts_sess.ctx && !old.param && TAILQ_EMPTY(&tee_ctxes));
+    assert(!p.u[1].val.a && !old.param && TAILQ_EMPTY(&tee_ctxes));
+#ifdef RETAINED_CONTEXT
+    struct stmm_ctx *dead = to_stmm_ctx(old.ts_sess.ctx);
+    assert(dead && dead->ta_ctx.panicked && dead->ta_ctx.panic_code == 0x117);
+    assert(!dead->uctx.vm_info.asid && !dead->ns_comm_buf_size && !dead->ns_comm_buf_addr);
+    for (unsigned i = 0; i < 8; ++i)
+        assert(!dead->regs.x[i]);
+#else
+    assert(!old.ts_sess.ctx);
+#endif
     assert(invoke(&old, &p) == TEE_ERROR_TARGET_DEAD && enters == 1 && destroys == 1);
     assert(tee_ta_init_session_with_context(&fresh, &stmm_uuid) == TEE_ERROR_ITEM_NOT_FOUND);
     TAILQ_INSERT_TAIL(&sessions, &fresh, link);
@@ -692,8 +749,18 @@ int main(void)
     assert(!retry.u[1].val.a && !old.param && fresh.ts_sess.ctx);
     for (unsigned i=0; i<sizeof(client); ++i)
         assert(client[i] == (i ^ 0xa5));
+#ifdef RETAINED_CONTEXT
+    assert(old.ts_sess.ctx != fresh.ts_sess.ctx);
+    close_session(&old, &sessions);
+    assert(destroys == 1 && TAILQ_FIRST(&sessions) == &fresh);
+    transport_fault = true;
+    assert(invoke(&fresh, &p) == TEE_ERROR_TARGET_DEAD);
+    close_session(&fresh, &sessions);
+    assert(destroys == 2 && TAILQ_EMPTY(&sessions) && TAILQ_EMPTY(&tee_ctxes));
+#else
     destroy_ta_ctx_from_session(&fresh);
     assert(destroys == 2 && !fresh.ts_sess.ctx && TAILQ_EMPTY(&tee_ctxes));
+#endif
     return 0;
 }
 '''

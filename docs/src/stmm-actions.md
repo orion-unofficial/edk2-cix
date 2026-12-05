@@ -329,6 +329,28 @@ Physical boot, cache coherency and SPI-NOR persistence require board evidence.
 
 ## Secure-world release gates for the reviewed O6 images
 
+The earlier 202608 builds below retain their own exact evidence. The
+maintained profile uses shared StandaloneMM on EDK2 202611, the corrected
+CIX TF-A BL31 and the maintained CIX OP-TEE port. The build pins all three
+source trees independently of the normal-world EDK2 base. The six advisory
+corrections include the user-TA lifetime prerequisites and cover both the
+software and Arm CE AES-GCM backends. The port also retains the reviewed CIX
+transport and abort cleanup.
+
+The shared 202611 FD supersedes the proposed release-native 202208, 202411
+and 202502 implementations for compatible normal-world clients. The older
+clients use the same pinned Communication2 binary and variable operation
+numbers. Newer clients keep the Communication2 fallback. The archived
+native images retain their own inputs and qualification scope.
+
+The supported-firmware workflow accepts exact O6 primary or reviewed boundary
+targets for signed secure-world qualification. It validates the full trust
+chain, the selected component objects and the exact FD in signed BL32. The
+encrypted artifact is qualification evidence. It does not establish
+physical boot or hardware qualification. The modeled variable and NOR tests
+exercise the real FD with simulated platform services. Checks of the linked
+session lifecycle on a complete execution environment remain a separate gate.
+
 The 1.2.4 and 1.3.2 source-built BL32s above use the same OP-TEE 3.17
 transport tree. Their generated configurations differ only in the input FD
 path. Both enable unbuffered REE-FS TA loading, 32 threads, secure-storage TA

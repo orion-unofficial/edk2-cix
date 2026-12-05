@@ -32,6 +32,7 @@ CIX_STMM_VENDOR_PATH = "src/scripts/stage_vendor_stmm.py"
 CIX_STMM_HYBRID_PATH = "src/scripts/build_hybrid_stmm.py"
 CIX_SHARED_SIGNING_HELPER_SHA256 = 'c55363750102735968dd993fb7ba9c3e1ed8356a1aae63094c6b06eb59f7c288'
 CIX_PREPARED_SIGNING_HELPER_SHA256 = 'e7e9b1da2ebbbf32208035e6c6934e71e36322f330689761e02b3801189c309a'
+CIX_202611_STMM_HELPER_SHA256 = '321b4d6829fa2e793adfda592a588fb7b48b591fbca2c297fec1ff49cfe1ba76'
 CIX_STMM_HELPER_PROFILES = {
     CIX_PREPARED_SIGNING_HELPER_SHA256: {'src/scripts/build_hybrid_stmm.py': '837518348f1beaf2f6115dea6ef89f61cbaeab40e35e28e332c60290a3815294', 'src/scripts/stage_vendor_stmm.py': '487175ff2b9b995240e0f8819540bc1d3e3a3e7d69c7b61b1ae8961149afa22f'},
     CIX_SHARED_SIGNING_HELPER_SHA256: {
@@ -113,9 +114,11 @@ def validate_release(repo: Path, problems: list[str]) -> None:
         problems.append(str(exc))
 
 
-def stmm_helper_problems(helper: bytes, contents: dict[str, bytes]) -> list[str]:
+def stmm_helper_problems(helper: bytes, contents: dict[str, bytes], *, secure_world_202611: bool = False) -> list[str]:
     """Check the exact dependencies of the selected signing helper."""
     required = CIX_STMM_HELPER_PROFILES.get(hashlib.sha256(helper).hexdigest(), {})
+    if secure_world_202611:
+        required = {**required, CIX_STMM_HYBRID_PATH: CIX_202611_STMM_HELPER_SHA256}
     return [f"StandaloneMM helper differs from the reviewed source: {path}"
             for path, expected in required.items()
             if hashlib.sha256(contents.get(path, b"")).hexdigest() != expected]
@@ -125,7 +128,7 @@ def validate_cix_source(repo: Path, entry: dict, problems: list[str]) -> None:
     """Advertise CIX_RELEASE only for checkpoints with the reviewed helper and keys."""
     ref = entry["source_ref"]
     from stmm_integration import selected, feature_files, native_rules, materialized_shared_rules
-    from stmm_integration import FEATURE_REF
+    from stmm_integration import FEATURE_REF, SECURE_WORLD_PATHS, SECURE_WORLD_SELECTION
     native = native_rules(repo, ref)
     available = selected(repo, ref)
     feature_selected = any(step.get("stmm_integration", {}).get("ref") == FEATURE_REF
@@ -159,15 +162,30 @@ def validate_cix_source(repo: Path, entry: dict, problems: list[str]) -> None:
         profile = CIX_STMM_HELPER_PROFILES.get(helper_hash)
         if profile is None or b"CIX_RELEASE_SIGNING_KEYS_DIR" not in makefile:
             raise ReconstructionError("source-built CIX signing helper is absent or differs from the reviewed version")
-        helper_problems = stmm_helper_problems(helper, {path: content(path) for path in profile})
+        selection = SECURE_WORLD_SELECTION.search(makefile)
+        if selection:
+            if selection[1] != b"202611" or helper_hash != CIX_PREPARED_SIGNING_HELPER_SHA256:
+                raise ReconstructionError("secure-world profile requires the reviewed 202611 signing helper")
+            if env("CIX_RELEASE").lower() == "unofficial":
+                expected_paths = set(SECURE_WORLD_PATHS.values())
+                actual_paths = [item.get("path") for item in components if item.get("path") in expected_paths]
+                if set(actual_paths) != expected_paths or len(actual_paths) != len(expected_paths):
+                    raise ReconstructionError("required 202611 secure-world components are not selected")
+        helper_problems = stmm_helper_problems(
+            helper, {path: content(path) for path in profile}, secure_world_202611=bool(selection),
+        )
         if helper_problems:
             raise ReconstructionError("; ".join(helper_problems))
         if env("STMM") == "unofficial":
             if CIX_STMM_HYBRID_PATH not in profile:
                 raise ReconstructionError("hybrid StandaloneMM build integration is absent")
             radxa = entry.get("radxa_release") or show_file(repo, ref, "VERSION").decode().strip()
-            if radxa not in {"1.2.4", "1.3.1", "1.3.2"}:
+            if radxa == "1.3.3" and not selection:
+                raise ReconstructionError("Radxa 1.3.3 hybrid StandaloneMM requires the reviewed 202611 secure-world profile")
+            if radxa not in {"1.2.4", "1.3.1", "1.3.2", "1.3.3"}:
                 raise ReconstructionError("hybrid StandaloneMM supports Radxa 1.2.4, 1.3.1 or 1.3.2 only")
+            stmm_components = [component for component in components
+                               if component.get("path") == "src/cix-v1.2/stmm-unofficial"]
             if helper_hash == CIX_NATIVE_SIGNING_HELPER_SHA256 and (
                 ref != NATIVE_STMM_CHECKPOINT_REF
                 or entry.get("edk2_release") != "edk2-stable202608"
@@ -183,12 +201,14 @@ def validate_cix_source(repo: Path, entry: dict, problems: list[str]) -> None:
                 if (env("FIRMWARE_BOARD") or "O6") != "O6" or (env("FIRMWARE_TARGET") or "RELEASE") != "RELEASE":
                     raise ReconstructionError("shared StandaloneMM supports O6 RELEASE only")
                 from stmm_integration import capability_problems
-                missing = capability_problems(repo, ref)
+                if len(stmm_components) != 1 or not stmm_components[0].get("ref"):
+                    raise ReconstructionError("exact hybrid StandaloneMM component is not selected")
+                missing = capability_problems(repo, ref, stmm_ref=stmm_components[0]["ref"])
                 if missing:
                     raise ReconstructionError("; ".join(missing))
             if not shared and not show_file(repo, ref, "src/edk2/MdePkg/Include/IndustryStandard/ArmFfaBootInfo.h", check=False):
                 raise ReconstructionError("hybrid StandaloneMM requires EDK2 202502 or newer; pre-2025 bases are not qualified")
-            if not any(component.get("path") == "src/cix-v1.2/stmm-unofficial" for component in components):
+            if len(stmm_components) != 1:
                 raise ReconstructionError("hybrid StandaloneMM component is not selected")
         for name, expected in CIX_KEY_SHA256.items():
             data = show_file(repo, ref, f"{CIX_SIGNING_KEYS}/{name}")

@@ -16,19 +16,15 @@ from the UEFI shell; the generated OTA image is not currently usable.
 | --- | --- |
 | `CIX_RELEASE=` | Stock vendor `bootloader2.img` |
 | `CIX_RELEASE=1.2 STMM=vendor` | Existing curated CIX source and pinned vendor StandaloneMM; `v1.2` is an alias |
-| `CIX_RELEASE=unofficial STMM=vendor` | Maintained OP-TEE component and pinned vendor StandaloneMM |
-| `CIX_RELEASE=unofficial STMM=unofficial` | Modern 202608 secure-world payload through maintained Make rules on the primary 1.3.2 targets; retained checkpoints use their historical adapter. |
+| `CIX_RELEASE=unofficial STMM=vendor` | Maintained source-built TF-A and OP-TEE with the pinned vendor StandaloneMM FD on the current profile |
+| `CIX_RELEASE=unofficial STMM=unofficial` | Maintained TF-A and OP-TEE with the shared EDK2 202611 hybrid FD and three pinned vendor services on the current profile |
 
 `STMM=vendor` is the default. Source-built trusted firmware remains restricted
 to custom O6 builds with the reviewed signing and pinned-payload integration.
-Radxa 1.3.2 with EDK2 202208 or 202608 uses Make rules maintained in the
-firmware source. The renderer assembles the pinned components for these builds.
-Radxa 1.2.4 with EDK2 202208 or 202608 carries the reviewed shared
-StandaloneMM recipes and helpers in source alongside the workspace lock
-rules. Radxa 1.2.4 with EDK2 202605 and unmigrated Radxa 1.3.1 checkpoints
-use the historical adapter. Earlier 1.2.4 recipes lack the reviewed CIX
-signing and staging contract and reject the opt-in. The separately promoted
-202608 / 1.3.1 checkpoint keeps its native recipe and five-helper profile.
+The current profile assembles independently pinned TF-A, OP-TEE and
+StandaloneMM source trees. Source-owned Make rules select the corrected TF-A
+only for `CIX_RELEASE=unofficial`. The curated `CIX_RELEASE=1.2` path and
+the ordinary vendor trusted-firmware path keep their separate inputs.
 
 The historical adapter uses `source/unofficial/stmm/integration-v1`, pinned
 in `config/refs-cix.json`. Its `profile.json` binds the five helpers, accepted
@@ -55,7 +51,7 @@ is assembled by the renderer, not copied into every retained source branch.
 
 The selected stock `bootloader2.img` hash determines the StandaloneMM checkpoint.
 The build accepts the recorded Radxa 1.2.4 and 1.3.1 trusted FIPs. Radxa
-1.3.2 uses the byte-identical 1.3.1 trusted FIP and vendor-service profile,
+1.3.2 and 1.3.3 use the byte-identical 1.3.1 trusted FIP and vendor-service profile,
 with that binding recorded separately in the shared compatibility profile. It does not
 select by a filename, version string, latest release or host directory contents.
 
@@ -70,9 +66,10 @@ stock FIP, OP-TEE, compressed-stream and decoded-image hashes and source
 provenance are recorded in the rendered tree under
 `src/cix-v1.2/release-payloads/standalone-mm/manifest.json`.
 
-Primary qualification targets are EDK2 202208, the CIX fork baseline, and
-the current latest EDK2 release (202608). Interstitial releases, including
-202605, receive ordinary historical-checkpoint treatment.
+Primary qualification pairs Radxa 1.2.4 and 1.3.3 with EDK2 202208 and 202611.
+O6 exercises all primary options. Ordinary O6N builds provide
+secondary coverage. The remaining supported bases receive source and
+compatibility checks and targeted builds for materially different inputs.
 
 Before calculating trusted-firmware cache keys, the Make rule validates the
 selected pin and stages `Firmwares/BL32_AP_EFI_STMM.fd`. Repeated staging
@@ -119,8 +116,8 @@ direct developer builds do not invoke the outer build-branch caller. The helper
 and payload inputs therefore belong to the retained firmware source;
 qualification and report orchestration remain on `build`.
 
-The shared adapter compiles secure-world EDK2 202608 independently of the
-normal-world release. Its FF-A boot-information capability check examines
+The current shared component compiles secure-world EDK2 202611 independently
+of the normal-world release. Its FF-A boot-information capability check examines
 that secure-world component. Normal-world 202208 retains the CIX MM
 communication driver and the same variable-message structures used by the
 modern secure-world variable service. The compatibility profile pins the
@@ -280,25 +277,25 @@ this behavior. A newly introduced failure remains an MVP blocker.
 
 ### Building the shared O6 integration
 
-Select the retained Radxa 1.3.2 source target explicitly:
+Select the primary Radxa 1.3.3 source target explicitly:
 
 ```sh
 make buildbox-firmware-build \
-    RELEASE=edk2-202608/radxa-1.3.2/unofficial \
+    RELEASE=edk2-202611/radxa-1.3.3/unofficial \
     ARTEFACT_MODE=custom FIRMWARE_BOARD=O6 FIRMWARE_TARGET=RELEASE \
     FIRMWARE_DISTRO=trixie ENABLE_FIRMWARE_FIXES=true \
     ENABLE_CORE_ORDER=cix ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
     DEBUG_VERBOSE=false CIX_RELEASE=unofficial STMM=unofficial
 ```
 
-The retained 202208 / 1.3.2 target uses the same secure-world component.
+The retained 202208 / 1.3.3 target uses the same secure-world component.
 The historical `edk2-202608/radxa-1.3.1/unofficial-checkpoint` selector and its
 original release-native helper profile and offline evidence remain retained.
-On the Radxa 1.3.2 / EDK2 202208 and 202608 targets, source commits own
+On all current-profile targets, source commits own
 `src/stmm-integration-v1/selection.mk` and `payload.mk`, the delegated Make
 entry points and their ordinary helpers. Rendering selects the maintained
-OP-TEE and StandaloneMM trees without rewriting recipes or Python helpers.
-The prepared StandaloneMM DSC and `BuildRule202608.template` are component
+TF-A, OP-TEE and StandaloneMM trees without rewriting recipes or Python helpers.
+The prepared StandaloneMM DSC and `BuildRule202611.template` are component
 files; the builder copies the latter to EDK2's ordinary `Conf/build_rule.txt`.
 Direct `src/Makefile` builds with unofficial StandaloneMM must select the O6
 DSC explicitly. The build rejects an effective DSC list containing another
@@ -312,10 +309,11 @@ image evidence apply only to the tested inputs.
 
 | Radxa | EDK2 combinations and build route |
 | --- | --- |
-| 1.2.4 | Shared rules on 202208, 202608 and 202611. Frozen adapter on 202605. The other maintained bases lack the reviewed integration. |
-| 1.3.1 | All 20 recorded bases. The ordinary 202608 selector uses the historical shared route. The explicit 202608 `unofficial-checkpoint` selector uses the release-native five-helper route. Other bases use the frozen adapter. |
-| 1.3.2 | Shared rules on all 20 recorded bases. |
-| 1.2.1–1.2.3, 1.3.0, 1.3.3 | No admitted hybrid build. |
+| 1.2.4 | Shared 202611 on normal-world 202208, 202605 and 202611. The 202608 route remains historical. Other bases lack the signing and staging integration. |
+| 1.3.1 | Shared 202611 on 19 bases. The ordinary 202608 selector preserves the earlier shared route. The explicit 202608 `unofficial-checkpoint` selector preserves the release-native route. |
+| 1.3.2 | Shared 202611 on 19 bases. The earlier 202608 route remains available at its recorded checkpoint. |
+| 1.3.3 | Shared 202611 on 19 bases. Historical 202608 keeps its original admission policy. |
+| 1.2.1–1.2.3 and 1.3.0 | Vendor trusted firmware. The hybrid route lacks reviewed source-owned signing and staging integration. |
 
 The frozen adapter checks its source preimage. Use the matching historical
 build tooling with an isolated worktree and separate caches. Native compilation

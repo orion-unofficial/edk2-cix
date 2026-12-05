@@ -8,6 +8,12 @@ import re
 
 FEATURE_REF = 'source/unofficial/stmm/integration-v1'
 MATERIALIZED_SHARED_RULES = b'# Shared StandaloneMM integration is maintained in this checkpoint.'
+SECURE_WORLD_SELECTION = re.compile(rb'^CIX_SECURE_WORLD := ([0-9]{6})$', re.MULTILINE)
+SECURE_WORLD_PATHS = {
+    'tf-a': 'src/cix-v1.2/tf-a-unofficial',
+    'op-tee': 'src/cix-v1.2/tee-unofficial',
+    'standalone-mm': 'src/cix-v1.2/stmm-unofficial',
+}
 
 # Locked descendants of the frozen component recipes. Each mapping pins the
 # reviewed input and the output of the existing StandaloneMM transformation.
@@ -57,6 +63,24 @@ def materialized_shared_rules(repo: Path, source_ref: str) -> bool:
     """A retained checkpoint carries the reviewed adapter output as source."""
     from reconstruction_common import show_file
     return MATERIALIZED_SHARED_RULES in show_file(repo, source_ref, 'src/Makefile', check=False)
+
+
+def secure_world_profile(repo: Path, source_ref: str, records: list[dict]) -> list[dict]:
+    """Resolve an explicit source-owned profile against the pinned component manifest."""
+    from reconstruction_common import ReconstructionError, show_file
+    recipe = show_file(repo, source_ref, 'src/Makefile', check=False)
+    selectors = [line for line in recipe.splitlines() if line.startswith(b'CIX_SECURE_WORLD ')]
+    if not selectors:
+        return []
+    profile = SECURE_WORLD_SELECTION.fullmatch(selectors[0])
+    if len(selectors) != 1 or not profile:
+        raise ReconstructionError(f'{source_ref}: invalid secure-world component profile selector')
+    version = profile[1].decode('ascii')
+    components = [row for row in records if row.get('secure_world_profile') == version]
+    paths = {row.get('component'): row.get('render_path') for row in components}
+    if len(components) != len(SECURE_WORLD_PATHS) or paths != SECURE_WORLD_PATHS:
+        raise ReconstructionError(f'{source_ref}: incomplete secure-world component profile {version}')
+    return components
 
 
 def selected(repo: Path, source_ref: str) -> bool:
@@ -245,7 +269,7 @@ exec "$infra_root/scripts/run_in_buildbox.sh" "$@"
     return result
 
 
-def capability_problems(repo: Path, source_ref: str) -> list[str]:
+def capability_problems(repo: Path, source_ref: str, *, stmm_ref: str = 'source/unofficial/stmm/edk2-stable202608') -> list[str]:
     """Check the normal-world communication ABI, independent of the secure EDK2."""
     from reconstruction_common import show_file
     paths = (
@@ -264,13 +288,20 @@ def capability_problems(repo: Path, source_ref: str) -> list[str]:
         return [' '.join(item.split()) for item in structures + functions]
 
     normal = show_file(repo, source_ref, paths[1], check=False)
-    modern = show_file(repo, 'source/unofficial/stmm/edk2-stable202608',
-                       'MdeModulePkg/Include/Guid/SmmVariableCommon.h')
+    modern = show_file(repo, stmm_ref, 'MdeModulePkg/Include/Guid/SmmVariableCommon.h')
     if not variable_abi(normal) or variable_abi(normal) != variable_abi(modern):
         problems.append('normal-world variable message ABI differs from the modern StandaloneMM service')
     from validate_release_inputs import baseline_release
     release = baseline_release(repo, source_ref)
-    row = compatibility(repo)['firmware_releases'][release]
+    releases = compatibility(repo)['firmware_releases']
+    if release == '1.3.3' and stmm_ref == 'source/unofficial/stmm/edk2-stable202611':
+        # The 1.3.3 selection passed the same FIP manifest, decoded FD and
+        # normal-world communication identities; retain the exact hash checks.
+        row = releases['1.3.1']
+    else:
+        row = releases.get(release)
+    if not row:
+        return problems + [f'unsupported {release} StandaloneMM compatibility profile']
     for key, path in (
         ('mm_communication_sha256', paths[2]),
         ('trusted_fip_sha256', 'src/edk2-non-osi/Platform/CIX/Sky1/PackageTool/Firmwares/bootloader2.img'),

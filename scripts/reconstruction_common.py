@@ -1228,15 +1228,19 @@ def release_metadata_ref(repo: Path, radxa: str, edk2_ref: str) -> str | None:
 
 def unofficial_component_steps(repo: Path, source_ref: str | None = None) -> list[dict[str, Any]]:
     """Select independently maintained component trees for custom targets."""
-    from stmm_integration import selected, FEATURE_REF, native_rules
+    from stmm_integration import selected, FEATURE_REF, native_rules, secure_world_profile
     feature = bool(source_ref and selected(repo, source_ref))
     if source_ref and not feature and b"tee-unofficial" not in show_file(repo, source_ref, "src/Makefile", check=False):
         return []
+    records = [row for row in ref_manifest_records(repo, "refs-cix.json")
+               if row.get("type") == "unofficial-component" and row.get("ref") != FEATURE_REF]
+    profile = secure_world_profile(repo, source_ref, records) if source_ref else []
+    if profile:
+        return [{"component": {"path": row["render_path"], "ref": row["ref"]}} for row in profile]
     return [
         {"component": {"path": record["render_path"], "ref": record["ref"]}}
-        for record in ref_manifest_records(repo, "refs-cix.json")
-        if record.get("type") == "unofficial-component"
-        and record["ref"] != FEATURE_REF
+        for record in records
+        if not record.get("secure_world_profile")
         and (record.get("component") != "standalone-mm" or feature or not source_ref or native_rules(repo, source_ref) or
              b"stmm-unofficial" in show_file(repo, source_ref, "src/Makefile", check=False))
     ] + ([{"stmm_integration": {"ref": FEATURE_REF}}] if feature else [])

@@ -69,6 +69,36 @@
       "render_path": "src/stmm-integration-v1",
       "tree_id": "ff3aca43a4640da8f37dd31c79622b08545eae7a",
       "type": "unofficial-component"
+    },
+    {
+      "component": "tf-a",
+      "immutable": false,
+      "object_id": "537a87c493baba324a93a153220f1e9a364e4975",
+      "ref": "source/unofficial/cix/1.2/tf-a/edk2-stable202611",
+      "render_path": "src/cix-v1.2/tf-a-unofficial",
+      "secure_world_profile": "202611",
+      "tree_id": "9fa078aa4ae463f1295ff34877718915a80f9e06",
+      "type": "unofficial-component"
+    },
+    {
+      "component": "op-tee",
+      "immutable": false,
+      "object_id": "c9d4169d36acc78fde559f8092013fa31dab32a7",
+      "ref": "source/unofficial/cix/1.2/op-tee/edk2-stable202611",
+      "render_path": "src/cix-v1.2/tee-unofficial",
+      "secure_world_profile": "202611",
+      "tree_id": "1ce6e50176eb14faa59cc146ddaba942ac6d0445",
+      "type": "unofficial-component"
+    },
+    {
+      "component": "standalone-mm",
+      "immutable": false,
+      "object_id": "5a64cfaa6b8acc5d8fa32f7f3e8af98fde8f6475",
+      "ref": "source/unofficial/stmm/edk2-stable202611",
+      "render_path": "src/cix-v1.2/stmm-unofficial",
+      "secure_world_profile": "202611",
+      "tree_id": "221b000ba909d1be569109e858cf0651e7c1b497",
+      "type": "unofficial-component"
     }
   ]
 }

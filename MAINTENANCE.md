@@ -1127,7 +1127,8 @@ entry points live there with the implementation they exercise:
   candidate, and manual dispatch. Firmware-affecting candidates run source
   tests and lint, EDK2 202208 and the current maintained EDK2 against Radxa 1.2.4
   and the current maintained Radxa release through public `make build` for
-  O6/O6N with fixes and experimental menus off/on (32 builds), the current-source
+  O6 with fixes and experimental menus off/on (16 builds), ordinary fixes-enabled
+  O6N controls (four builds), the current-source
   matrix, and exact stock Radxa 1.2.1, 1.2.2, 1.2.3, 1.2.4, 1.3.0, 1.3.1, 1.3.2 and 1.3.3
   replays on both boards (16 builds). Changes confined to source-quality
   diagnostics run source-ref coherence and the native quality gate without
@@ -1140,6 +1141,9 @@ entry points live there with the implementation they exercise:
   The [checkpoint guide](docs/src/source-checkpoint-maintenance.md) records
   source-input regression checks and the distinction between structural
   validation and completed compilation.
+  An explicit signed secure-world dispatch builds selected O6 primary or
+  reviewed ABI boundary targets, verifies component and image binding, and
+  uploads only encrypted artifacts.
 - `Manual firmware build` renders and builds one selected current source target
   using explicit workflow inputs.
 - `Current-source firmware validation` provides the reusable and manually

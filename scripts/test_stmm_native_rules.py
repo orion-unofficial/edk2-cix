@@ -10,7 +10,7 @@ from reconstruction_common import show_file, unofficial_component_steps
 from stmm_integration import feature_files, native_rules, selected
 
 ROOT = Path(__file__).resolve().parents[1]
-REFS = tuple(f'source/unofficial/1.3.2/edk2-stable{version}' for version in ('202208', '202608'))
+REFS = tuple(f'source/unofficial/1.3.2/edk2-stable{version}' for version in ('202208', '202611'))
 
 
 class NativeStmmRulesTests(unittest.TestCase):
@@ -34,12 +34,12 @@ class NativeStmmRulesTests(unittest.TestCase):
                 try:
                     root = fixture.root
                     component = root / 'src/cix-v1.2/stmm-unofficial'
-                    for name in ('ArmPkg/Include/IndustryStandard/ArmFfaBootInfo.h', 'CixStandaloneMmPkg/CixStandaloneMm.dsc', 'CixStandaloneMmPkg/BuildRule202608.template'):
+                    for name in ('MdePkg/Include/IndustryStandard/ArmFfaBootInfo.h', 'CixStandaloneMmPkg/CixStandaloneMm.dsc', 'CixStandaloneMmPkg/BuildRule202611.template'):
                         path = component / name
                         path.parent.mkdir(parents=True, exist_ok=True)
                         path.touch()
                     probe = root / 'probe.mk'
-                    probe.write_text('probe:\n\t@printf "%s\\n" "$(STMM)" "$(CIX_RELEASE_STMM_HELPER)" "$(CIX_RELEASE_STMM_FFA_VERSION)" "$(CIX_RELEASE_V12_TEE_SOURCE_DIR)"\n')
+                    probe.write_text('probe:\n\t@printf "%s\\n" "$(STMM)" "$(CIX_RELEASE_STMM_HELPER)" "$(CIX_RELEASE_STMM_FFA_VERSION)" "$(CIX_RELEASE_V12_TEE_SOURCE_DIR)" "$(CIX_RELEASE_V12_TFA_SOURCE_DIR)"\n')
                     command = [fixture.make, '--no-print-directory', '-f', 'Makefile', '-f', str(probe), 'probe']
 
                     def run(**values):
@@ -56,6 +56,8 @@ class NativeStmmRulesTests(unittest.TestCase):
                         self.assertEqual(result.returncode, 0, result.stderr)
                         self.assertEqual(result.stdout.splitlines()[:3], [stmm, 'scripts/' + helper, ffa])
                         self.assertTrue(result.stdout.splitlines()[3].endswith(tee))
+                        self.assertTrue(result.stdout.splitlines()[4].endswith(
+                            '/tf-a-unofficial' if cix == 'unofficial' else '/tf-a'))
                     for values, error in (
                             ({'CIX_RELEASE': '', 'STMM': 'unofficial'}, 'requires CIX_RELEASE=unofficial'),
                             ({'CIX_RELEASE': '1.2', 'STMM': 'unofficial'}, 'requires CIX_RELEASE=unofficial'),

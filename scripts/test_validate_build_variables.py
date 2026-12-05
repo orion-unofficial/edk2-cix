@@ -38,7 +38,7 @@ class ValidateBuildVariableTests(unittest.TestCase):
             problems: list[str] = []
             validate_cix_source(REPO_ROOT, entry, problems)
         self.assertEqual(len(problems), 1)
-        self.assertIn("hybrid StandaloneMM supports Radxa 1.2.4, 1.3.1 or 1.3.2 only", problems[0])
+        self.assertIn("Radxa 1.3.3 hybrid StandaloneMM requires the reviewed 202611 secure-world profile", problems[0])
         capabilities.assert_not_called()
 
     def problems_for(self, **values: str) -> list[str]:

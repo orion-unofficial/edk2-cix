@@ -109,6 +109,16 @@ def campaign_shard(targets: list[str], policy: dict, supported: list[str], selec
                            maintained_targets={normal: NATIVE_STMM_CHECKPOINT_TARGET})
 
 
+def primary_matrix(targets: list[str], policy: dict) -> dict:
+    """Exercise every primary-board option and the ordinary secondary-board build."""
+    edk2, radxa = qualification_releases(policy)
+    boards = policy['firmware_qualification_policy']['boards']
+    matrix = firmware_matrix(targets, radxa, edk2, boards)
+    matrix['include'] = [row for row in matrix['include']
+                         if row['board'] == 'O6' or (row['firmware_fixes'] and not row['experimental'])]
+    return matrix
+
+
 def select_build_keys(matrix: dict, value: str) -> dict:
     """Project an explicit requalification request onto the validated shard."""
     keys = json.loads(value)
@@ -124,20 +134,47 @@ def select_build_keys(matrix: dict, value: str) -> dict:
     return {"include": rows}
 
 
+def secure_world_cases(repo: Path, policy: dict, requested: str) -> list[dict[str, str]]:
+    if not requested:
+        return []
+    releases = json.loads(requested)
+    if not isinstance(releases, list) or not releases or any(not isinstance(item, str) for item in releases):
+        raise ValueError('secure-world cases must be a nonempty JSON array of source targets')
+    edk2, radxa = qualification_releases(policy)
+    primary = {f'edk2-{base}/radxa-{version}/unofficial' for base in edk2 for version in radxa}
+    boundaries = {f'edk2-{base}/radxa-1.3.1/unofficial' for base in ('202411', '202502')}
+    if len(set(releases)) != len(releases) or not set(releases) <= primary | boundaries:
+        raise ValueError('secure-world cases must be unique primary or reviewed ABI boundary targets')
+    for release in releases:
+        _, entry = release_entry(repo, release, require=True)
+        if not any(step.get('component', {}).get('path') == 'src/cix-v1.2/tf-a-unofficial'
+                   for step in entry['render']['steps']):
+            raise ValueError(f'{release} has no maintained secure-world profile')
+        validate_inputs(repo, entry)
+    rows = [{'release': release, 'stmm': 'unofficial'} for release in releases]
+    control = f'edk2-{edk2[-1]}/radxa-{radxa[-1]}/unofficial'
+    if control in releases:
+        rows.append({'release': control, 'stmm': 'vendor'})
+    return rows
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--edk2-release", help="Qualify one EDK2 release on every maintained Radxa version")
     group.add_argument("--stock", action="store_true", help="Enumerate maintained vendor replays")
+    group.add_argument("--secure-world-cases", help="Select exact O6 signed qualification sources")
     parser.add_argument("--build-keys", help="JSON array of existing row keys for a targeted EDK2 shard")
     args = parser.parse_args()
     if args.build_keys is not None and not args.edk2_release:
         parser.error("--build-keys requires --edk2-release")
     policy = json.loads((ROOT / "config/policies.json").read_text())
+    if args.secure_world_cases is not None:
+        print(json.dumps(secure_world_cases(ROOT, policy, args.secure_world_cases)))
+        return
     qualification = policy["firmware_qualification_policy"]
     branches, _ = matrix_release_branches(ROOT)
     targets = [source_target_name(branch) for branch in branches]
-    edk2, radxa = qualification_releases(policy)
     if args.edk2_release:
         records = json.loads((ROOT / "config/refs-edk2.json").read_text())["releases"]
         supported = sorted((r["edk2_ref"].removeprefix("edk2-stable") for r in records), key=version_key)
@@ -145,7 +182,7 @@ def main() -> None:
     elif args.stock:
         matrix = stock_matrix(targets, policy)
     else:
-        matrix = firmware_matrix(targets, radxa, edk2, qualification["boards"])
+        matrix = primary_matrix(targets, policy)
     entries = {name: release_entry(ROOT, name, require=True)[1]
                for name in sorted({row["release"] for row in matrix["include"]})}
     if args.stock:

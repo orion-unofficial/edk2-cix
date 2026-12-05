@@ -69,6 +69,7 @@ class TrustedSelectionTests(unittest.TestCase):
     def test_shared_adapter_resolves_remote_tracking_source_refs(self):
         from stmm_integration import feature_files, FEATURE_REF
         source_ref = 'source/unofficial/1.3.1/edk2-stable202208'
+        former = '3181a26ac58d699bb727825f817b3814787608bf'
         objects = subprocess.check_output([
             'git', '-C', str(ROOT), 'rev-parse', '--path-format=absolute', '--git-path', 'objects'], text=True).strip()
         with tempfile.TemporaryDirectory(prefix='stmm-remote-refs-') as directory:
@@ -76,7 +77,7 @@ class TrustedSelectionTests(unittest.TestCase):
             subprocess.run(['git', '-C', directory, 'init', '-q'], check=True)
             (repo / '.git/objects/info/alternates').write_text(objects + '\n')
             for ref in (FEATURE_REF, source_ref):
-                oid = subprocess.check_output([
+                oid = former if ref == source_ref else subprocess.check_output([
                     'git', '-C', str(ROOT), 'rev-parse', resolve_ref(ROOT, ref)], text=True).strip()
                 subprocess.run(['git', '-C', directory, 'update-ref',
                                 'refs/remotes/origin/' + ref, oid], check=True)
@@ -213,6 +214,28 @@ class TrustedSelectionTests(unittest.TestCase):
             'path': 'src/cix-v1.2/stmm-unofficial',
             'ref': 'source/unofficial/stmm/edk2-stable202608',
         }}])
+
+    def test_primary_maintenance_targets_select_exact_secure_world_components(self):
+        expected = {
+            'src/cix-v1.2/tf-a-unofficial': 'source/unofficial/cix/1.2/tf-a/edk2-stable202611',
+            'src/cix-v1.2/tee-unofficial': 'source/unofficial/cix/1.2/op-tee/edk2-stable202611',
+            'src/cix-v1.2/stmm-unofficial': 'source/unofficial/stmm/edk2-stable202611',
+        }
+        with patch.dict(os.environ, CIX_RELEASE='unofficial', STMM='unofficial',
+                        FIRMWARE_BOARD='O6', FIRMWARE_TARGET='RELEASE'):
+            for edk2 in ('202208', '202611'):
+                for version in ('1.2.4', '1.3.3'):
+                    with self.subTest(edk2=edk2, version=version):
+                        _, entry = release_entry(ROOT, f'edk2-{edk2}/radxa-{version}/unofficial')
+                        components = [step['component'] for step in entry['render']['steps'] if 'component' in step]
+                        self.assertEqual({item['path']: item['ref'] for item in components}, expected)
+                        problems = []
+                        validate_cix_source(ROOT, entry, problems)
+                        self.assertEqual(problems, [])
+                        entry['render']['steps'] = [step for step in entry['render']['steps']
+                                                    if step.get('component', {}).get('path') != 'src/cix-v1.2/tf-a-unofficial']
+                        validate_cix_source(ROOT, entry, problems)
+                        self.assertIn('required 202611 secure-world components are not selected', problems[0])
 
 
 if __name__ == '__main__':
