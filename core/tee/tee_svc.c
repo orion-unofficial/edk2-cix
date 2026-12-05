@@ -851,7 +851,7 @@ TEE_Result syscall_open_ta_session(const TEE_UUID *dest,
 	struct user_ta_ctx *utc = to_user_ta_ctx(sess->ctx);
 	TEE_Result res = TEE_SUCCESS;
 	uint32_t ret_o = TEE_ORIGIN_TEE;
-	struct tee_ta_session *s = NULL;
+	uint32_t sess_id = 0;
 	struct mobj *mobj_param = NULL;
 	TEE_UUID *uuid = malloc(sizeof(TEE_UUID));
 	struct tee_ta_param *param = malloc(sizeof(struct tee_ta_param));
@@ -878,7 +878,7 @@ TEE_Result syscall_open_ta_session(const TEE_UUID *dest,
 	if (res != TEE_SUCCESS)
 		goto function_exit;
 
-	res = tee_ta_open_session(&ret_o, &s, &utc->open_sessions, uuid,
+	res = tee_ta_open_session(&ret_o, &sess_id, &utc->open_sessions, uuid,
 				  clnt_id, cancel_req_to, param);
 	vm_set_ctx(&utc->ta_ctx.ts_ctx);
 	if (res != TEE_SUCCESS)
@@ -890,7 +890,7 @@ TEE_Result syscall_open_ta_session(const TEE_UUID *dest,
 function_exit:
 	mobj_put_wipe(mobj_param);
 	if (res == TEE_SUCCESS)
-		copy_to_user_private(ta_sess, &s->id, sizeof(s->id));
+		copy_to_user_private(ta_sess, &sess_id, sizeof(sess_id));
 	copy_to_user_private(ret_orig, &ret_o, sizeof(ret_o));
 
 out_free_only:
@@ -905,14 +905,11 @@ TEE_Result syscall_close_ta_session(unsigned long ta_sess)
 	struct ts_session *sess = ts_get_current_session();
 	struct user_ta_ctx *utc = to_user_ta_ctx(sess->ctx);
 	TEE_Identity clnt_id = { };
-	struct tee_ta_session *s = NULL;
-
-	s = tee_ta_find_session(ta_sess, &utc->open_sessions);
 
 	clnt_id.login = TEE_LOGIN_TRUSTED_APP;
 	memcpy(&clnt_id.uuid, &sess->ctx->uuid, sizeof(TEE_UUID));
 
-	return tee_ta_close_session(s, &utc->open_sessions, &clnt_id);
+	return tee_ta_close_session(ta_sess, &utc->open_sessions, &clnt_id);
 }
 
 TEE_Result syscall_invoke_ta_command(unsigned long ta_sess,

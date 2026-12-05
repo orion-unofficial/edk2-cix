@@ -45,6 +45,8 @@ struct ts_ops {
 	void (*enter_close_session)(struct ts_session *s);
 	void (*dump_state)(struct ts_ctx *ctx);
 	void (*dump_ftrace)(struct ts_ctx *ctx);
+	/* Release outgoing references from a panicked service. */
+	void (*release_state)(struct ts_ctx *ctx);
 	void (*destroy)(struct ts_ctx *ctx);
 	uint32_t (*get_instance_id)(struct ts_ctx *ctx);
 	bool (*handle_svc)(struct thread_svc_regs *regs);

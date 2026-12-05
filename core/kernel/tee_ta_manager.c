@@ -212,20 +212,6 @@ static struct tee_ta_session *tee_ta_find_session_nolock(uint32_t id,
 	return found;
 }
 
-struct tee_ta_session *tee_ta_find_session(uint32_t id,
-			struct tee_ta_session_head *open_sessions)
-{
-	struct tee_ta_session *s = NULL;
-
-	mutex_lock(&tee_ta_mutex);
-
-	s = tee_ta_find_session_nolock(id, open_sessions);
-
-	mutex_unlock(&tee_ta_mutex);
-
-	return s;
-}
-
 struct tee_ta_session *tee_ta_get_session(uint32_t id, bool exclusive,
 			struct tee_ta_session_head *open_sessions)
 {
@@ -237,7 +223,7 @@ struct tee_ta_session *tee_ta_get_session(uint32_t id, bool exclusive,
 		s = tee_ta_find_session_nolock(id, open_sessions);
 		if (!s)
 			break;
-		if (s->unlink) {
+		if (!s->active) {
 			s = NULL;
 			break;
 		}
@@ -247,10 +233,10 @@ struct tee_ta_session *tee_ta_get_session(uint32_t id, bool exclusive,
 
 		assert(s->lock_thread != thread_get_id());
 
-		while (s->lock_thread != THREAD_ID_INVALID && !s->unlink)
+		while (s->lock_thread != THREAD_ID_INVALID && s->active)
 			condvar_wait(&s->lock_cv, &tee_ta_mutex);
 
-		if (s->unlink) {
+		if (!s->active) {
 			dec_session_ref_count(s);
 			s = NULL;
 			break;
@@ -271,9 +257,9 @@ static void tee_ta_unlink_session(struct tee_ta_session *s,
 
 	assert(s->ref_count >= 1);
 	assert(s->lock_thread == thread_get_id());
-	assert(!s->unlink);
+	assert(s->active);
 
-	s->unlink = true;
+	s->active = false;
 	condvar_broadcast(&s->lock_cv);
 
 	while (s->ref_count != 1)
@@ -310,67 +296,6 @@ static void destroy_context(struct tee_ta_ctx *ctx)
 	condvar_destroy(&ctx->busy_cv);
 	pgt_flush_ctx(&ctx->ts_ctx);
 	ctx->ts_ctx.ops->destroy(&ctx->ts_ctx);
-}
-
-static void destroy_ta_ctx_from_session(struct tee_ta_session *s)
-{
-	struct tee_ta_session *sess = NULL;
-	struct tee_ta_session_head *open_sessions = NULL;
-	struct tee_ta_ctx *ctx = NULL;
-	struct user_ta_ctx *utc = NULL;
-	struct ts_ctx *ts_ctx = s->ts_sess.ctx;
-	size_t count = 1; /* start counting the references to the context */
-
-	DMSG("Remove references to context (%#"PRIxVA")", (vaddr_t)ts_ctx);
-
-	mutex_lock(&tee_ta_mutex);
-	nsec_sessions_list_head(&open_sessions);
-
-	/*
-	 * Next two loops will remove all references to the context which is
-	 * about to be destroyed, but avoiding such operation to the current
-	 * session. That will be done later in this function, only after
-	 * the context will be properly destroyed.
-	 */
-
-	/*
-	 * Scan the entire list of opened sessions by the clients from
-	 * non-secure world.
-	 */
-	TAILQ_FOREACH(sess, open_sessions, link) {
-		if (sess->ts_sess.ctx == ts_ctx && sess != s) {
-			sess->ts_sess.ctx = NULL;
-			count++;
-		}
-	}
-
-	/*
-	 * Scan all sessions opened from secure side by searching through
-	 * all available TA instances and for each context, scan all opened
-	 * sessions.
-	 */
-	TAILQ_FOREACH(ctx, &tee_ctxes, link) {
-		if (is_user_ta_ctx(&ctx->ts_ctx)) {
-			utc = to_user_ta_ctx(&ctx->ts_ctx);
-
-			TAILQ_FOREACH(sess, &utc->open_sessions, link) {
-				if (sess->ts_sess.ctx == ts_ctx &&
-				    sess != s) {
-					sess->ts_sess.ctx = NULL;
-					count++;
-				}
-			}
-		}
-	}
-
-	ctx = ts_to_ta_ctx(ts_ctx);
-	assert(count == ctx->ref_count);
-
-	TAILQ_REMOVE(&tee_ctxes, ctx, link);
-	mutex_unlock(&tee_ta_mutex);
-
-	destroy_context(ctx);
-	s->ts_sess.ctx = NULL;
 }
 
 /*
@@ -497,29 +422,73 @@ infinite:
 	sess->cancel_time.millis = UINT32_MAX;
 }
 
-/*-----------------------------------------------------------------------------
+static void close_session(struct tee_ta_session *sess,
+			  struct tee_ta_session_head *open_sessions)
+{
+	struct ts_ctx *ts_ctx = NULL;
+	struct tee_ta_ctx *ctx = NULL;
+	bool keep_alive = false;
+
+	ts_ctx = sess->ts_sess.ctx;
+	if (!ts_ctx) {
+		destroy_session(sess, open_sessions);
+		return;
+	}
+
+	ctx = ts_to_ta_ctx(ts_ctx);
+	if (tee_ta_try_set_busy(ctx)) {
+		if (!ctx->panicked) {
+			set_invoke_timeout(sess, TEE_TIMEOUT_INFINITE);
+			ts_ctx->ops->enter_close_session(&sess->ts_sess);
+		}
+		destroy_session(sess, open_sessions);
+		tee_ta_clear_busy(ctx);
+	} else {
+		/*
+		 * Deadlock avoided: ctx is already busy and we're
+		 * holding the single-instance lock, so we can't
+		 * safely enter the TA to run its close entry point,
+		 * regardless of whether it has panicked. Tear down
+		 * the session state without the busy protection.
+		 */
+		destroy_session(sess, open_sessions);
+	}
+
+	mutex_lock(&tee_ta_mutex);
+
+	if (ctx->ref_count <= 0)
+		panic();
+
+	ctx->ref_count--;
+	if (ctx->flags & TA_FLAG_SINGLE_INSTANCE)
+		keep_alive = ctx->flags & TA_FLAG_INSTANCE_KEEP_ALIVE;
+	if (!ctx->ref_count && (ctx->panicked || !keep_alive)) {
+		if (!ctx->is_releasing) {
+			TAILQ_REMOVE(&tee_ctxes, ctx, link);
+			ctx->is_releasing = true;
+		}
+		mutex_unlock(&tee_ta_mutex);
+
+		destroy_context(ctx);
+	} else
+		mutex_unlock(&tee_ta_mutex);
+}
+
+/*
  * Close a Trusted Application and free available resources
- *---------------------------------------------------------------------------*/
-TEE_Result tee_ta_close_session(struct tee_ta_session *csess,
+ */
+TEE_Result tee_ta_close_session(uint32_t id,
 				struct tee_ta_session_head *open_sessions,
 				const TEE_Identity *clnt_id)
 {
 	struct tee_ta_session *sess = NULL;
-	struct tee_ta_ctx *ctx = NULL;
-	struct ts_ctx *ts_ctx = NULL;
-	bool keep_alive = false;
 
-	DMSG("csess 0x%" PRIxVA " id %u",
-	     (vaddr_t)csess, csess ? csess->id : UINT_MAX);
+	DMSG("id %"PRIu32, id);
 
-	if (!csess)
-		return TEE_ERROR_ITEM_NOT_FOUND;
-
-	sess = tee_ta_get_session(csess->id, true, open_sessions);
+	sess = tee_ta_get_session(id, true, open_sessions);
 
 	if (!sess) {
-		EMSG("session 0x%" PRIxVA " to be removed is not found",
-		     (vaddr_t)csess);
+		EMSG("session id %"PRIu32" to be removed is not found", id);
 		return TEE_ERROR_ITEM_NOT_FOUND;
 	}
 
@@ -529,39 +498,7 @@ TEE_Result tee_ta_close_session(struct tee_ta_session *csess,
 	}
 
 	DMSG("Destroy session");
-
-	ts_ctx = sess->ts_sess.ctx;
-	if (!ts_ctx) {
-		destroy_session(sess, open_sessions);
-		return TEE_SUCCESS;
-	}
-
-	ctx = ts_to_ta_ctx(ts_ctx);
-	if (ctx->panicked) {
-		destroy_session(sess, open_sessions);
-	} else {
-		tee_ta_set_busy(ctx);
-		set_invoke_timeout(sess, TEE_TIMEOUT_INFINITE);
-		ts_ctx->ops->enter_close_session(&sess->ts_sess);
-		destroy_session(sess, open_sessions);
-		tee_ta_clear_busy(ctx);
-	}
-
-	mutex_lock(&tee_ta_mutex);
-
-	if (ctx->ref_count <= 0)
-		panic();
-
-	ctx->ref_count--;
-	keep_alive = (ctx->flags & TA_FLAG_INSTANCE_KEEP_ALIVE) &&
-			(ctx->flags & TA_FLAG_SINGLE_INSTANCE);
-	if (!ctx->ref_count && !keep_alive) {
-		TAILQ_REMOVE(&tee_ctxes, ctx, link);
-		mutex_unlock(&tee_ta_mutex);
-
-		destroy_context(ctx);
-	} else
-		mutex_unlock(&tee_ta_mutex);
+	close_session(sess, open_sessions);
 
 	return TEE_SUCCESS;
 }
@@ -654,8 +591,10 @@ static TEE_Result tee_ta_init_session(TEE_ErrorOrigin *err,
 	s->cancel_mask = true;
 	condvar_init(&s->refc_cv);
 	condvar_init(&s->lock_cv);
-	s->lock_thread = THREAD_ID_INVALID;
+	s->lock_thread = thread_get_id();
 	s->ref_count = 1;
+	/* Lookups must wait until initialization succeeds. */
+	s->active = false;
 
 	mutex_lock(&tee_ta_mutex);
 	s->id = new_session_id(open_sessions);
@@ -687,6 +626,9 @@ static TEE_Result tee_ta_init_session(TEE_ErrorOrigin *err,
 
 out:
 	if (!res) {
+		mutex_lock(&tee_ta_mutex);
+		s->active = true;
+		mutex_unlock(&tee_ta_mutex);
 		*sess = s;
 		return TEE_SUCCESS;
 	}
@@ -699,8 +641,24 @@ err_mutex_unlock:
 	return res;
 }
 
-TEE_Result tee_ta_open_session(TEE_ErrorOrigin *err,
-			       struct tee_ta_session **sess,
+static void release_ta_ctx(struct tee_ta_ctx *ctx)
+{
+	bool was_releasing = false;
+
+	mutex_lock(&tee_ta_mutex);
+	was_releasing = ctx->is_releasing;
+	ctx->is_releasing = true;
+	if (!was_releasing) {
+		DMSG("Releasing panicked TA ctx");
+		TAILQ_REMOVE(&tee_ctxes, ctx, link);
+	}
+	mutex_unlock(&tee_ta_mutex);
+
+	if (!was_releasing && ctx->ts_ctx.ops->release_state)
+		ctx->ts_ctx.ops->release_state(&ctx->ts_ctx);
+}
+
+TEE_Result tee_ta_open_session(TEE_ErrorOrigin *err, uint32_t *sess_id,
 			       struct tee_ta_session_head *open_sessions,
 			       const TEE_UUID *uuid,
 			       const TEE_Identity *clnt_id,
@@ -720,37 +678,36 @@ TEE_Result tee_ta_open_session(TEE_ErrorOrigin *err,
 		return res;
 	}
 
-	if (!check_params(s, param))
+	if (!check_params(s, param)) {
+		close_session(s, open_sessions);
 		return TEE_ERROR_BAD_PARAMETERS;
-
-	ts_ctx = s->ts_sess.ctx;
-	if (ts_ctx)
-		ctx = ts_to_ta_ctx(ts_ctx);
-
-	if (!ctx || ctx->panicked) {
-		DMSG("panicked, call tee_ta_close_session()");
-		tee_ta_close_session(s, open_sessions, KERN_IDENTITY);
-		*err = TEE_ORIGIN_TEE;
-		return TEE_ERROR_TARGET_DEAD;
 	}
 
-	*sess = s;
-	/* Save identity of the owner of the session */
-	s->clnt_id = *clnt_id;
+	ts_ctx = s->ts_sess.ctx;
+	ctx = ts_to_ta_ctx(ts_ctx);
 
 	if (tee_ta_try_set_busy(ctx)) {
-		s->param = param;
-		set_invoke_timeout(s, cancel_req_to);
-		res = ts_ctx->ops->enter_open_session(&s->ts_sess);
+		if (!ctx->panicked) {
+			/* Save identity of the owner of the session */
+			s->clnt_id = *clnt_id;
+			s->param = param;
+			set_invoke_timeout(s, cancel_req_to);
+			res = ts_ctx->ops->enter_open_session(&s->ts_sess);
+			s->param = NULL;
+		}
+
+		panicked = ctx->panicked;
+		if (panicked) {
+			release_ta_ctx(ctx);
+			res = TEE_ERROR_TARGET_DEAD;
+		}
+
 		tee_ta_clear_busy(ctx);
 	} else {
 		/* Deadlock avoided */
 		res = TEE_ERROR_BUSY;
 		was_busy = true;
 	}
-
-	panicked = ctx->panicked;
-	s->param = NULL;
 
 	/*
 	 * Origin error equal to TEE_ORIGIN_TRUSTED_APP for "regular" error,
@@ -761,12 +718,13 @@ TEE_Result tee_ta_open_session(TEE_ErrorOrigin *err,
 	else
 		*err = s->err_origin;
 
-	tee_ta_put_session(s);
-	if (panicked || res != TEE_SUCCESS)
-		tee_ta_close_session(s, open_sessions, KERN_IDENTITY);
-
-	if (res != TEE_SUCCESS)
+	if (res) {
+		close_session(s, open_sessions);
 		EMSG("Failed. Return error 0x%x", res);
+	} else {
+		*sess_id = s->id;
+		tee_ta_put_session(s);
+	}
 
 	return res;
 }
@@ -780,6 +738,7 @@ TEE_Result tee_ta_invoke_command(TEE_ErrorOrigin *err,
 	struct tee_ta_ctx *ta_ctx = NULL;
 	struct ts_ctx *ts_ctx = NULL;
 	TEE_Result res = TEE_SUCCESS;
+	bool panicked = false;
 
 	if (check_client(sess, clnt_id) != TEE_SUCCESS)
 		return TEE_ERROR_BAD_PARAMETERS; /* intentional generic error */
@@ -788,36 +747,33 @@ TEE_Result tee_ta_invoke_command(TEE_ErrorOrigin *err,
 		return TEE_ERROR_BAD_PARAMETERS;
 
 	ts_ctx = sess->ts_sess.ctx;
-	if (!ts_ctx) {
-		/* The context has been already destroyed */
-		*err = TEE_ORIGIN_TEE;
-		return TEE_ERROR_TARGET_DEAD;
-	}
-
 	ta_ctx = ts_to_ta_ctx(ts_ctx);
-	if (ta_ctx->panicked) {
-		DMSG("Panicked !");
-		destroy_ta_ctx_from_session(sess);
-		*err = TEE_ORIGIN_TEE;
-		return TEE_ERROR_TARGET_DEAD;
-	}
 
 	tee_ta_set_busy(ta_ctx);
 
-	sess->param = param;
-	set_invoke_timeout(sess, cancel_req_to);
-	res = ts_ctx->ops->enter_invoke_cmd(&sess->ts_sess, cmd);
-
-	sess->param = NULL;
-	tee_ta_clear_busy(ta_ctx);
-
-	if (ta_ctx->panicked) {
-		destroy_ta_ctx_from_session(sess);
-		*err = TEE_ORIGIN_TEE;
-		return TEE_ERROR_TARGET_DEAD;
+	if (!ta_ctx->panicked) {
+		sess->param = param;
+		set_invoke_timeout(sess, cancel_req_to);
+		res = ts_ctx->ops->enter_invoke_cmd(&sess->ts_sess, cmd);
+		sess->param = NULL;
 	}
 
-	*err = sess->err_origin;
+	panicked = ta_ctx->panicked;
+	if (panicked) {
+		release_ta_ctx(ta_ctx);
+		res = TEE_ERROR_TARGET_DEAD;
+	}
+
+	tee_ta_clear_busy(ta_ctx);
+
+	/*
+	 * Origin error equal to TEE_ORIGIN_TRUSTED_APP for "regular" error,
+	 * apart from panicking.
+	 */
+	if (panicked)
+		*err = TEE_ORIGIN_TEE;
+	else
+		*err = sess->err_origin;
 
 	/* Short buffer is not an effective error case */
 	if (res != TEE_SUCCESS && res != TEE_ERROR_SHORT_BUFFER)

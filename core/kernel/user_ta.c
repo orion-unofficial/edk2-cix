@@ -335,9 +335,9 @@ static void user_ta_gprof_set_status(enum ts_gprof_status status)
 }
 #endif /*CFG_TA_GPROF_SUPPORT*/
 
-static void free_utc(struct user_ta_ctx *utc)
+static void user_ta_release_state(struct ts_ctx *ctx)
 {
-	tee_pager_rem_um_regions(&utc->uctx);
+	struct user_ta_ctx *utc = to_user_ta_ctx(ctx);
 
 	/*
 	 * Close sessions opened by this TA
@@ -345,9 +345,15 @@ static void free_utc(struct user_ta_ctx *utc)
 	 * from the utc->open_sessions list.
 	 */
 	while (!TAILQ_EMPTY(&utc->open_sessions)) {
-		tee_ta_close_session(TAILQ_FIRST(&utc->open_sessions),
+		tee_ta_close_session(TAILQ_FIRST(&utc->open_sessions)->id,
 				     &utc->open_sessions, KERN_IDENTITY);
 	}
+}
+
+static void free_utc(struct user_ta_ctx *utc)
+{
+	tee_pager_rem_um_regions(&utc->uctx);
+	user_ta_release_state(&utc->ta_ctx.ts_ctx);
 
 	vm_info_final(&utc->uctx);
 
@@ -382,6 +388,7 @@ const struct ts_ops user_ta_ops __weak __relrodata_unpaged("user_ta_ops") = {
 #ifdef CFG_FTRACE_SUPPORT
 	.dump_ftrace = user_ta_dump_ftrace,
 #endif
+	.release_state = user_ta_release_state,
 	.destroy = user_ta_ctx_destroy,
 	.get_instance_id = user_ta_get_instance_id,
 	.handle_svc = user_ta_handle_svc,
