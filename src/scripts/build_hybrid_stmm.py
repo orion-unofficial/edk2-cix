@@ -50,7 +50,7 @@ def build(source: Path, cache: Path, compiler: str, jobs: int,
         shutil.copytree(source, workspace, symlinks=True)
         (workspace / 'Conf').mkdir(exist_ok=True)
         # Ordinary, source-owned EDK2 build configuration; no source port at build time.
-        shutil.copyfile(workspace / 'CixStandaloneMmPkg/BuildRule202608.template',
+        shutil.copyfile(workspace / 'CixStandaloneMmPkg/BuildRule202611.template',
                         workspace / 'Conf/build_rule.txt')
         (output / 'tmp').mkdir(exist_ok=True)
         environment = dict(os.environ)
