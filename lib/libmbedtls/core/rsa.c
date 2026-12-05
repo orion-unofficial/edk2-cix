@@ -257,6 +257,10 @@ TEE_Result crypto_acipher_rsanopad_encrypt(struct rsa_public_key *key,
 	rsa.N = *(mbedtls_mpi *)key->n;
 
 	rsa.len = crypto_bignum_num_bytes((void *)&rsa.N);
+	if (src_len > rsa.len) {
+		res = TEE_ERROR_BAD_PARAMETERS;
+		goto out;
+	}
 
 	blen = CFG_CORE_BIGNUM_MAX_BITS / 8;
 	buf = malloc(blen);
@@ -310,6 +314,10 @@ TEE_Result crypto_acipher_rsanopad_decrypt(struct rsa_keypair *key,
 
 	memset(&rsa, 0, sizeof(rsa));
 	rsa_init_from_key_pair(&rsa, key);
+	if (src_len > rsa.len) {
+		res = TEE_ERROR_BAD_PARAMETERS;
+		goto out;
+	}
 
 	blen = CFG_CORE_BIGNUM_MAX_BITS / 8;
 	buf = malloc(blen);
