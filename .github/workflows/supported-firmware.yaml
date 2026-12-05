@@ -160,7 +160,6 @@ jobs:
         include: ${{ fromJSON(needs.matrix.outputs.secure_world) }}
     env:
       RELEASE: ${{ matrix.release }}
-      STMM: ${{ matrix.stmm }}
       RECEIVER: ${{ inputs.secure_world_receiver }}
       EDK2_CIX_WORKTREE_NAMESPACE: signed-stmm
     steps:
@@ -201,6 +200,8 @@ jobs:
           openssl x509 -in "${RUNNER_TEMP}/stmm-receiver.pem" -noout -checkend 10800
       - name: Build and verify the bound signed image
         shell: bash
+        env:
+          STMM: ${{ matrix.stmm }}
         run: |
           set -euo pipefail
           make buildbox-firmware-build RELEASE="${RELEASE}" ARTEFACT_MODE=custom FIRMWARE_BOARD=O6 \

@@ -107,6 +107,14 @@ class GitHubWorkflowTests(unittest.TestCase):
         self.assertEqual(workflow.count("CI_FIRMWARE_EVIDENCE=1"), 3)
         self.assertEqual(workflow.count("dist/**/firmware-build-source.json"), 2)
 
+    def test_hybrid_selector_is_scoped_to_the_signed_build_step(self) -> None:
+        workflow = (REPO_ROOT / ".github/workflows/supported-firmware.yaml").read_text()
+        signed = workflow.split("\n  source-built-stmm:\n", 1)[1].split("\n  firmware:\n", 1)[0]
+        setup, build = signed.split("      - name: Build and verify the bound signed image\n", 1)
+        self.assertNotIn("STMM: ", setup)
+        self.assertIn("          STMM: ${{ matrix.stmm }}", build.split("      - name: ", 1)[0])
+        self.assertIn('CIX_RELEASE=unofficial STMM="${STMM}"', build)
+
     def test_build_ci_fetches_complete_history_for_minimised_export(self) -> None:
         text = (REPO_ROOT / ".github" / "workflows" / "build-branch-ci.yaml").read_text(
             encoding="utf-8"
