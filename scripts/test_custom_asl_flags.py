@@ -10,13 +10,47 @@ import subprocess
 import tempfile
 import unittest
 
-from reconstruction_common import unofficial_firmware_refs, show_file
+from reconstruction_common import ref_manifest_records, unofficial_firmware_refs, show_file
 
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = 'custom/overlay/edk2-platforms/Platform/CIX/Sky1/Include/AcpiGraph.h'
 
 
 class CustomAslFlagsTests(unittest.TestCase):
+    def test_scmi_domain_argument_count_belongs_to_the_dvfs_provider(self):
+        records = ref_manifest_records(ROOT, 'refs-unofficial.json')
+        refs = [row['ref'] for row in records if row['type'] in (
+            'unofficial-release-checkpoint', 'unofficial-line-tip')]
+        self.assertTrue(refs)
+        path = '/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/Dsdt-ScmiMailbox.asl'
+        key = b'"#power-domain-cells"'
+        for ref in refs:
+            with self.subTest(ref=ref):
+                asl = show_file(ROOT, ref, 'custom/overlay' + path)
+                provider = asl.split(b'Device (DVFS) {', 1)[1].split(b'Device (CLKS) {', 1)[0]
+                self.assertIn(b'Name (_HID, "CIXHA008")', provider)
+                self.assertIn(b'Package () { "reg", 0x13 }', provider)
+                self.assertIn(b'Package () { "#power-domain-cells", 1 }', provider)
+                self.assertEqual(asl.count(key), 1)
+                self.assertNotIn(key, show_file(ROOT, ref, 'src' + path))
+
+    def test_edp_brightness_keeps_the_full_fix_enabled_range(self):
+        records = ref_manifest_records(ROOT, 'refs-unofficial.json')
+        path = 'custom/overlay/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/Dsdt-Dpu.asl'
+        tables = set()
+        for row in records:
+            if row['type'] == 'unofficial-release-checkpoint':
+                asl = show_file(ROOT, row['ref'], path)
+                (levels,) = re.findall(rb'"brightness-levels",\s*Package\s*\(\)\s*\{([^}]+)\}', asl)
+                tables.add(levels)
+        self.assertTrue(tables)
+        for table in tables:
+            for flags, count in [([], 255), (['-DENABLE_FIRMWARE_FIXES'], 256)]:
+                compiled = subprocess.run(['cc', '-E', '-P', '-x', 'c', *flags, '-'],
+                                          input=table, capture_output=True, check=True)
+                levels = [int(n) for n in compiled.stdout.split(b',')]
+                self.assertEqual(levels, list(range(count)))
+
     def test_graph_header_and_fix_gate_follow_effective_source_recipe(self):
         candidates = os.environ.get('SOURCE_ASL_CANDIDATES')
         refs = ([row['new'] for row in json.loads(Path(candidates).read_text())]

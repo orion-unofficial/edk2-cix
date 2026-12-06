@@ -14,6 +14,8 @@ policies. Each source and component has an exact commit/tree pin. Maintained
 selection must match the live source ref and `refs-unofficial.json`. The
 superseded 202208, 202411 and 202502 cases instead verify the exact published
 historical manifest pin and its ancestry in the current declared source.
+The 202608 cases also retain their original manifest pins when the live
+normal-world checkpoint advances for the SCMI provider metadata correction.
 Candidate selection uses isolated objects and
 never falls back to a maintained tip. EDK2, platform and non-OSI trees, native DSC,
 component, reviewed CryptoPkg blob, stage-specific helper/test hashes and harness commit are

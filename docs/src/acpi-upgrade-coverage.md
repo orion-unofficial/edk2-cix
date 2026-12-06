@@ -10,8 +10,9 @@ The comparison baselines are the tables shipped with Radxa O6/O6N 1.2.4 and
 `sys-kernel/cix-sources/files/acpi-table-upgrade/`. A shipped-table extraction is
 not a capture of runtime-generated tables from a booted board.
 
-The primary 202208 and 202608 custom checkpoints provide release-specific
-1.2.4 and 1.3.1 baselines. Historical aliases must pass the same source-binding
+The evidence below uses release-specific 1.2.4 and 1.3.1 baselines, including
+historical 202608 checkpoints. Current primary qualification pairs Radxa 1.2.4
+and 1.3.3 with EDK2 202208 and 202611. Historical aliases must pass the same source-binding
 and vendor-payload guards; a matching version string does not establish that
 all named-release changes are present. See [checkpoint maintenance](source-checkpoint-maintenance.md).
 
@@ -29,6 +30,7 @@ all named-release changes are present. See [checkpoint maintenance](source-check
 | Audio DMA | Named AXI clock, DMA1 address translation, no obsolete DMA1/HDA fixed-pool metadata or hard-coded DMA dimensions. |
 | DSP and display audio | Channel 8 doorbells alongside channel 9 messages; internal I2S5–I2S9 links do not require debug pins. The 1.3.1 I2S2 pin function remains intact. |
 | Graphs | Absolute endpoint path strings and no links from disabled virtual displays. |
+| eDP backlight | The brightness table spans all 256 levels, including maximum duty, on maintained fixes-enabled custom inputs. |
 | Thermal | O6 EC zone label and 98 °C critical trip; existing zone/trip repairs plus bounded NTC zero-sample rereads and an unavailable result when readings remain invalid. |
 | Reboot reason | Read-only registers with the scratch encoding selected from the verified vendor boot-chain reference. |
 | GPU coherency | Preserve the native coherent description, matching the maintained kernel replacement tables. |

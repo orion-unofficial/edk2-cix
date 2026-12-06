@@ -18,6 +18,14 @@ exposed in the inspected ASL; this switch gates legacy CIX DVFS/clock child
 devices (`CIXHA008`/`CIXHA009`). Deliberately saved settings are preserved. Do not
 interpret the switch as disabling all standard SCMI communication.
 
+The custom ACPI table declares one power-domain argument on the DVFS provider
+(`CIXHA008`). This preserves consumer indices such as GPU 0, NPU 8 and VPU 9
+on kernels that read the provider's argument count. The parent SCMI transport
+(`CIXHA006`) does not provide these domains. Linux 7.4 transport discovery is
+a separate kernel issue.
+[CIX Linux #67](https://github.com/cixtech/cix-linux-main/issues/67) ·
+[CIX Linux #108](https://github.com/cixtech/cix-linux-main/issues/108)
+
 ## O6 memory speed
 
 The Radxa 1.3.1 source enables memory-configuration updates. The experimental

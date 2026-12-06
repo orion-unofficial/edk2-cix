@@ -104,7 +104,8 @@ def require_maintained_source(policy: dict, case: dict, entry: dict, selected: d
         return
 
     archived = policy.get('retained_source_manifest', '')
-    if case['superseded_by'] != 'shared-202611' or not re.fullmatch('[0-9a-f]{40}', archived):
+    if (case['superseded_by'] not in {'shared-202611', 'scmi-provider-description'}
+            or not re.fullmatch('[0-9a-f]{40}', archived)):
         raise ValueError('unrecognised archived source transition')
     if live != entry['object_id'] or git('rev-parse', live + '^{tree}') != entry['tree_id']:
         raise ValueError('live source differs from the current manifest')
