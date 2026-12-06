@@ -1038,24 +1038,35 @@ int main(void)
     def test_key_results_and_caller_length(self):
         code = r'''
 #include <assert.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
 #include <drivers/ipc.h>
 #define TEE_ERROR_GENERIC 0xffff0000U
 #define TEE_ERROR_BAD_PARAMETERS 0xffff0006U
+#define TEE_ERROR_BAD_STATE 0xffff0007U
 #define TEE_SUCCESS 0
 #define __maybe_unused __attribute__((unused))
 #define EMSG(...) ((void)0)
 #define EMSG_RAW(...) ((void)0)
-#define DHEXDUMP(...) ((void)0)
+#define DHEXDUMP(...) assert(0 && "key contents must never be logged")
 #define TEE_KEY_META_SHM_BASE 0
 #define MEM_AREA_RAM_SEC 0
 static csec_km_meta_t metadata;
-#define phys_to_virt(...) (&metadata)
+static bool mapping_failed;
+struct tee_hw_unique_key { uint8_t data[16]; };
+static uint32_t se_ta_enc_flag;
+static void *phys_to_virt(unsigned base, unsigned type, size_t length) {
+    assert(base == TEE_KEY_META_SHM_BASE && type == MEM_AREA_RAM_SEC && length == sizeof(metadata));
+    return mapping_failed ? NULL : &metadata;
+}
+static void memzero_explicit(void *buffer, size_t size) { memset(buffer, 0, size); }
 '''
         code += function('core/drivers/ipc.c', 'cix_get_key_info') + '\n'
-        code += function('core/arch/arm/plat-cix/main.c', 'tee_otp_get_ta_enc_key')
+        code += function('core/arch/arm/plat-cix/main.c', 'tee_otp_get_ta_enc_key') + '\n'
+        code += function('core/arch/arm/plat-cix/main.c', 'tee_otp_get_hw_unique_key') + '\n'
+        code += function('core/kernel/tee_ta_manager.c', 'boot_ta_type_init')
         code += r'''
 int main(void) {
     uint8_t out[64];
@@ -1063,7 +1074,7 @@ int main(void) {
     memset(&metadata, 0x73, sizeof(metadata));
     for (unsigned id = 0; id <= KID_MAX; id++) {
         for (unsigned n = 0; n < sizeof(out); n++) {
-            memset(out, 0xa5, sizeof(out)); len = 0;
+            memset(out, 0xa5, sizeof(out)); len = 0xffffffff;
             unsigned result = cix_get_key_info(id, n, out, &len);
             int valid = (id == KEY_ID_DEVICE_KEY && n <= KM_DEVICE_KEY_SIZE) ||
                         (id == KEY_ID_MODEL_KEY && n <= KM_MODEL_KEY_SIZE) ||
@@ -1081,6 +1092,21 @@ int main(void) {
         for (unsigned k = n; k < sizeof(out); k++) assert(out[k] == 0xa5);
     }
     assert(tee_otp_get_ta_enc_key(0, out, (size_t)UINT32_MAX + 1) == TEE_ERROR_BAD_PARAMETERS);
+    struct tee_hw_unique_key huk;
+    assert(tee_otp_get_hw_unique_key(&huk) == 0);
+    assert(tee_otp_get_hw_unique_key(NULL) == TEE_ERROR_BAD_PARAMETERS);
+    for (unsigned k = 0; k < sizeof(huk.data); k++) assert(huk.data[k] == 0x73);
+    assert(boot_ta_type_init() == 0 && se_ta_enc_flag == 0x73737373);
+    mapping_failed = true;
+    assert(tee_otp_get_hw_unique_key(&huk) == TEE_ERROR_BAD_STATE);
+    for (unsigned k = 0; k < sizeof(huk.data); k++) assert(huk.data[k] == 0);
+    memset(out, 0xa5, sizeof(out));
+    assert(tee_otp_get_ta_enc_key(0, out, KM_MODEL_KEY_SIZE) == TEE_ERROR_BAD_STATE);
+    for (unsigned k = 0; k < sizeof(out); k++) assert(out[k] == (k < KM_MODEL_KEY_SIZE ? 0 : 0xa5));
+    assert(boot_ta_type_init() == TEE_ERROR_BAD_STATE);
+    assert(cix_get_key_info(KEY_ID_DEVICE_KEY, 1, out, NULL) == TEE_ERROR_BAD_PARAMETERS);
+    len = 42;
+    assert(cix_get_key_info(KEY_ID_DEVICE_KEY, 1, NULL, &len) == TEE_ERROR_BAD_PARAMETERS && len == 0);
     return 0;
 }
 '''
