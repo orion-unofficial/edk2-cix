@@ -7,6 +7,13 @@
 **/
 
 #ifdef ENABLE_FIRMWARE_FIXES
+// The generic Linux nodes describe the six verified Sky1 Cadence controllers.
+#define CADENCE_XHCI_STREAM_CONTEXT \
+  Name (_DSD, Package () { \
+    ToUUID ("daffd814-6eba-4d8c-8a91-bc9bbf4aa301"), \
+    Package () { Package () { "cdns,stream-context-quirk", One } } \
+  })
+
 Name (USDM, 0) /* USB device model: 0 = Linux/PNP0D10, 1 = CIX/CIXH203x */
 Name (UGV0, USBC0_GENERIC_XHCI_VISIBLE) /* Generic Linux xHCI visibility: USBC0 */
 Name (UGV1, USBC1_GENERIC_XHCI_VISIBLE) /* Generic Linux xHCI visibility: USBC1 */
@@ -20,6 +27,7 @@ Name (UGV3, USBC3_GENERIC_XHCI_VISIBLE) /* Generic Linux xHCI visibility: USBC3 
   } \
   Return (0x0)
 #else
+#define CADENCE_XHCI_STREAM_CONTEXT
 #define USB_GENERIC_DEVICE_STA(VisibleExpr, PresentExpr) \
   If (PresentExpr) { \
     Return (0xF) \
@@ -32,6 +40,8 @@ Device (XHC0)
   Name (_HID, "PNP0D10")
   Name (_UID, 0x00)
   Name (_CCA, 0x00)
+
+  CADENCE_XHCI_STREAM_CONTEXT
 
   Method (_STA)
   {
@@ -52,6 +62,8 @@ Device (XHC1)
   Name (_UID, 0x01)
   Name (_CCA, 0x00)
 
+  CADENCE_XHCI_STREAM_CONTEXT
+
   Method (_STA)
   {
     USB_GENERIC_DEVICE_STA (UGV1, \_SB.GETV(ARV_USB3_TYPEC_HOST0_ENABLE_OFFSET))
@@ -71,6 +83,8 @@ Device (XHC2)
   Name (_UID, 0x02)
   Name (_CCA, 0x00)
 
+  CADENCE_XHCI_STREAM_CONTEXT
+
   Method (_STA)
   {
     USB_GENERIC_DEVICE_STA (UGV2, \_SB.GETV(ARV_USB3_TYPEC_HOST1_ENABLE_OFFSET))
@@ -89,6 +103,8 @@ Device (XHC3)
   Name (_HID, "PNP0D10")
   Name (_UID, 0x03)
   Name (_CCA, 0x00)
+
+  CADENCE_XHCI_STREAM_CONTEXT
 
   Method (_STA)
   {
@@ -110,6 +126,8 @@ Device (XHC4)
   Name (_UID, 0x04)
   Name (_CCA, 0x00)
 
+  CADENCE_XHCI_STREAM_CONTEXT
+
   Method (_STA)
   {
     USB_GENERIC_DEVICE_STA (USBA4_GENERIC_XHCI_VISIBLE, \_SB.GETV(ARV_USB3_TYPEA_DRD0_ENABLE_OFFSET) && (\_SB.GETV(ARV_USB3_TYPEA_DRD0_ROLE_OFFSET)==0))
@@ -128,6 +146,8 @@ Device (XHC5)
   Name (_HID, "PNP0D10")
   Name (_UID, 0x05)
   Name (_CCA, 0x00)
+
+  CADENCE_XHCI_STREAM_CONTEXT
 
   Method (_STA)
   {
@@ -217,3 +237,5 @@ Device (USB3)
     })
   }
 }
+
+#undef CADENCE_XHCI_STREAM_CONTEXT
