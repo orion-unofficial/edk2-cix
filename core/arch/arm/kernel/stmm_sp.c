@@ -876,10 +876,20 @@ static void stmm_handle_debug_message_service(struct thread_svc_regs *regs)
 {
 	const void *va = (const void *)SVC_REGS_A4(regs);
 	size_t len = SVC_REGS_A5(regs);
-	char message[1025];
+	char *message = NULL;
 
-	if (!va || !len || len >= sizeof(message) ||
-	    copy_from_user_private(message, va, len)) {
+	/* Match the serial service's 4 KiB payload, including an optional NUL. */
+	if (!va || !len || len > SMALL_PAGE_SIZE + 1U) {
+		service_compose_direct_resp(regs, STMM_RET_INVALID_PARAM);
+		return;
+	}
+	message = malloc(len + 1);
+	if (!message) {
+		service_compose_direct_resp(regs, STMM_RET_NO_MEM);
+		return;
+	}
+	if (copy_from_user_private(message, va, len)) {
+		free(message);
 		service_compose_direct_resp(regs, STMM_RET_INVALID_PARAM);
 		return;
 	}
@@ -891,6 +901,7 @@ static void stmm_handle_debug_message_service(struct thread_svc_regs *regs)
 		len--;
 	message[len] = '\0';
 	DMSG_RAW("[StMM] %s", message);
+	free(message);
 
 	service_compose_direct_resp(regs, STMM_RET_SUCCESS);
 }
