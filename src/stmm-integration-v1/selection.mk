@@ -1,5 +1,20 @@
 # Maintained native StandaloneMM selection policy.
 STMM ?= vendor
+STMM_SERVICES ?= vendor
+ifneq ($(words $(strip $(STMM_SERVICES))),1)
+$(error STMM_SERVICES supports vendor or source)
+endif
+ifeq ($(filter vendor source,$(strip $(STMM_SERVICES))),)
+$(error STMM_SERVICES supports vendor or source)
+endif
+ifeq ($(strip $(STMM_SERVICES)),source)
+ifneq ($(strip $(STMM)),unofficial)
+$(error STMM_SERVICES=source requires STMM=unofficial)
+endif
+ifeq ($(wildcard $(STMM_FEATURE_ROOT)/src/cix-v1.2/stmm-unofficial/CixStandaloneMmPkg/SourceServices/Sky1StandaloneMm.dec),)
+$(error STMM_SERVICES=source requires the rendered source services)
+endif
+endif
 ifneq ($(words $(strip $(STMM))),1)
 $(error STMM supports vendor or unofficial)
 endif
