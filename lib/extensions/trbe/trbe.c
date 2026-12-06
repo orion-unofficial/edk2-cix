@@ -6,6 +6,7 @@
 
 #include <arch.h>
 #include <arch_helpers.h>
+#include <cortex_hayes.h>
 #include <lib/el3_runtime/pubsub.h>
 #include <lib/extensions/trbe.h>
 
@@ -27,18 +28,33 @@ static bool trbe_supported(void)
 		ID_AA64DFR0_TRACEBUFFER_SUPPORTED);
 }
 
+static bool trbe_erratum_2938996_applies(void)
+{
+	uint32_t midr = read_midr();
+	uint32_t revision = (MIDR_VAR_MASK << MIDR_VAR_SHIFT) | MIDR_REV_MASK;
+
+	return (midr & ~revision) == CORTEX_HAYES_MIDR && (midr & revision) <= 1U;
+}
+
 void trbe_enable(void)
 {
 	uint64_t val;
 
 	if (trbe_supported()) {
+		val = read_mdcr_el3();
+		if (trbe_erratum_2938996_applies()) {
+			/* Arm's workaround disables NS access on A520 r0p0–r0p1. */
+			val &= ~(MDCR_NSTB(MDCR_NSTB_EL1) | MDCR_NSTBE);
+			write_mdcr_el3(val);
+			return;
+		}
+
 		/*
 		 * MDCR_EL3.NSTB = 0b11
 		 * Allow access of trace buffer control registers from NS-EL1
 		 * and NS-EL2, tracing is prohibited in Secure and Realm state
 		 * (if implemented).
 		 */
-		val = read_mdcr_el3();
 		val |= MDCR_NSTB(MDCR_NSTB_EL1);
 		write_mdcr_el3(val);
 	}
@@ -46,7 +62,7 @@ void trbe_enable(void)
 
 static void *trbe_drain_trace_buffers_hook(const void *arg __unused)
 {
-	if (trbe_supported()) {
+	if (trbe_supported() && !trbe_erratum_2938996_applies()) {
 		/*
 		 * Before switching from normal world to secure world
 		 * the trace buffers need to be drained out to memory. This is

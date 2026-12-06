@@ -11,6 +11,7 @@
 #include <cpu_macros.S>
 #include <plat_macros.S>
 #include "wa_cve_2022_23960_bhb_vector.S"
+#include "sky1_dsu_errata.S"
 
 #if DSU_PMU_SECURITY_ACCESS_ENABLE
 #include "dsu_def.h"
@@ -55,6 +56,46 @@ func cortex_hunter_reset_func
 1:
 	msr	SSBS, xzr
 2:
+	/* Arm Cortex-A720 r0p0–r0p1 reset workarounds. */
+	mrs	x3, midr_el1
+	tst	x3, #(0xf << 20)
+	b.ne	5f
+	and	x3, x3, #0xf
+	cmp	x3, #1
+	b.hi	4f
+	/* 2729604, 2792132, 2844092 and 2940794. */
+	mrs	x0, S3_0_C15_C1_0
+	orr	x0, x0, #(3 << 60)
+#if ENABLE_SPE_FOR_LOWER_ELS
+	/* 2926083 is needed only on a core that implements SPE. */
+	mrs	x1, id_aa64dfr0_el1
+	ubfx	x1, x1, #ID_AA64DFR0_PMS_SHIFT, #4
+	cbz	x1, 3f
+	orr	x0, x0, #(3 << 57)
+3:
+#endif
+	msr	S3_0_C15_C1_0, x0
+	mrs	x0, S3_0_C15_C1_1
+	orr	x0, x0, #(1 << 26)
+	orr	x0, x0, #(1 << 37)
+	msr	S3_0_C15_C1_1, x0
+	mrs	x0, S3_0_C15_C1_3
+	orr	x0, x0, #(1 << 11)
+	msr	S3_0_C15_C1_3, x0
+4:
+	/* 3711910 affects r0p0 through r0p2. */
+	cmp	x3, #2
+	b.hi	5f
+	mov	x0, #5
+	msr	S3_6_C15_C8_0, x0
+	ldr	x0, =0xd503329f
+	msr	S3_6_C15_C8_2, x0
+	ldr	x0, =0xfffff3ff
+	msr	S3_6_C15_C8_3, x0
+	ldr	x0, =0x1004003f1
+	msr	S3_6_C15_C8_1, x0
+5:
+	sky1_dsu_2900952
 
 #if DSU_PMU_SECURITY_ACCESS_ENABLE
 	mrs x0, actlr_el3
