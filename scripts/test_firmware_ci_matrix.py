@@ -76,6 +76,26 @@ class FirmwareCIMatrixTests(unittest.TestCase):
                 {'release': target, 'stmm': 'unofficial'},
             ])
 
+    def test_signed_source_services_require_a_maintained_selection(self):
+        policy = self.policy()
+        edk2, radxa = qualification_releases(policy)
+        target = f'edk2-{edk2[-1]}/radxa-{radxa[-1]}/unofficial'
+        profile = {
+            'source_ref': 'candidate',
+            'render': {'steps': [{'component': {'path': 'src/cix-v1.2/tf-a-unofficial'}}]},
+        }
+        with patch('firmware_ci_matrix.release_entry', return_value=(None, profile)), patch(
+            'firmware_ci_matrix.validate_inputs'
+        ), patch('firmware_ci_matrix.show_file', return_value=b'STMM_SERVICES ?= vendor') as selection:
+            cases = json.dumps([target])
+            self.assertEqual(secure_world_cases(ROOT, policy, cases, source_services=True), [
+                {'release': target, 'stmm': 'unofficial', 'services': 'source'},
+                {'release': target, 'stmm': 'vendor'},
+            ])
+            selection.return_value = b'STMM ?= vendor'
+            with self.assertRaisesRegex(ValueError, 'no source-service selection'):
+                secure_world_cases(ROOT, policy, cases, source_services=True)
+
     def test_targeted_keys_preserve_the_actual_shard_rows(self):
         target = 'edk2-202608/radxa-1.2.4/unofficial'
         matrix = firmware_matrix([target], ['1.2.4'], ['202608'], ['O6', 'O6N'])

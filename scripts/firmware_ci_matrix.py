@@ -9,7 +9,7 @@ from pathlib import Path
 
 from reconstruction_common import (
     NATIVE_STMM_CHECKPOINT_TARGET, ReconstructionError, main_wrapper, matrix_release_branches, source_target_name,
-    release_entry, unofficial_line_policies, version_key,
+    release_entry, show_file, unofficial_line_policies, version_key,
 )
 from validate_release_inputs import validate_inputs
 
@@ -135,7 +135,7 @@ def select_build_keys(matrix: dict, value: str) -> dict:
 
 
 def secure_world_cases(repo: Path, policy: dict, requested: str, *,
-                       include_control: bool = True) -> list[dict[str, str]]:
+                       include_control: bool = True, source_services: bool = False) -> list[dict[str, str]]:
     if not requested:
         return []
     releases = json.loads(requested)
@@ -152,7 +152,14 @@ def secure_world_cases(repo: Path, policy: dict, requested: str, *,
                    for step in entry['render']['steps']):
             raise ValueError(f'{release} has no maintained secure-world profile')
         validate_inputs(repo, entry)
+        if source_services and b'STMM_SERVICES ?= vendor' not in show_file(
+            repo, entry['source_ref'], 'src/stmm-integration-v1/selection.mk', check=False
+        ):
+            raise ValueError(f'{release} has no source-service selection')
     rows = [{'release': release, 'stmm': 'unofficial'} for release in releases]
+    if source_services:
+        for row in rows:
+            row['services'] = 'source'
     control = f'edk2-{edk2[-1]}/radxa-{radxa[-1]}/unofficial'
     if include_control and control in releases:
         rows.append({'release': control, 'stmm': 'vendor'})
@@ -167,15 +174,20 @@ def main() -> None:
     group.add_argument("--secure-world-cases", help="Select exact O6 signed qualification sources")
     parser.add_argument("--without-secure-world-control", action="store_true",
                         help="Reuse a verified vendor FD control for a signed-image retry")
+    parser.add_argument("--secure-world-source-services", action="store_true",
+                        help="Qualify the fully source-built StandaloneMM services")
     parser.add_argument("--build-keys", help="JSON array of existing row keys for a targeted EDK2 shard")
     args = parser.parse_args()
     if args.build_keys is not None and not args.edk2_release:
         parser.error("--build-keys requires --edk2-release")
+    if args.secure_world_source_services and not args.secure_world_cases:
+        parser.error("--secure-world-source-services requires --secure-world-cases")
     policy = json.loads((ROOT / "config/policies.json").read_text())
     if args.secure_world_cases is not None:
         cases = secure_world_cases(
             ROOT, policy, args.secure_world_cases,
             include_control=not args.without_secure_world_control,
+            source_services=args.secure_world_source_services,
         )
         print(json.dumps(cases))
         return

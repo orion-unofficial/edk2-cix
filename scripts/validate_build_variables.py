@@ -33,7 +33,13 @@ CIX_STMM_HYBRID_PATH = "src/scripts/build_hybrid_stmm.py"
 CIX_SHARED_SIGNING_HELPER_SHA256 = 'c55363750102735968dd993fb7ba9c3e1ed8356a1aae63094c6b06eb59f7c288'
 CIX_PREPARED_SIGNING_HELPER_SHA256 = 'e7e9b1da2ebbbf32208035e6c6934e71e36322f330689761e02b3801189c309a'
 CIX_202611_STMM_HELPER_SHA256 = '321b4d6829fa2e793adfda592a588fb7b48b591fbca2c297fec1ff49cfe1ba76'
+CIX_202611_SOURCE_SERVICES_SIGNER_SHA256 = '0af84be3d91089935eadfca1d7b5479d60e3cd280dd6c11685fec8af45cc791c'
+CIX_202611_SOURCE_SERVICES_HELPER_SHA256 = 'baa6af6935579a826f802ca0b59c483efe7e71df4e179303372e65e2fc74c988'
 CIX_STMM_HELPER_PROFILES = {
+    CIX_202611_SOURCE_SERVICES_SIGNER_SHA256: {
+        CIX_STMM_HYBRID_PATH: CIX_202611_SOURCE_SERVICES_HELPER_SHA256,
+        CIX_STMM_VENDOR_PATH: CIX_VENDOR_STMM_HELPER_SHA256,
+    },
     CIX_PREPARED_SIGNING_HELPER_SHA256: {'src/scripts/build_hybrid_stmm.py': '837518348f1beaf2f6115dea6ef89f61cbaeab40e35e28e332c60290a3815294', 'src/scripts/stage_vendor_stmm.py': '487175ff2b9b995240e0f8819540bc1d3e3a3e7d69c7b61b1ae8961149afa22f'},
     CIX_SHARED_SIGNING_HELPER_SHA256: {
         'src/scripts/stmm_release_port.py': '0a0a4ae7a2a25716313dfd0472262e47a8159556be78a0602462f77176ca7e54',
@@ -116,8 +122,9 @@ def validate_release(repo: Path, problems: list[str]) -> None:
 
 def stmm_helper_problems(helper: bytes, contents: dict[str, bytes], *, secure_world_202611: bool = False) -> list[str]:
     """Check the exact dependencies of the selected signing helper."""
-    required = CIX_STMM_HELPER_PROFILES.get(hashlib.sha256(helper).hexdigest(), {})
-    if secure_world_202611:
+    helper_hash = hashlib.sha256(helper).hexdigest()
+    required = CIX_STMM_HELPER_PROFILES.get(helper_hash, {})
+    if secure_world_202611 and helper_hash == CIX_PREPARED_SIGNING_HELPER_SHA256:
         required = {**required, CIX_STMM_HYBRID_PATH: CIX_202611_STMM_HELPER_SHA256}
     return [f"StandaloneMM helper differs from the reviewed source: {path}"
             for path, expected in required.items()
@@ -164,13 +171,24 @@ def validate_cix_source(repo: Path, entry: dict, problems: list[str]) -> None:
             raise ReconstructionError("source-built CIX signing helper is absent or differs from the reviewed version")
         selection = SECURE_WORLD_SELECTION.search(makefile)
         if selection:
-            if selection[1] != b"202611" or helper_hash != CIX_PREPARED_SIGNING_HELPER_SHA256:
+            if selection[1] != b"202611" or helper_hash not in {
+                CIX_PREPARED_SIGNING_HELPER_SHA256, CIX_202611_SOURCE_SERVICES_SIGNER_SHA256,
+            }:
                 raise ReconstructionError("secure-world profile requires the reviewed 202611 signing helper")
             if env("CIX_RELEASE").lower() == "unofficial":
                 expected_paths = set(SECURE_WORLD_PATHS.values())
                 actual_paths = [item.get("path") for item in components if item.get("path") in expected_paths]
                 if set(actual_paths) != expected_paths or len(actual_paths) != len(expected_paths):
                     raise ReconstructionError("required 202611 secure-world components are not selected")
+        if env("STMM_SERVICES") == "source":
+            if not selection or helper_hash != CIX_202611_SOURCE_SERVICES_SIGNER_SHA256:
+                raise ReconstructionError("source services require the reviewed shared EDK2 202611 profile")
+            for item in components:
+                if item.get('path') == SECURE_WORLD_PATHS['standalone-mm']:
+                    if not show_file(repo, item['ref'],
+                                     'CixStandaloneMmPkg/SourceServices/Sky1StandaloneMm.dec', check=False):
+                        raise ReconstructionError("selected StandaloneMM component lacks source services")
+                    break
         helper_problems = stmm_helper_problems(
             helper, {path: content(path) for path in profile}, secure_world_202611=bool(selection),
         )
@@ -273,6 +291,9 @@ def validate() -> None:
         problems.append("CIX_RELEASE supports only 1.2 (or v1.2) or unofficial")
 
     require_choice("STMM", env("STMM"), {"vendor", "unofficial"}, problems)
+    require_choice("STMM_SERVICES", env("STMM_SERVICES"), {"vendor", "source"}, problems)
+    if env("STMM_SERVICES") == "source" and env("STMM") != "unofficial":
+        problems.append("STMM_SERVICES=source requires STMM=unofficial")
     if env("STMM") == "unofficial" and cix_release_raw != "unofficial":
         problems.append("STMM=unofficial requires CIX_RELEASE=unofficial")
 

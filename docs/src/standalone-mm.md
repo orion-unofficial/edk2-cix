@@ -18,6 +18,7 @@ from the UEFI shell; the generated OTA image is not currently usable.
 | `CIX_RELEASE=1.2 STMM=vendor` | Existing curated CIX source and pinned vendor StandaloneMM; `v1.2` is an alias |
 | `CIX_RELEASE=unofficial STMM=vendor` | Maintained source-built TF-A and OP-TEE with the pinned vendor StandaloneMM FD on the current profile |
 | `CIX_RELEASE=unofficial STMM=unofficial` | Maintained TF-A and OP-TEE with the shared EDK2 202611 hybrid FD and three pinned vendor services on the current profile |
+| `CIX_RELEASE=unofficial STMM=unofficial STMM_SERVICES=source` | Selects the shared EDK2 202611 FD with source NOR/FVB, serial and firmware-version services for O6 RELEASE qualification |
 
 `STMM=vendor` is the default. Source-built trusted firmware remains restricted
 to custom O6 builds with the reviewed signing and pinned-payload integration.
@@ -246,9 +247,10 @@ records their executable hashes in `build.json`. Use
 `STMM_COMPONENT_VENDOR_RELEASE=1.2.4` (default) or `1.3.1` for its pinned
 vendor services. The output path must be new. Both selections produce an
 offline `BL32_AP_MM.fd` for the FF-A 1.2 bridge and report the actual compiler,
-container and component identities. The source selection is available for
-component qualification only. The signed full-image selectors retain their
-existing admission rules.
+container and component identities. On the maintained shared route,
+`STMM_SERVICES=source` makes the same service selection in the signed image.
+The normal build keeps vendor services as its default. Source-service images
+require their own signed-image, lifecycle and physical qualification.
 
 ### Current qualification boundary
 

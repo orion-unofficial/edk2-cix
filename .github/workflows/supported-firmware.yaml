@@ -21,6 +21,11 @@ on:
         required: false
         type: boolean
         default: true
+      secure_world_source_services:
+        description: Qualify source StandaloneMM services in the selected signed cases
+        required: false
+        type: boolean
+        default: false
       secure_world_receiver:
         description: Base64 PEM certificate for encrypting the selected source-built images
         required: false
@@ -65,6 +70,7 @@ jobs:
           SECURE_WORLD_CASES: ${{ inputs.secure_world_cases }}
           SECURE_WORLD_RECEIVER: ${{ inputs.secure_world_receiver }}
           SECURE_WORLD_VENDOR_CONTROL: ${{ inputs.secure_world_vendor_control }}
+          SECURE_WORLD_SOURCE_SERVICES: ${{ inputs.secure_world_source_services }}
         shell: bash
         run: |
           set -euo pipefail
@@ -95,6 +101,9 @@ jobs:
           secure_args=(--secure-world-cases "${SECURE_WORLD_CASES}")
           if [[ -n "${SECURE_WORLD_CASES}" && "${SECURE_WORLD_VENDOR_CONTROL}" == false ]]; then
             secure_args+=(--without-secure-world-control)
+          fi
+          if [[ "${SECURE_WORLD_SOURCE_SERVICES}" == true ]]; then
+            secure_args+=(--secure-world-source-services)
           fi
           secure_world="$(python3 scripts/firmware_ci_matrix.py "${secure_args[@]}")"
           echo "secure_world=${secure_world}" >>"${GITHUB_OUTPUT}"
@@ -158,7 +167,9 @@ jobs:
           path: .cache/edk2-cix/qualification/bootloader1-signatures.json
 
   source-built-stmm:
-    name: O6 signed StandaloneMM / ${{ matrix.release }} / ${{ matrix.stmm }}
+    name: >-
+      O6 signed StandaloneMM / ${{ matrix.release }} / ${{ matrix.stmm }}${{
+      matrix.services == 'source' && ' / source services' || '' }}
     needs: matrix
     if: ${{ needs.matrix.outputs.secure_world != '[]' }}
     runs-on: ubuntu-latest
@@ -212,24 +223,28 @@ jobs:
         shell: bash
         env:
           STMM: ${{ matrix.stmm }}
+          STMM_SERVICES: ${{ matrix.services || 'vendor' }}
         run: |
           set -euo pipefail
           make buildbox-firmware-build RELEASE="${RELEASE}" ARTEFACT_MODE=custom FIRMWARE_BOARD=O6 \
             FIRMWARE_TARGET=RELEASE FIRMWARE_DISTRO=trixie BUILDBOX_PLATFORM=linux/amd64 \
             ENABLE_FIRMWARE_FIXES=true ENABLE_CORE_ORDER=cix ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
-            DEBUG_VERBOSE=false CIX_RELEASE=unofficial STMM="${STMM}" CI_FIRMWARE_EVIDENCE=1
+            DEBUG_VERBOSE=false CIX_RELEASE=unofficial STMM="${STMM}" STMM_SERVICES="${STMM_SERVICES}" \
+            CI_FIRMWARE_EVIDENCE=1
           worktree="$(
             python3 scripts/render_release_branch.py --release "${RELEASE}" --ensure-worktree --print-worktree
           )"
           scratch="$(mktemp -d "${RUNNER_TEMP}/signed-stmm.XXXXXXXX")"
           trap 'rm -rf -- "$scratch"' EXIT
           python3 scripts/check_stmm_signed_binding.py --release "${RELEASE}" --worktree "$worktree" \
-            --stmm "${STMM}" --output "$scratch/evidence"
+            --stmm "${STMM}" --services "${STMM_SERVICES}" --output "$scratch/evidence"
           tar -C "$scratch/evidence" -cf - binding.json cix_flash_all.bin dedicated.fd |
             openssl cms -encrypt -aes-256-gcm -binary -outform DER \
               -out "${RUNNER_TEMP}/signed-stmm.der" "${RUNNER_TEMP}/stmm-receiver.pem"
           artifact="${RELEASE//\//-}"
-          echo "SIGNED_STMM_ARTIFACT=signed-stmm-${artifact}-${STMM}" >>"${GITHUB_ENV}"
+          suffix=""
+          if [[ "${STMM_SERVICES}" == source ]]; then suffix="-source-services"; fi
+          echo "SIGNED_STMM_ARTIFACT=signed-stmm-${artifact}-${STMM}${suffix}" >>"${GITHUB_ENV}"
       - name: Exercise the selected CIX component contracts
         if: ${{ matrix.release == 'edk2-202611/radxa-1.3.3/unofficial' && matrix.stmm == 'unofficial' }}
         shell: bash

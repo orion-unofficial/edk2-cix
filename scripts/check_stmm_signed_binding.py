@@ -20,7 +20,9 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def check(release: str, worktree: Path, mode: str) -> tuple[dict, Path, Path]:
+def check(release: str, worktree: Path, mode: str, services: str = 'vendor') -> tuple[dict, Path, Path]:
+    require(services == 'vendor' or (mode == 'unofficial' and services == 'source'),
+            'source services require the shared StandaloneMM selection')
     _, entry = release_entry(ROOT, release, require=True)
     require(tree_id(worktree, 'HEAD') == entry['tree_id'], 'worktree differs from the selected source tree')
     pins = {r['ref']: r for r in ref_manifest_records(ROOT, 'refs-cix.json')
@@ -58,7 +60,14 @@ def check(release: str, worktree: Path, mode: str) -> tuple[dict, Path, Path]:
     require(report.get('source_built_tee_sha256') == sha(fip['tos-fw']), 'BL32 differs from the build receipt')
     stmm = report['standalone_mm' if mode == 'unofficial' else 'vendor_stmm']
     require(stmm.get('fd_sha256') == sha(fd), 'FD differs from the build receipt')
-    require(mode == 'vendor' or stmm.get('ffa_version') == 12, 'hybrid FD must use FF-A 1.2')
+    require(mode == 'vendor' or stmm.get('ffa_version') == 12, 'shared FD must use FF-A 1.2')
+    require(stmm.get('services', 'vendor') == services, 'signed image has the wrong StandaloneMM services')
+    service_hashes = stmm.get('source_services_sha256', {})
+    if services == 'source':
+        require(set(service_hashes) == {'SerialOutStandaloneMm.efi', 'NorFlashStandaloneMm.efi',
+                                        'FwVersionStandaloneMm.efi'}, 'missing source service identities')
+    else:
+        require(not service_hashes, 'vendor selection unexpectedly reports source services')
     offset = verify_embedded(fip['tos-fw'], fd)
     require(offset == report['embedded_offset'], 'BL32 embedding differs from the build receipt')
     return {
@@ -66,6 +75,7 @@ def check(release: str, worktree: Path, mode: str) -> tuple[dict, Path, Path]:
         'checkpoint': rev_parse(ROOT, entry['source_ref']),
         'render_commit': rev_parse(worktree, 'HEAD'), 'render_tree': entry['tree_id'],
         'components': components, 'stmm_selection': mode, 'vendor_service_release': stmm['radxa_release'],
+        'stmm_services': services, 'source_services_sha256': service_hashes,
         'fd_sha256': sha(fd), 'bl31_sha256': sha(fip['soc-fw']), 'bl32_sha256': sha(fip['tos-fw']),
         'fd_offset_in_bl32': offset, 'full_flash_sha256': sha(data), 'image_chain': chain,
         'physical_qualification': 'unverified',
@@ -78,8 +88,9 @@ def main():
     parser.add_argument('--worktree', required=True, type=Path)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--stmm', choices=('vendor', 'unofficial'), required=True)
+    parser.add_argument('--services', choices=('vendor', 'source'), default='vendor')
     args = parser.parse_args()
-    report, flash, fd = check(args.release, args.worktree.resolve(), args.stmm)
+    report, flash, fd = check(args.release, args.worktree.resolve(), args.stmm, args.services)
     args.output.mkdir()
     (args.output / 'binding.json').write_text(json.dumps(report, indent=2) + '\n')
     (args.output / 'cix_flash_all.bin').write_bytes(flash.read_bytes())
