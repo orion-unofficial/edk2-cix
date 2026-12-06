@@ -951,6 +951,7 @@ $(call BUILD_CONFIG_STAMP,%): FORCE
 		'ENABLE_CORE_ORDER=$(ENABLE_CORE_ORDER_NORMALIZED)' \
 		'CIX_RELEASE=$(CIX_RELEASE_NORMALIZED)' \
 		'STMM=$(STMM)' \
+		$(if $(filter source,$(STMM_SERVICES)),'STMM_SERVICES=source') \
 		'ENABLE_TF_A_FIXES=$(ENABLE_TF_A_FIXES_NORMALIZED)' \
 		'ENABLE_EXPERIMENTAL_UEFI_SETTINGS=$(ENABLE_EXPERIMENTAL_UEFI_SETTINGS_NORMALIZED)' \
 		'UART3_ENABLE=$(UART3_ENABLE_EFFECTIVE)' \
@@ -1202,7 +1203,7 @@ $(call BUILD_STAGE_DIR,%)/Firmwares/bootloader2.img: \
 	tmp_output="$@.tmp" && \
 	rm -f "$$tmp_output" && \
 	bash "$(abspath $(CIX_RELEASE_BOOTLOADER2_HELPER))" \
-		--stmm "$(STMM)" --stmm-source "$(CIX_RELEASE_STMM_SOURCE)" \
+		--stmm "$(STMM)" --stmm-source "$(CIX_RELEASE_STMM_SOURCE)" --stmm-services "$(STMM_SERVICES)" \
 		--tfa-dir "$(abspath $(CIX_RELEASE_V12_TFA_SOURCE_DIR))" \
 		--tee-dir "$(abspath $(CIX_RELEASE_V12_TEE_SOURCE_DIR))" \
 		--build-root "$(abspath $(call BUILD_STAGE_DIR,$*))" \
