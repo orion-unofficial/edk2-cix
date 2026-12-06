@@ -10,6 +10,7 @@
 #include <kernel/abort.h>
 #include <kernel/stmm_sp.h>
 #include <kernel/thread_private.h>
+#include <kernel/user_access.h>
 #include <kernel/user_mode_ctx.h>
 #include <mm/fobj.h>
 #include <mm/mobj.h>
@@ -873,22 +874,25 @@ static void stmm_handle_storage_service(struct thread_svc_regs *regs)
 
 static void stmm_handle_debug_message_service(struct thread_svc_regs *regs)
 {
-	void *va = (void *)SVC_REGS_A4(regs);
-	unsigned long len = SVC_REGS_A5(regs);
+	const void *va = (const void *)SVC_REGS_A4(regs);
+	size_t len = SVC_REGS_A5(regs);
+	char message[1025];
 
-	uint32_t stmm_rc = STMM_RET_SUCCESS;
-
-	if((*((char *)va + len - 2) == '\n') || (*((char *)va + len - 2) == '\r')) {
-		*((char *)va + len - 2) = '\0';
+	if (!va || !len || len >= sizeof(message) ||
+	    copy_from_user_private(message, va, len)) {
+		service_compose_direct_resp(regs, STMM_RET_INVALID_PARAM);
+		return;
 	}
 
-	if((*((char *)va + len - 1) == '\n') || (*((char *)va + len - 1) == '\r')) {
-		*((char *)va + len - 1) = '\0';
-	}
+	/* The partition can supply a terminal NUL. Bound the copy in either case. */
+	if (message[len - 1] == '\0')
+		len--;
+	while (len && (message[len - 1] == '\n' || message[len - 1] == '\r'))
+		len--;
+	message[len] = '\0';
+	DMSG_RAW("[StMM] %s", message);
 
-	DMSG_RAW("[StMM] %s", (char *)va);
-
-	service_compose_direct_resp(regs, stmm_rc);
+	service_compose_direct_resp(regs, STMM_RET_SUCCESS);
 }
 
 #define CIX_SIP_NOR_STORAGE  0xC200000B
