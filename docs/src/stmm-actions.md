@@ -389,3 +389,36 @@ Their SHA-256 hashes are
 (1.2.4) and `331b6e998e0c398a0df307d70135cb7744ca0366baafbb705fca2db863b9247c`
 (1.3.2). Causation of a particular board's deep-resume failure remains
 unverified. [Radxa issue 35 and upstream fixes](https://github.com/radxa/edk2-platforms/issues/35)
+
+
+## Sky1 emulator checks
+
+Run `make test-firmware-emulator` with Rust and Cargo available to run the
+pinned sky1emu self-tests. The emulator comes from the reviewed commit
+`b4f35820216a` and is built without Cargo network access. The production
+gate uses Rust 1.85.1. Ordinary firmware builds have no emulator dependency.
+
+To check an existing O6 vendor-backed SPI image, compare its SHA-256 with
+the original build or distribution receipt, then run:
+
+```sh
+make qualify-firmware-emulator \
+  EMULATOR_IMAGE=/path/to/cix_flash_all.bin \
+  EMULATOR_IMAGE_SHA256=<verified-sha256>
+```
+
+Set `EMULATOR_AFTER_BUILD=standard` to run the same check after a local O6
+build with vendor trusted firmware. The standard check executes BL2 from the
+approved BL1 bytes in the image until the BL31 entry. The extended profile
+(`EMULATOR_PROFILE=extended` or `EMULATOR_AFTER_BUILD=extended`) continues to
+the modelled EL1 entry at the BL32 address. It requires the model to support
+all instructions and registers the exact image reaches. The older O6 1.2.4
+control hits an unmodelled register on that path. A zero process exit alone
+does not qualify either boundary.
+
+Both profiles model Sky1 devices and execute only EL3. They do not execute
+the linked OP-TEE session manager or a StandaloneMM partition, test fused
+boot policy, or establish hardware boot and flash recovery. The standard
+production artifact check uses one primary O6 control selected after signing
+and image validation. It carries the image, BL1 and BL2 digests into the
+ordinary qualification artifact.

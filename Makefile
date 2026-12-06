@@ -169,7 +169,7 @@ define PRINT_HELP_SHELL_PROLOGUE
 endef
 
 .PHONY: firmware help help-vars help-dev help-dev-source help-dev-verify help-dev-maintenance help-source-targets build build-all deterministic-replay rolling-bookworm-replay install zip targz clean realclean prune buildbox-firmware-build buildbox-firmware-stage docs-build docs-workflow-local \
-	test test-local lint \
+	test test-local lint test-firmware-emulator qualify-firmware-emulator \
 	extract-vendor-delta render-release-branch uplift-edk2-release uplift-radxa-release select-unofficial-line integrate-source-release import-changes import-unofficial-commits inspect-import-conflicts resolve-conflicts \
 	propagate-release-branches promote-unofficial-compatibility promote-unofficial-release update-release-tags \
 	verify-release-branch verify-build-matrix verify-manifest-integrity check-ref-integrity verify-minimised-clone check-identity-integrity verify-identity-integrity check-vendor-workflow-drift refresh-vendor-workflow-baseline check-upstream-versions check-source-metadata check-remote-source-coherence prepare-ci-source-refs check-help-cache check-first-output-latency refresh-source-metadata refresh-help-cache ref-report cleanup-report create-minimised-clone publish-source-update \
@@ -642,6 +642,15 @@ __locked-release-make:
 		--firmware-target "$(FIRMWARE_TARGET)" \
 		--artefact-mode "$(or $(ARTEFACT_MODE),custom)$$fixes_suffix$(if $(filter unofficial,$(STMM)),+stmm_unofficial,)" \
 		--v "$(V)"; \
+	if [ -n "$(EMULATOR_AFTER_BUILD)" ]; then \
+		[ "$(LOCKED_BUILD_TARGET)" = buildbox-firmware-build ] && [ "$(FIRMWARE_BOARD)" = O6 ] && [ -z "$(CIX_RELEASE)" ] || { \
+			echo '[emulator] Post-build validation requires an O6 build with the vendor trusted firmware' >&2; exit 2; }; \
+		set -- "$$wt/src/Build/$(FIRMWARE_BOARD)/$(FIRMWARE_TARGET)_"*/cix_flash_all.bin; \
+		[ "$$#" = 1 ] && [ -f "$$1" ] || { echo '[emulator] Expected one full SPI image' >&2; exit 2; }; \
+		digest="$$(sha256sum "$$1" | cut -d' ' -f1)"; \
+		$(PYTHON) scripts/qualify_firmware_emulator.py --cache "$$cache_root/sky1emu" \
+		    --image "$$1" --sha256 "$$digest" --profile "$(EMULATOR_AFTER_BUILD)"; \
+	fi; \
 	$(if $(filter install,$(LOCKED_INSTALL)),$(install_locked_payload),:)
 
 build:
@@ -995,6 +1004,14 @@ cleanup-report:
 test:
 	$(call PROGRESS_PROBE,[quality] Starting tests)
 	@DEBUG="$(DEBUG)" V="$(V)" QUALITY_IMAGE="$(QUALITY_IMAGE)" scripts/run_quality_container.sh test
+
+test-firmware-emulator:
+	$(call PROGRESS_PROBE,[emulator] Running the pinned Sky1 emulator self-tests)
+	@$(PYTHON) scripts/qualify_firmware_emulator.py --cache "$(FIRMWARE_CACHE_ROOT)/sky1emu"
+
+qualify-firmware-emulator:
+	$(call PROGRESS_PROBE,[emulator] Checking the selected existing SPI image)
+	@$(PYTHON) scripts/qualify_firmware_emulator.py --cache "$(FIRMWARE_CACHE_ROOT)/sky1emu" --image "$(EMULATOR_IMAGE)" --sha256 "$(EMULATOR_IMAGE_SHA256)" --profile "$(or $(EMULATOR_PROFILE),standard)"
 
 test-local:
 	$(call PROGRESS_PROBE,[quality] Starting local tests)

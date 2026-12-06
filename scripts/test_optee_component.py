@@ -183,6 +183,96 @@ int main(void)
 '''
         self.compile_run(code, flags=('-Wno-parentheses',))
 
+    def test_normal_nor_rejects_unreliable_or_overlapping_geometry(self):
+        path = 'core/drivers/spi-nor/spi_nor.c'
+        code = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#define BIT64(x) (UINT64_C(1) << (x))
+#define CFG_NOR_FS_OFFSET 0x600000
+#define NOR_JEDEC_OFFSET 0x100000
+#define ERASE_SECTION_SIZE 0x1000
+#define ORION_BOOT_FLASH_SIZE 0x800000
+#define W25R64JW 0x17
+#define W25R128JW 0x18
+static uint32_t nor_fs_offset, nor_fs_size;
+static int failure;
+static uint8_t density;
+static int spi_nor_read_jedec(uint8_t *id) {
+    id[2] = density;
+    return failure;
+}
+''' + function(path, 'spi_nor_set_offset_by_jedec') + '\n' + function(path, 'spi_nor_fs_contains') + r'''
+int main(void) {
+    density = W25R64JW;
+    assert(!spi_nor_set_offset_by_jedec());
+    density = W25R128JW;
+    failure = -1;
+    assert(!spi_nor_set_offset_by_jedec());
+    failure = 0;
+    density = 255;
+    assert(!spi_nor_set_offset_by_jedec());
+    density = W25R128JW;
+    assert(spi_nor_set_offset_by_jedec());
+    assert(nor_fs_offset == 0x800000 && nor_fs_size == 0x800000);
+    assert(spi_nor_fs_contains(0x7ff000, 0x1000));
+    assert(!spi_nor_fs_contains(0x7ff000, 0x1001));
+    assert(!spi_nor_fs_contains(0, 0));
+    assert(!spi_nor_fs_contains(UINT32_MAX, 1));
+    return 0;
+}
+'''
+        self.compile_run(code)
+
+    def test_cix_xspi_does_not_modify_the_caller_transfer(self):
+        if TFA_SOURCE is None:
+            self.skipTest('pass --tfa-source to test the xSPI component')
+        path = 'drivers/cadence/xspi/xspi.c'
+        code = r'''
+#include <assert.h>
+#include <stdint.h>
+#include <stdlib.h>
+#define SZ_2M 0x200000U
+struct spi_mem_op {
+    struct { uint64_t val; } addr;
+    struct { uint32_t nbytes; void *buf; } data;
+};
+static struct spi_mem_op chunks[4];
+static int calls, fail_at;
+static int is_cross_regional(uint64_t addr, unsigned int len, uint8_t *section) {
+    uint64_t next = (addr / SZ_2M + 1) * SZ_2M;
+    *section = next / SZ_2M;
+    return addr + len > next;
+}
+static int __cdns_xspi_mem_op_execute(struct spi_mem_op *op) {
+    chunks[calls++] = *op;
+    return calls == fail_at ? -5 : 0;
+}
+''' + function(path, 'cdns_xspi_mem_op_execute', TFA_SOURCE) + r'''
+int main(void) {
+    uint32_t length = SZ_2M + 10;
+    uint8_t *buf = malloc(length);
+    assert(buf);
+    struct spi_mem_op transfer = { .addr = {SZ_2M - 4}, .data = {length, buf} };
+    assert(cdns_xspi_mem_op_execute(&transfer) == 0);
+    assert(calls == 3);
+    assert(chunks[0].data.nbytes == 4);
+    assert(chunks[1].addr.val == SZ_2M && chunks[1].data.buf == buf + 4);
+    assert(chunks[1].data.nbytes == SZ_2M);
+    assert(chunks[2].addr.val == 2 * SZ_2M && chunks[2].data.buf == buf + SZ_2M + 4);
+    assert(chunks[2].data.nbytes == 6);
+    assert(transfer.addr.val == SZ_2M - 4 && transfer.data.nbytes == length && transfer.data.buf == buf);
+    calls = 0;
+    fail_at = 2;
+    assert(cdns_xspi_mem_op_execute(&transfer) == -5 && calls == 2);
+    assert(transfer.addr.val == SZ_2M - 4 && transfer.data.nbytes == length && transfer.data.buf == buf);
+    free(buf);
+    return 0;
+}
+'''
+        self.compile_run(code)
+
     def test_cix_controller_rejects_failed_and_partial_transactions(self):
         if TFA_SOURCE is None:
             self.skipTest('pass --tfa-source to test the xSPI component')

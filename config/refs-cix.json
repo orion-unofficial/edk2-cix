@@ -73,21 +73,21 @@
     {
       "component": "tf-a",
       "immutable": false,
-      "object_id": "f4691079f96dd0e05f37ba9f4ada4a608b8324a8",
+      "object_id": "fa552836fe26bd04de18f1b8f9c0238b69a8e944",
       "ref": "source/unofficial/cix/1.2/tf-a/edk2-stable202611",
       "render_path": "src/cix-v1.2/tf-a-unofficial",
       "secure_world_profile": "202611",
-      "tree_id": "80521ead558f780948414fcbadfff4fa0eadea43",
+      "tree_id": "2643ea56b2788c8a02d4289adf9e75743bc4a317",
       "type": "unofficial-component"
     },
     {
       "component": "op-tee",
       "immutable": false,
-      "object_id": "c9d4169d36acc78fde559f8092013fa31dab32a7",
+      "object_id": "a3d0bd0c5dc8680c5e77967ba1749c42cc75f2bf",
       "ref": "source/unofficial/cix/1.2/op-tee/edk2-stable202611",
       "render_path": "src/cix-v1.2/tee-unofficial",
       "secure_world_profile": "202611",
-      "tree_id": "1ce6e50176eb14faa59cc146ddaba942ac6d0445",
+      "tree_id": "c21d6f150e31c1273b2ba3caa3967c84cac63549",
       "type": "unofficial-component"
     },
     {

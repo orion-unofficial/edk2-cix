@@ -308,6 +308,18 @@ jobs:
           python3 scripts/validate_firmware_ci_artifact.py --output dist/build \
             --release "${RELEASE}" --board "${FIRMWARE_BOARD}" --fixes "${ENABLE_FIRMWARE_FIXES}" \
             --experimental "${ENABLE_EXPERIMENTAL_UEFI_SETTINGS}" | tee .cache/edk2-cix/qualification/firmware.json
+      - name: Emulate the primary O6 vendor-backed EL3 control
+        if: >-
+          ${{ matrix.release == 'edk2-202611/radxa-1.3.3/unofficial' &&
+              matrix.board == 'O6' && matrix.firmware_fixes && !matrix.experimental }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal
+          RUSTUP_TOOLCHAIN=1.85.1 python3 scripts/qualify_firmware_emulator.py \
+            --cache .cache/edk2-cix/firmware/sky1emu \
+            --receipt .cache/edk2-cix/qualification/firmware.json --output dist/build \
+            | tee .cache/edk2-cix/qualification/emulator.json
       - name: Upload build evidence
         if: ${{ always() && env.ACT != 'true' }}
         uses: actions/upload-artifact@v7

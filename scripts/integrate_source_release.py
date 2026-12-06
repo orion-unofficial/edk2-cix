@@ -92,7 +92,7 @@ Unofficial release checkpoint. It requires ALLOW_REPLACE=1 and a descendant
 commit, preserves the old checkpoint in history, and never moves a line tip.
 TYPE=vendor VENDOR=radxa RADXA_SOURCE=port can correct an existing project
 port with REF=<descendant> MATERIALISE=0 ALLOW_REPLACE=1 and no FROM_EDK2_BASE.
-With COMPONENT=standalone-mm or COMPONENT=op-tee it advances the explicitly mutable component in
+With COMPONENT=standalone-mm, COMPONENT=op-tee or COMPONENT=tf-a it advances the explicitly mutable component in
 refs-cix.json instead; firmware checkpoints are unchanged.
 RELEASE may be omitted for StandaloneMM. OP-TEE maintenance requires VENDOR=cix,
 RELEASE=<cix-release> and ARM_BASE=<arm-release>.
@@ -660,9 +660,9 @@ def validate(args: argparse.Namespace) -> list[str]:
         missing.append("TYPE=upstream|vendor|unofficial")
     if args.type_ == "unofficial":
         if args.component:
-            if args.component == "op-tee":
+            if args.component in {"op-tee", "tf-a"}:
                 if args.vendor != "cix" or not (args.release and args.arm_base and args.ref):
-                    missing.append("COMPONENT=op-tee VENDOR=cix RELEASE=<cix-release> ARM_BASE=<arm-release> REF=<reviewed-descendant>")
+                    missing.append("COMPONENT=op-tee|tf-a VENDOR=cix RELEASE=<cix-release> ARM_BASE=<arm-release> REF=<reviewed-descendant>")
             elif args.component != "standalone-mm" or not (args.edk2_base and args.ref):
                 missing.append("COMPONENT=standalone-mm EDK2_BASE=<edk2-release> REF=<reviewed-descendant>")
         elif not (args.release and args.edk2_base and args.ref):
@@ -692,7 +692,7 @@ def validate(args: argparse.Namespace) -> list[str]:
 def integrate_checkpoint_correction(repo: Path, args: argparse.Namespace, *, radxa_port: bool = False) -> None:
     """Advance a reviewed checkpoint or mutable component, preserving history."""
     component = getattr(args, "component", "")
-    if component and component not in {"standalone-mm", "op-tee"}:
+    if component and component not in {"standalone-mm", "op-tee", "tf-a"}:
         raise ReconstructionError("unsupported Unofficial maintenance component: " + component)
     if radxa_port:
         if not args.ref or args.materialise != "0" or args.from_edk2_base:
@@ -700,10 +700,10 @@ def integrate_checkpoint_correction(repo: Path, args: argparse.Namespace, *, rad
                 "Radxa port correction requires REF=<descendant> MATERIALISE=0 and no FROM_EDK2_BASE"
             )
         target, _ = radxa_target_ref(repo, args.release, normalise_edk2_base(args.edk2_base), "port")
-    elif component == "op-tee":
+    elif component in {"op-tee", "tf-a"}:
         if args.vendor != "cix" or not (args.release and args.arm_base and args.ref):
-            raise ReconstructionError("OP-TEE maintenance requires VENDOR=cix, RELEASE, ARM_BASE and REF")
-        target = f"source/unofficial/cix/{args.release.removeprefix('v')}/op-tee/{args.arm_base}"
+            raise ReconstructionError(f"{component} maintenance requires VENDOR=cix, RELEASE, ARM_BASE and REF")
+        target = f"source/unofficial/cix/{args.release.removeprefix('v')}/{component}/{args.arm_base}"
     elif component:
         target = f"source/unofficial/stmm/{normalise_edk2_base(args.edk2_base)}"
     else:
@@ -761,6 +761,8 @@ def integrate_checkpoint_correction(repo: Path, args: argparse.Namespace, *, rad
         git(repo, "cat-file", "-e", f"{candidate}:CixStandaloneMmPkg/CixStandaloneMm.dsc")
     elif component == "op-tee":
         git(repo, "cat-file", "-e", f"{candidate}:core/arch/arm/kernel/stmm_sp.c")
+    elif component == "tf-a":
+        git(repo, "cat-file", "-e", f"{candidate}:plat/cix/sky1/platform.mk")
     else:
         if radxa_port and any(
             entry.startswith("160000 ") for entry in git(repo, "ls-tree", "-rz", candidate).stdout.split("\0")

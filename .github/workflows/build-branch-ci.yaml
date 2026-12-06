@@ -97,6 +97,13 @@ jobs:
         if: ${{ always() }}
         run: make test
 
+      - name: Run Sky1 emulator self-tests
+        id: emulator_tests
+        if: ${{ always() }}
+        run: |
+          rustup toolchain install 1.85.1 --profile minimal
+          RUSTUP_TOOLCHAIN=1.85.1 make test-firmware-emulator
+
       - name: Run lint checks
         id: lint_checks
         if: ${{ always() }}
@@ -139,11 +146,13 @@ jobs:
           BL1_PERMISSIONS_OUTCOME: ${{ steps.bl1_report_permissions.outcome }}
           PREPARE_OUTCOME: ${{ steps.prepare_source_refs.outcome }}
           TEST_OUTCOME: ${{ steps.source_model_tests.outcome }}
+          EMULATOR_OUTCOME: ${{ steps.emulator_tests.outcome }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "${PREPARE_OUTCOME}" == success ]]
           [[ "${TEST_OUTCOME}" == success ]]
+          [[ "${EMULATOR_OUTCOME}" == success ]]
           [[ "${LINT_OUTCOME}" == success ]]
           [[ "${BL1_OUTCOME}" == success ]]
           [[ "${BL1_PERMISSIONS_OUTCOME}" == success ]]
