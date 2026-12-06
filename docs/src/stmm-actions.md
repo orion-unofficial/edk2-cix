@@ -422,3 +422,18 @@ boot policy, or establish hardware boot and flash recovery. The standard
 production artifact check uses one primary O6 control selected after signing
 and image validation. It carries the image, BL1 and BL2 digests into the
 ordinary qualification artifact.
+
+The maintained source BL31 checks non-secure SiP NOR buffers against its
+effective memory mappings and bounds-checks SiP power-domain requests. Secure
+OP-TEE NOR calls retain their existing contract. The source OP-TEE debug
+service copies a bounded string from private partition memory before logging
+it. These changes apply to source-built components. Follow the release-matched
+vendor controls and their separate qualification records for vendor binaries.
+
+The source BL31 applies revision-gated A520 and A720 reset workarounds and
+disables TRBE on A520 r0p0 and r0p1. The DSU-120 2900952 workaround checks
+DSU revision r2p0 and the hardware fix bit. The current OP-TEE dispatcher
+does not save or restore EL2 GIC context in BL31. An EL2-context build
+would need the A720 3699561 workaround at its `ICH_VMCR_EL2` accesses.
+The linked checks establish code inclusion and guards. Physical cache,
+tracing, memory stability and suspend/resume coverage remain outstanding.

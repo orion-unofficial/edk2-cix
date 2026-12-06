@@ -34,6 +34,67 @@ def function(path, name, root=None):
 
 @unittest.skipUnless(SOURCE, 'pass --source to test the selected OP-TEE component')
 class ComponentTests(unittest.TestCase):
+    def test_stmm_debug_message_is_bounded_and_read_only(self):
+        code = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+struct thread_svc_regs { uintptr_t x4, x5; int status; };
+#define SVC_REGS_A4(r) ((r)->x4)
+#define SVC_REGS_A5(r) ((r)->x5)
+#define STMM_RET_SUCCESS 0
+#define STMM_RET_INVALID_PARAM (-2)
+#define STMM_RET_NO_MEM (-5)
+#define SMALL_PAGE_SIZE 4096U
+static char logged[SMALL_PAGE_SIZE + 2];
+static bool deny_access;
+static size_t copy_count;
+static int copy_from_user_private(void *dst, const void *src, size_t len) {
+    copy_count++;
+    if (deny_access)
+        return 1;
+    memcpy(dst, src, len);
+    return 0;
+}
+#define DMSG_RAW(fmt, value) strcpy(logged, value)
+static void service_compose_direct_resp(struct thread_svc_regs *r, int status) {
+    r->status = status;
+}
+''' + function('core/arch/arm/kernel/stmm_sp.c', 'stmm_handle_debug_message_service') + r'''
+int main(void) {
+    const char terminated[] = "valid\r\n";
+    struct thread_svc_regs regs = { (uintptr_t)terminated, sizeof(terminated), -2 };
+    stmm_handle_debug_message_service(&regs);
+    assert(regs.status == 0 && strcmp(logged, "valid") == 0);
+    const char unterminated[] = { 'a' };
+    regs.x4 = (uintptr_t)unterminated;
+    regs.x5 = sizeof(unterminated);
+    stmm_handle_debug_message_service(&regs);
+    assert(regs.status == 0 && strcmp(logged, "a") == 0);
+    deny_access = true;
+    stmm_handle_debug_message_service(&regs);
+    assert(regs.status == -2 && strcmp(logged, "a") == 0);
+    regs.x5 = 0;
+    stmm_handle_debug_message_service(&regs);
+    assert(regs.status == -2 && copy_count == 3);
+    regs.x5 = UINTPTR_MAX;
+    stmm_handle_debug_message_service(&regs);
+    assert(regs.status == -2 && copy_count == 3);
+    char full[SMALL_PAGE_SIZE + 1];
+    memset(full, 'x', sizeof(full));
+    full[sizeof(full) - 1] = '\0';
+    regs.x4 = (uintptr_t)full;
+    regs.x5 = sizeof(full);
+    deny_access = false;
+    stmm_handle_debug_message_service(&regs);
+    assert(regs.status == 0 && strlen(logged) == SMALL_PAGE_SIZE && copy_count == 4);
+    return 0;
+}
+'''
+        self.compile_run(code)
+
     def test_nor_transport_failure_does_not_resume_vendor_driver(self):
         code = r'''
 #include <assert.h>
@@ -220,6 +281,109 @@ int main(void) {
     assert(!spi_nor_fs_contains(0x7ff000, 0x1001));
     assert(!spi_nor_fs_contains(0, 0));
     assert(!spi_nor_fs_contains(UINT32_MAX, 1));
+    return 0;
+}
+'''
+        self.compile_run(code)
+
+    def test_trbe_admission_tracks_a520_revision(self):
+        if TFA_SOURCE is None:
+            self.skipTest('pass --tfa-source to test the TRBE component')
+        path = 'lib/extensions/trbe/trbe.c'
+        code = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+#define MIDR_VAR_MASK 0xfU
+#define MIDR_VAR_SHIFT 20U
+#define MIDR_REV_MASK 0xfU
+#define CORTEX_HAYES_MIDR 0x410fd800U
+#define MDCR_NSTB_EL1 UINT64_C(3)
+#define MDCR_NSTB(bits) ((bits) << 24)
+#define MDCR_NSTBE (UINT64_C(1) << 26)
+static bool supported = true;
+static uint64_t mdcr;
+static uint32_t midr;
+static bool trbe_supported(void) { return supported; }
+static uint32_t read_midr(void) { return midr; }
+static uint64_t read_mdcr_el3(void) { return mdcr; }
+static void write_mdcr_el3(uint64_t value) { mdcr = value; }
+''' + function(path, 'trbe_erratum_2938996_applies', TFA_SOURCE) + '\n' + function(path, 'trbe_enable', TFA_SOURCE) + r'''
+int main(void) {
+    uint64_t trace_mask = MDCR_NSTB(MDCR_NSTB_EL1) | MDCR_NSTBE;
+    const uint64_t unrelated = UINT64_C(1) << 32;
+    for (unsigned revision = 0; revision < 3; revision++) {
+        midr = CORTEX_HAYES_MIDR | revision;
+        mdcr = unrelated | trace_mask;
+        trbe_enable();
+        assert(mdcr == (unrelated | (revision < 2 ? 0 : trace_mask)));
+    }
+    midr = CORTEX_HAYES_MIDR | (1U << MIDR_VAR_SHIFT);
+    mdcr = unrelated;
+    trbe_enable();
+    assert(mdcr == (unrelated | MDCR_NSTB(MDCR_NSTB_EL1)));
+    midr = 0x410fd810U;
+    mdcr = unrelated;
+    trbe_enable();
+    assert(mdcr == (unrelated | MDCR_NSTB(MDCR_NSTB_EL1)));
+    supported = false;
+    mdcr = unrelated;
+    trbe_enable();
+    assert(mdcr == unrelated);
+    return 0;
+}
+'''
+        self.compile_run(code)
+
+    def test_cix_nor_sip_admits_only_effective_non_secure_ram(self):
+        if TFA_SOURCE is None:
+            self.skipTest('pass --tfa-source to test the SiP component')
+        code = r'''
+#include <assert.h>
+#include <stdbool.h>
+#include <stdint.h>
+typedef uint64_t u_register_t;
+#define SKY1_NS_DRAM1_BASE UINT64_C(0x82500000)
+#define PAGE_SIZE 0x1000U
+#define PAGE_SIZE_MASK (PAGE_SIZE - 1)
+#define MT_MEMORY 2U
+#define MT_NS 16U
+#define MT_RW 8U
+#define MT_TYPE(attr) ((attr) & 7U)
+#define MT_PAS(attr) ((attr) & 16U)
+#define is_caller_secure(flags) ((flags) == 0U)
+#define is_caller_non_secure(flags) ((flags) == 1U)
+static unsigned checks;
+static uintptr_t rejected;
+static uint32_t attributes;
+static int xlat_get_mem_attributes(uintptr_t page, uint32_t *attr) {
+    checks++;
+    if (page == rejected && attributes == 0)
+        return -1;
+    *attr = page == rejected ? attributes : MT_NS | MT_MEMORY | MT_RW;
+    return 0;
+}
+''' + function('plat/cix/common/cix_sip_svc.c', 'cix_nor_buffer_allowed', TFA_SOURCE) + r'''
+static uint64_t transfer(uint32_t address, uint32_t length) {
+    return ((uint64_t)length << 32) | address;
+}
+int main(void) {
+    uint32_t base = SKY1_NS_DRAM1_BASE;
+    assert(cix_nor_buffer_allowed(0, transfer(0x80500000, 4)));
+    assert(cix_nor_buffer_allowed(1, transfer(0, 0)) && checks == 0);
+    assert(!cix_nor_buffer_allowed(3, transfer(base, 0)));
+    assert(!cix_nor_buffer_allowed(1, transfer(base - 4, 4)));
+    assert(!cix_nor_buffer_allowed(1, transfer(UINT32_MAX - 3, 5)));
+    assert(!cix_nor_buffer_allowed(1, transfer(base, 0x1000001)) && checks == 0);
+    assert(cix_nor_buffer_allowed(1, transfer(base + 0xfff, 2)) && checks == 2);
+    rejected = base + 0x1000;
+    assert(!cix_nor_buffer_allowed(1, transfer(base + 0xfff, 2)));
+    attributes = MT_MEMORY | MT_RW;
+    assert(!cix_nor_buffer_allowed(1, transfer(base + 0xfff, 2)));
+    attributes = MT_NS | MT_RW;
+    assert(!cix_nor_buffer_allowed(1, transfer(base + 0xfff, 2)));
+    attributes = MT_NS | MT_MEMORY;
+    assert(!cix_nor_buffer_allowed(1, transfer(base + 0xfff, 2)));
     return 0;
 }
 '''
