@@ -34,6 +34,53 @@ class CustomAslFlagsTests(unittest.TestCase):
                 self.assertEqual(asl.count(key), 1)
                 self.assertNotIn(key, show_file(ROOT, ref, 'src' + path))
 
+    def test_cadence_stream_context_is_scoped_to_generic_sky1_usb(self):
+        records = ref_manifest_records(ROOT, 'refs-unofficial.json')
+        path = '/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/Dsdt-USB.asl'
+        property_name = b'"cdns,stream-context-quirk"'
+        overlays = set()
+        for row in records:
+            if row['type'] == 'unofficial-release-checkpoint':
+                ref = row['ref']
+                overlays.add(show_file(ROOT, ref, 'custom/overlay' + path))
+                self.assertNotIn(property_name, show_file(ROOT, ref, 'src' + path))
+        self.assertTrue(overlays)
+        for overlay in overlays:
+            for fixes in (False, True):
+                flags = ['-DENABLE_FIRMWARE_FIXES'] if fixes else []
+                asl = subprocess.run(['cc', '-E', '-P', '-x', 'c', *flags, '-'],
+                                     input=overlay, capture_output=True, check=True).stdout
+                devices = re.split(rb'(?m)^Device \( *(\w+) *\)', asl)
+                self.assertEqual([name for name, body in zip(devices[1::2], devices[2::2])
+                                  if property_name in body],
+                                 [f'XHC{i}'.encode() for i in range(6)] if fixes else [])
+                self.assertEqual(asl.count(property_name), 6 if fixes else 0)
+
+    @unittest.skipUnless(os.environ.get('KERNEL_ACPI_PROFILE_ROOT'),
+                         'no kernel ACPI source snapshot selected')
+    def test_kernel_profile_contracts_match_native_scope(self):
+        root = Path(os.environ['KERNEL_ACPI_PROFILE_ROOT'])
+        profile_paths = ['o6/1.2', 'o6/1.3', 'o6n/1.2']
+        replacements = sorted(str(p.parent.parent.relative_to(root))
+                              for p in root.glob('*/*/dsdt/DSDT.asl'))
+        self.assertEqual(replacements, profile_paths)
+        for profile in profile_paths:
+            with self.subTest(profile=profile):
+                dsdt = (root / profile / 'dsdt/DSDT.asl').read_text()
+                provider, clock = dsdt.split('Device (DVFS)', 1)[1].split('Device (CLKS)', 1)
+                self.assertIn('"CIXHA008"', provider)
+                self.assertRegex(provider, r'"reg",\s*0x13')
+                self.assertRegex(provider, r'"#power-domain-cells",\s*(?:One|0x0*1|1)\b')
+                self.assertIn('"CIXHA009"', clock)
+                self.assertRegex(clock, r'"reg",\s*0x14')
+                self.assertEqual(dsdt.count('"#power-domain-cells"'), 1)
+        quirk = (root / 'shared/shared/ssdt-full/sky1-xhci-stream-context.asl').read_text()
+        scopes = re.split(r'(?m)^\s*Scope \(\\_SB\.(XHC\d)\)', quirk)
+        self.assertEqual([name for name, body in zip(scopes[1::2], scopes[2::2])
+                          if re.search(r'"cdns,stream-context-quirk",\s*One\b', body)],
+                         [f'XHC{i}' for i in range(6)])
+        self.assertEqual(quirk.count('"cdns,stream-context-quirk"'), 6)
+
     def test_edp_brightness_keeps_the_full_fix_enabled_range(self):
         records = ref_manifest_records(ROOT, 'refs-unofficial.json')
         path = 'custom/overlay/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/Dsdt-Dpu.asl'

@@ -1,9 +1,10 @@
 # Firmware coverage of ACPI Table Upgrades
 
-The firmware fixes must provide everything represented by the maintained kernel
-ACPI Table Upgrades. Firmware may provide a better implementation using earlier
-initialisation, memory handoff or generated tables. Identical AML is not the
-acceptance criterion; equivalent or better behaviour is.
+Firmware and kernel Table Upgrades should provide equivalent platform behaviour
+where they can safely express the same contract. Firmware can also act during
+early initialisation, reserve memory, and generate tables from hardware and Setup.
+The kernel can retain compatibility handling for stock firmware and its own
+driver interfaces.
 
 The comparison baselines are the tables shipped with Radxa O6/O6N 1.2.4 and
 1.3.1. The kernel profiles are maintained in `gentoo-ebuilds`, under
@@ -16,6 +17,14 @@ and 1.3.3 with EDK2 202208 and 202611. Historical aliases must pass the same sou
 and vendor-payload guards; a matching version string does not establish that
 all named-release changes are present. See [checkpoint maintenance](source-checkpoint-maintenance.md).
 
+The kernel ebuild composes shared and board/release SSDTs for every profile.
+The full profiles replace the DSDT on O6 1.2/1.3 and O6N 1.2, and also replace
+the O6 board SSDT. Only the 1.2 full profiles can replace PPTT and optionally
+IORT or add the matching MPAM table. O6N 1.3 uses supplemental SSDTs. A stock
+overlay and a native custom table may define the same object, including DSUP,
+CI70/MMHB or controller properties. Use table upgrades with their matching
+stock firmware, or the native custom tables with upgrades disabled.
+
 ## Coverage with `ENABLE_FIRMWARE_FIXES=true`
 
 | Area | Firmware implementation |
@@ -23,7 +32,9 @@ all named-release changes are present. See [checkpoint maintenance](source-check
 | PCIe and IORT | Standard PCIe enumeration, five exact ECAM reservations, PCIe SMMU node/root mappings and corrected HTTU flags. |
 | GPIO ownership | GPIO descriptors own reset, power and regulator pins; duplicate pin-group claims are removed while clock pins and rail policy are preserved. |
 | Shared Type-C interrupt | O6 PD10 and PD11 share GPI4 pin 8. |
-| SCMI mailbox | Separate mailbox/shared-memory windows, power-unit attributes and CPU-domain lookup methods. |
+| SCMI mailbox | Separate mailbox/shared-memory windows, 32-bit SHM access, power-unit attributes, CPU-domain lookup methods and the DVFS provider's one-cell binding. |
+| SCMI bus performance | CI-700 and multimedia-fabric consumers refer to the legacy DVFS provider at domains 10 and 11. Linux checks their supported OPPs. |
+| USB and Type-C | Fixes-enabled firmware retains the Setup-driven generic/vendor USB model and port/role visibility. Only the six verified Sky1 Cadence PNP0D10 xHCI nodes opt in to the stream-context quirk. The kernel full profile adds the equivalent property via its dedicated SSDT. |
 | PPTT | The configured fixes PCD selects the cache-ID-capable table revision; it does not depend on an unforwarded compiler macro. Instruction caches do not advertise a valid data write policy; data and unified cache attributes are preserved. |
 | CPU numbering | Runtime SSDT domain names follow vendor UIDs, physical cores and disabled cores. Performance ordering changes MADT enumeration without changing those identities. |
 | CPPC | Select the configured CPPC mode before GICC captures CPC tokens. Enabled modes bind tokens to physical cores; disabled CPPC uses null tokens. |
@@ -33,8 +44,33 @@ all named-release changes are present. See [checkpoint maintenance](source-check
 | eDP backlight | The brightness table spans all 256 levels, including maximum duty, on maintained fixes-enabled custom inputs. |
 | Thermal | O6 EC zone label and 98 °C critical trip; existing zone/trip repairs plus bounded NTC zero-sample rereads and an unavailable result when readings remain invalid. |
 | Reboot reason | Read-only registers with the scratch encoding selected from the verified vendor boot-chain reference. |
-| GPU coherency | Preserve the native coherent description, matching the maintained kernel replacement tables. |
+| GPU coherency | Preserve the native coherent description, matching the maintained kernel replacement tables. The historical experiment's noncoherent override is excluded. |
+| DSU PMU and MPAM | The DSU PMU uses GIC interrupt 34. The MPAM table describes the DSU-120 controller at `0x0f010000` and shares its PPTT Cache ID 1. Neither project describes CI-700 partitioning or monitoring through this table. |
 | Memory ownership | Reserve the full legacy 34 MiB audio range on 1.2, preserve the vendor 50 MiB reservation on 1.3, and split shared runtime allocations around ramoops. This requires firmware memory handoff changes. |
+
+## Legacy SCMI and Linux 7.4
+
+The legacy mailbox controller is `\_SB.SCMI` (CIXHA006). Its `_DSD`
+references MBX6/MBX7 and SHM0/SHM1, and its `_STA` is 0x0F.
+The DVFS and clock child devices return 0x0B when SCMS is enabled and
+zero otherwise. DVFS (CIXHA008, protocol 0x13) owns the one-cell performance
+domain binding. CLKS (CIXHA009, protocol 0x14) supplies clock references.
+The replacement DSDT is the correct place to extend DVFS's existing
+`_DSD`. A supplemental SSDT cannot redefine it. Linux's scoped fallback
+for missing cells on stock CIXHA008 remains required.
+
+Linux 7.4 adds a separate performance-device creation gate in the SCMI bus.
+The legacy CIX port must preserve discovery of the available protocol child
+and support stock tables when creating the performance device. Adding a
+Device Tree-style property to the controller or inventing PCC channels
+would alter the firmware binding. The Arm SCMI ACPI binding discovers a
+separate ARML0001 device with PCC subspaces described by PCCT. See
+[CIX Linux issue 108](https://github.com/cixtech/cix-linux-main/issues/108)
+and [Arm SCMI ACPI](https://documentation-service.arm.com/static/69021ecd02789941c1920ef1?token=#page=12).
+
+The focused contract test can also check a chosen kernel revision. Set
+`KERNEL_ACPI_PROFILE_ROOT` to its `files/acpi-table-upgrade` directory when
+running `python3 scripts/test_custom_asl_flags.py`.
 
 ## Intentional differences and qualification
 
@@ -43,10 +79,34 @@ custom default only when no completed migration is recorded. A later deliberate
 user disable is preserved. A kernel table replacement cannot reproduce firmware
 variable management or earlier power configuration by itself.
 
-The dynamic CPU-domain mapping is preferable to copying a fixed CIX UID list:
-firmware knows which physical cores are enabled and which numbering mode was
-selected. The tests execute the mapping code for all supported numbering modes
-and a disabled-core case.
+The MTE capacity warning is HII guidance only. The kernel can describe
+the memory it was given, but its tables cannot select firmware DDR training
+or MTE policy. The historical PCIe and USB model controls similarly depend
+on firmware Setup. The full kernel profile deliberately uses its generic
+Linux device model.
+
+EFI runtime owns the HYM8563 in ACPI mode. Both board SSDTs describe the
+level-low GPI4 pin 10 wake event. The AML handler clears the RTC alarm flag
+through `ERTC.CAFG`. Linux uses its EFI RTC alarm interface only when the
+runtime service mask and GetWakeupTime probe admit it. On O6, a historical
+EFI-backed RTC alarm woke one s2idle configuration and storage and networking
+recovered. The subsequent deep-suspend test failed to resume. A native I2C RTC
+binding requires independent ownership and IRQ evidence. Likewise, a discrete
+SPI TPM namespace device is separate from DXE measured boot. Its driver
+binding and actual population must be established before exposing it as
+working hardware. O6N fTPM uses a separate secured backend and signing path.
+
+The kernel 1.2 clustered display description is an integration candidate.
+Its positive display handoff and corresponding reserved memory are separate
+qualification requirements. Do not copy it onto firmware that has not
+established the same handoff. Preserve the earlier HiFi5/audio memory
+reservation. An initrd table repair alone does not reserve that memory.
+
+Firmware maps SCMI domains using the enabled physical cores and selected UID
+order. The tests exercise each numbering mode and a disabled-core case. The
+kernel profiles retain the native MADT and dynamic CPU SSDT. Their fixed PPTT
+and SCMI mappings are for the stock UID order. They cannot supply the native
+custom MADT's SPE interrupt entries or regenerate CPPC tokens.
 
 Host regressions execute CPPC repository initialisation with mocked firmware
 services for each core order, fixes off/on and disabled/PCC/fast-channel modes.
