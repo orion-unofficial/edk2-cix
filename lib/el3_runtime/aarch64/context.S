@@ -8,6 +8,7 @@
 #include <asm_macros.S>
 #include <assert_macros.S>
 #include <context.h>
+#include <cortex_hayes.h>
 #include <el3_common_macros.S>
 
 #if CTX_INCLUDE_EL2_REGS
@@ -1016,6 +1017,27 @@ sve_not_enabled:
 #endif /* IMAGE_BL31 && DYNAMIC_WORKAROUND_CVE_2018_3639 */
 
 	restore_ptw_el1_sys_regs
+
+#if IMAGE_BL31
+	/* Arm Cortex-A520 4491980 applies to all Cortex-A520 revisions.
+	 * Preserve the lower-world SIMD registers on the EL3 runtime stack.
+	 * The context stack is SP_EL3 and must not be used for this save.
+	 */
+	mrs	x9, midr_el1
+	bic	w9, w9, #MIDR_REV_MASK
+	bic	w9, w9, #(MIDR_VAR_MASK << MIDR_VAR_SHIFT)
+	ldr	w10, =CORTEX_HAYES_MIDR
+	cmp	w9, w10
+	b.ne	2f
+	mrs	x9, spsel
+	msr	spsel, #MODE_SP_EL0
+	stp	q0, q1, [sp, #-32]!
+	ldp	q0, q1, [sp]
+	ldp	q0, q1, [sp]
+	ldp	q0, q1, [sp], #32
+	msr	spsel, x9
+2:
+#endif /* IMAGE_BL31 */
 
 	/* ----------------------------------------------------------
 	 * Restore general purpose (including x30), PMCR_EL0 and
