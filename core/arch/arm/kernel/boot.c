@@ -1331,7 +1331,8 @@ void __weak boot_init_primary_late(unsigned long fdt)
 	     (unsigned long)boot_mmu_config.load_offset, VCORE_START_VA);
 #endif
 	signed_key_init();
-	boot_ta_type_init();
+	if (boot_ta_type_init())
+		panic("CIX TA policy is unavailable");
 
 	main_init_gic();
 	init_vfp_nsec();

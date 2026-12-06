@@ -941,10 +941,13 @@ static uint32_t se_ta_enc_flag = 0U;
 TEE_Result boot_ta_type_init(void)
 {
 	uint32_t rsp_len = 0U;
-	cix_get_key_info(KEY_ID_TA_CONFIG_ENABLE, 4U,
-			 (uint8_t *)&se_ta_enc_flag, &rsp_len);
+	TEE_Result ret = cix_get_key_info(KEY_ID_TA_CONFIG_ENABLE,
+					  sizeof(se_ta_enc_flag),
+					  (uint8_t *)&se_ta_enc_flag, &rsp_len);
 
-	return TEE_SUCCESS;
+	if (!ret && rsp_len != sizeof(se_ta_enc_flag))
+		ret = TEE_ERROR_BAD_STATE;
+	return ret;
 }
 
 uint32_t get_ta_configuration(void)

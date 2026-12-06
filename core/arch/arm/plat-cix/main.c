@@ -127,9 +127,18 @@ void set_cix_version_str(void)
 TEE_Result tee_otp_get_hw_unique_key(struct tee_hw_unique_key *hwkey)
 {
 	uint32_t len = 0U;
-	cix_get_key_info(KEY_ID_DEVICE_KEY, KM_DEVICE_KEY_SIZE, hwkey->data, &len);
+	TEE_Result ret = TEE_SUCCESS;
 
-	return TEE_SUCCESS;
+	if (!hwkey)
+		return TEE_ERROR_BAD_PARAMETERS;
+	ret = cix_get_key_info(KEY_ID_DEVICE_KEY, sizeof(hwkey->data),
+			       hwkey->data, &len);
+
+	if (!ret && len != sizeof(hwkey->data))
+		ret = TEE_ERROR_BAD_STATE;
+	if (ret)
+		memzero_explicit(hwkey->data, sizeof(hwkey->data));
+	return ret;
 }
 #endif
 
@@ -196,8 +205,10 @@ TEE_Result tee_otp_get_ta_enc_key(uint32_t key_type __maybe_unused,
 
 	ret = cix_get_key_info(KEY_ID_MODEL_KEY, (uint32_t)len, buffer,
 			       &rsp_len);
-	EMSG_RAW("Cix_en_key: %u\n", rsp_len);
-	DHEXDUMP(buffer, rsp_len);
+	if (!ret && rsp_len != len)
+		ret = TEE_ERROR_BAD_STATE;
+	if (ret && buffer && len <= KM_MODEL_KEY_SIZE)
+		memzero_explicit(buffer, len);
 
 	return ret;
 }

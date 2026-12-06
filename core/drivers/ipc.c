@@ -107,53 +107,42 @@ TEE_Result cix_get_efuse(uint32_t offset, uint32_t len, uint8_t* fuse_data, uint
 
 TEE_Result cix_get_key_info(csec_meta_key_id_t id, uint32_t req_len, uint8_t* output, uint32_t* rsp_len)
 {
-	csec_km_meta_t tee_key_meta;
-	void *point_shm = NULL;
-	TEE_Result ret = TEE_ERROR_GENERIC;
+	const csec_km_meta_t *meta = NULL;
+	const void *value = NULL;
 
-	point_shm = phys_to_virt(TEE_KEY_META_SHM_BASE, MEM_AREA_RAM_SEC, 1);
-	memcpy(&tee_key_meta, point_shm, sizeof(csec_km_meta_t));
+	if (!rsp_len)
+		return TEE_ERROR_BAD_PARAMETERS;
+	*rsp_len = 0;
+	if (!output)
+		return TEE_ERROR_BAD_PARAMETERS;
+
+	meta = phys_to_virt(TEE_KEY_META_SHM_BASE, MEM_AREA_RAM_SEC, sizeof(*meta));
+	if (!meta)
+		return TEE_ERROR_BAD_STATE;
+
 	switch (id) {
 	case KEY_ID_DEVICE_KEY:
-		if (req_len <= KM_DEVICE_KEY_SIZE) {
-			memcpy(output, &(tee_key_meta.key_cfg[KM_DEVICE_KEY_OFFSET]), req_len);
-			*rsp_len = req_len;
-			EMSG("Get device key:");
-			DHEXDUMP(output, *rsp_len);
-			ret = TEE_SUCCESS;
-		} else {
-			EMSG("Wrong req size for device key\n");
-			ret = TEE_ERROR_GENERIC;
-		}
+		if (req_len > KM_DEVICE_KEY_SIZE)
+			return TEE_ERROR_BAD_PARAMETERS;
+		value = meta->key_cfg + KM_DEVICE_KEY_OFFSET;
 		break;
 	case KEY_ID_MODEL_KEY:
-		if (req_len <= KM_MODEL_KEY_SIZE) {
-			memcpy(output, &(tee_key_meta.key_cfg[KM_MODEL_KEY_OFFSET]), req_len);
-			*rsp_len = req_len;
-			EMSG("Get model key:");
-			DHEXDUMP(output, *rsp_len);
-			ret = TEE_SUCCESS;
-		} else {
-			EMSG("Wrong req size for model key\n");
-			ret = TEE_ERROR_GENERIC;
-		}
+		if (req_len > KM_MODEL_KEY_SIZE)
+			return TEE_ERROR_BAD_PARAMETERS;
+		value = meta->key_cfg + KM_MODEL_KEY_OFFSET;
 		break;
 	case KEY_ID_TA_CONFIG_ENABLE:
-		if (req_len == TA_ENC_CONFIG_SIZE) {
-			memcpy(output, &(tee_key_meta.config[TA_ENC_ENABLE_OFFSET]), TA_ENC_CONFIG_SIZE);
-			*rsp_len = req_len;
-			ret = TEE_SUCCESS;
-		} else {
-			EMSG("Wrong req size for TA config\n");
-			ret = TEE_ERROR_GENERIC;
-		}
+		if (req_len != TA_ENC_CONFIG_SIZE)
+			return TEE_ERROR_BAD_PARAMETERS;
+		value = &meta->config[TA_ENC_ENABLE_OFFSET];
 		break;
 	default:
-		ret = TEE_ERROR_GENERIC;
-		EMSG("Invalid key_id\n");
-		break;
+		return TEE_ERROR_BAD_PARAMETERS;
 	}
-	return ret;
+
+	memcpy(output, value, req_len);
+	*rsp_len = req_len;
+	return TEE_SUCCESS;
 }
 
 TEE_Result cix_get_efuse(uint32_t offset, uint32_t len, uint8_t* fuse_data, uint32_t* fuse_len)
