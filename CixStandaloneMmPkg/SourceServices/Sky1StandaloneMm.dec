@@ -1,0 +1,30 @@
+## @file
+#  StandaloneMM for CIX Sky1: the drivers CIX ships as binaries in its
+#  StandaloneMM image, written here from their interfaces.
+#
+#  SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+
+[Defines]
+  DEC_SPECIFICATION              = 0x0001001A
+  PACKAGE_NAME                   = Sky1StandaloneMm
+  PACKAGE_GUID                   = 6B1D0C1E-6F2D-4C67-9F0A-2E7C3A1B5D40
+  PACKAGE_VERSION                = 1.0
+
+[Includes]
+  Include
+
+[LibraryClasses]
+  ##  @libraryclass  FF-A direct requests to CIX OP-TEE's StMM services
+  OpteeSpServiceLib|Include/Library/OpteeSpServiceLib.h
+
+[Guids]
+  gCixSourceServicesTokenSpaceGuid = {0x947763dc, 0x3693, 0x47ef, {0xba, 0x11, 0x98, 0xf2, 0xd2, 0x29, 0x21, 0x1e}}
+  gNvramInformationHobGuid = {0x4c8167fc, 0x5a9d, 0x468e, {0xa9, 0x42, 0x86, 0x1f, 0xb5, 0x0a, 0xb5, 0x39}}
+  gCixMmStmmInfoCommunicateGuid = { 0xCDE34D96, 0x7209, 0x4751, { 0xAD, 0xB0, 0x3E, 0x0E, 0xEF, 0x32, 0x14, 0x87 } }
+  gCixNorFlashDevicePathGuid = {0x7D4BC61B, 0x2E8D, 0x4886, {0xBE, 0x2E, 0xAD, 0xF8, 0x91, 0x9E, 0x73, 0x8B}}
+  gCixMmNorFlashCommunicateGuid = { 0xD1CFF9E5, 0xE3CA, 0x459B, {0xAF, 0xDD, 0x74, 0x29, 0x2C, 0x25, 0xDF, 0x24 } }
+  gCixMmSerialOutCommunicateGuid = { 0x2F2E4469, 0x149A, 0x49F4, {0xAD, 0xB3, 0x73, 0x21, 0x1D, 0x80, 0x83, 0xDF } }
+
+[PcdsFixedAtBuild]
+  gCixSourceServicesTokenSpaceGuid.PcdCixSourceFirmwareVersion|L"Orion source services offline control"|VOID*|0x1

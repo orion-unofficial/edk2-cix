@@ -21,6 +21,7 @@
   SKUID_IDENTIFIER               = DEFAULT
   FLASH_DEFINITION = CixStandaloneMmPkg/CixStandaloneMm.fdf
   DEFINE DEBUG_MESSAGE           = TRUE
+  DEFINE CIX_STMM_SERVICES       = VENDOR
 
 !include MdePkg/MdeLibs.dsc.inc
 
@@ -32,6 +33,7 @@
 [LibraryClasses]
   ArmSmcLib|MdePkg/Library/ArmSmcLib/ArmSmcLib.inf
   ArmSvcLib|MdePkg/Library/ArmSvcLib/ArmSvcLib.inf
+  OpteeSpServiceLib|CixStandaloneMmPkg/SourceServices/Library/OpteeSpServiceLib/OpteeSpServiceLib.inf
   ArmLib|MdePkg/Library/ArmLib/ArmBaseLib.inf
   ArmFfaLib|MdeModulePkg/Library/ArmFfaLib/ArmFfaStandaloneMmLib.inf
   BaseLib|MdePkg/Library/BaseLib/BaseLib.inf
@@ -142,6 +144,14 @@
   #
 
   StandaloneMmPkg/Core/StandaloneMmCore.inf
+!if $(CIX_STMM_SERVICES) == SOURCE
+  CixStandaloneMmPkg/SourceServices/Drivers/FwVersionStandaloneMm/FwVersionStandaloneMm.inf
+  CixStandaloneMmPkg/SourceServices/Drivers/SerialOutStandaloneMm/SerialOutStandaloneMm.inf
+  CixStandaloneMmPkg/SourceServices/Drivers/NorFlashStandaloneMm/NorFlashStandaloneMm.inf {
+    <LibraryClasses>
+      DevicePathLib|MdePkg/Library/UefiDevicePathLib/UefiDevicePathLibBase.inf
+  }
+!endif
   ArmPkg/Drivers/StandaloneMmCpu/StandaloneMmCpu.inf
   MdeModulePkg/Universal/FaultTolerantWriteDxe/FaultTolerantWriteStandaloneMm.inf {
     <LibraryClasses>
