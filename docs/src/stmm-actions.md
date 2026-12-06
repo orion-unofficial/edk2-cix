@@ -390,7 +390,6 @@ Their SHA-256 hashes are
 (1.3.2). Causation of a particular board's deep-resume failure remains
 unverified. [Radxa issue 35 and upstream fixes](https://github.com/radxa/edk2-platforms/issues/35)
 
-
 ## Sky1 emulator checks
 
 Run `make test-firmware-emulator` with Rust and Cargo available to run the
@@ -429,6 +428,14 @@ OP-TEE NOR calls retain their existing contract. The source OP-TEE debug
 service copies a bounded string from private partition memory before logging
 it. These changes apply to source-built components. Follow the release-matched
 vendor controls and their separate qualification records for vendor binaries.
+
+The maintained OP-TEE retains its secure-storage key derivation. Radxa 1.2.x
+and 1.3.x use different vendor derivation paths, so replacing the maintained
+recipe globally would require backend-specific migration evidence. The stock
+1.3.3 TrustZone record's enabled range overlaps the signed BL33 allocation
+when interpreted as a flash offset. The maintained source rejects normal
+secure NOR storage on the 8 MiB Orion flash. This is separate from the
+StandaloneMM variable-store partition.
 
 The source BL31 applies revision-gated A520 and A720 reset workarounds and
 disables TRBE on A520 r0p0 and r0p1. The DSU-120 2900952 workaround checks
