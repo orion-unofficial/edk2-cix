@@ -15,7 +15,8 @@ Required:
 
 Optional:
   --stmm <vendor|unofficial>  StandaloneMM selection (default: vendor)
-  --stmm-source <path>    Rendered hybrid component, required for unofficial
+  --stmm-source <path>    Rendered shared component, required for unofficial
+  --stmm-services <mode>  Select vendor or source services for unofficial
   --vendor-fip <path>     Original vendor FIP selecting the pinned StandaloneMM checkpoint
   --cross-compile <pref>  AArch64 cross compiler prefix
   --jobs <n>              Parallel make jobs (default: 1)
@@ -69,6 +70,7 @@ VERBOSE=0
 CACHE_ROOT=
 STMM=vendor
 STMM_SOURCE=
+STMM_SERVICES=vendor
 STMM_FFA_VERSION=10
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -126,6 +128,7 @@ while [[ $# -gt 0 ]]; do
 			;;
 		--stmm) STMM="$2"; shift 2 ;;
 		--stmm-source) STMM_SOURCE="$2"; shift 2 ;;
+		--stmm-services) STMM_SERVICES="$2"; shift 2 ;;
 		--vendor-fip)
 			VENDOR_FIP="$2"
 			shift 2
@@ -187,7 +190,12 @@ CERT_CREATE_BIN="${CERT_CREATE_DIR}/cert_create"
 STMM_PATH="${FIRMWARE_DIR}/BL32_AP_EFI_STMM.fd"
 STMM_ARGS=()
 case "$STMM" in
- vendor) ;;
+ vendor)
+  if [[ "$STMM_SERVICES" != vendor ]]; then
+   printf 'Source services require the shared StandaloneMM selection\n' >&2
+   exit 1
+  fi
+  ;;
  unofficial)
   require_dir "$STMM_SOURCE"
   if ! grep -q CFG_STMM_FFA_VERSION "$TEE_DIR/mk/config.mk"; then
@@ -196,7 +204,7 @@ case "$STMM" in
   fi
   STMM_HELPER="${SCRIPT_DIR}/build_hybrid_stmm.py"
   STMM_FFA_VERSION=12
-  STMM_ARGS=(--source "$STMM_SOURCE" --cache-root "${CACHE_ROOT:-${BUILD_ROOT}/.cix-cache}/stmm" --cross-compile "$CROSS_COMPILE" --jobs "$JOBS")
+  STMM_ARGS=(--source "$STMM_SOURCE" --cache-root "${CACHE_ROOT:-${BUILD_ROOT}/.cix-cache}/stmm" --cross-compile "$CROSS_COMPILE" --jobs "$JOBS" --services "$STMM_SERVICES")
 
   ;;
  *) printf 'Unknown StandaloneMM selection: %s\n' "$STMM" >&2; exit 1 ;;
