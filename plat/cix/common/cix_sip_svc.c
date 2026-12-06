@@ -12,6 +12,7 @@
 #include <lib/debugfs.h>
 #include <lib/pmf/pmf.h>
 #include <lib/utils.h>
+#include <lib/xlat_tables/xlat_tables_v2.h>
 #include <cix_sip_svc.h>
 #include <plat_cix.h>
 #include <tools_share/uuid.h>
@@ -141,6 +142,39 @@ int cix_nor_storage_handler(uint32_t smc_fid,
 	return ret;
 }
 
+static bool cix_nor_buffer_allowed(u_register_t flags, u_register_t transfer)
+{
+	uint64_t base = (uint32_t)transfer;
+	uint64_t size = (uint32_t)(transfer >> 32);
+	uint64_t last;
+	uint32_t attr;
+
+	/* OP-TEE passes secure buffers for StandaloneMM and its NOR store. */
+	if (is_caller_secure(flags))
+		return true;
+
+	if (!is_caller_non_secure(flags))
+		return false;
+	if (size == 0U)
+		return true;
+	last = base + size - 1U;
+
+	/* A non-secure transfer cannot exceed the 24-bit NOR device aperture. */
+	if (size > (1U << 24) || base < SKY1_NS_DRAM1_BASE || last > UINT32_MAX)
+		return false;
+
+	/* Inspect the effective, identity-mapped EL3 attributes, including overlays. */
+	for (uint64_t page = base & ~(uint64_t)PAGE_SIZE_MASK;
+	     page <= last; page += PAGE_SIZE) {
+		if (xlat_get_mem_attributes((uintptr_t)page, &attr) ||
+		    MT_PAS(attr) != MT_NS || MT_TYPE(attr) != MT_MEMORY ||
+		    (attr & MT_RW) == 0U)
+			return false;
+	}
+
+	return true;
+}
+
 static int cix_sip_setup(void)
 {
 	/* register Sip service function ops*/
@@ -229,8 +263,9 @@ static uintptr_t cix_sip_handler(unsigned int smc_fid,
 		}
 
 	case CIX_SIP_NOR_STORAGE:
-                SMC_RET1(handle, cix_nor_storage_handler(smc_fid, x1, x2, x3, x4));
-                break;
+		if (!cix_nor_buffer_allowed(flags, x4))
+			SMC_RET1(handle, SMC_UNK);
+		SMC_RET1(handle, cix_nor_storage_handler(smc_fid, x1, x2, x3, x4));
 
 	case ARM_SIP_SVC_CALL_COUNT:
 		/* PMF calls */
@@ -260,6 +295,8 @@ static uintptr_t cix_sip_handler(unsigned int smc_fid,
 		SMC_RET1(handle, SMC_OK);
 
 	case CIX_SIP_POWER_DOMAIN_SET:
+		if (x1 > UINT32_MAX)
+			SMC_RET1(handle, SMC_UNK);
 		if (sip_svc_plat_ops->set_clr_pd_cnt)
 			sip_svc_plat_ops->set_clr_pd_cnt(x1, x2);
 		SMC_RET1(handle, SMC_OK);

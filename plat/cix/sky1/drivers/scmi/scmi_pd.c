@@ -389,6 +389,9 @@ void set_clr_power_domain_cnt(uint32_t pd_id, bool flag)
 	struct power_domain pd_info, parent_pd;
 	uint32_t parent_id;
 
+	if (pd_id >= ARRAY_SIZE(scmi_power_domains))
+		return;
+
 	pd_info = scmi_power_domains[pd_id];
 	parent_id = pd_info.parent_id;
 
