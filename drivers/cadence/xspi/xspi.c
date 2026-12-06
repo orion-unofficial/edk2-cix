@@ -467,44 +467,30 @@ static int is_cross_regional(uint64_t addr_val,unsigned int len,uint8_t *cur_sec
 
 static int cdns_xspi_mem_op_execute(struct spi_mem_op *op)
 {
-	uint8_t cur_section_num;
-	uint8_t section_num = 0;
-	uint64_t raw_addr = op->addr.val;
-	uint32_t raw_len = op->data.nbytes;
-	uint8_t *raw_buf = op->data.buf;
-	uint32_t remaining_bytes = raw_len;
-	int ret = is_cross_regional(raw_addr, raw_len, &cur_section_num);
+	uint8_t section;
+	struct spi_mem_op piece = *op;
+	uint32_t done = 0;
+	int ret = is_cross_regional(op->addr.val, op->data.nbytes, &section);
 
-	if (ret < 0)
-		return ret;
-	if (ret) {
-		while(remaining_bytes > 0){
-			if(section_num == 0){
-				op->data.nbytes = cur_section_num * SZ_2M - raw_addr;
-				ret = __cdns_xspi_mem_op_execute(op);
-				if (ret)
-					return ret;
-				remaining_bytes = raw_len - (cur_section_num * SZ_2M - raw_addr);
-			}
-			if(remaining_bytes > SZ_2M){
-				op->data.nbytes = SZ_2M;
-				remaining_bytes -= SZ_2M;
+	if (ret <= 0)
+		return ret < 0 ? ret : __cdns_xspi_mem_op_execute(&piece);
 
-			}else{
-				op->data.nbytes = remaining_bytes;
-				remaining_bytes = 0;
-			}
-			op->data.buf = raw_buf +
-				((cur_section_num + section_num) * SZ_2M - raw_addr);
-			op->addr.val = (cur_section_num + section_num) * SZ_2M;
-			ret = __cdns_xspi_mem_op_execute(op);
-			if (ret)
-				return ret;
-			section_num++;
-		}
-	}else
-		ret = __cdns_xspi_mem_op_execute(op);
-	return ret;
+	/* Keep the caller's transfer intact, including on failure. */
+	while (done < op->data.nbytes) {
+		uint32_t remaining = op->data.nbytes - done;
+		uint32_t limit = done ? SZ_2M : section * SZ_2M - op->addr.val;
+		uint32_t length = remaining < limit ? remaining : limit;
+
+		piece.addr.val = op->addr.val + done;
+		piece.data.nbytes = length;
+		piece.data.buf = (uint8_t *)op->data.buf + done;
+		ret = __cdns_xspi_mem_op_execute(&piece);
+		if (ret)
+			return ret;
+		done += length;
+	}
+
+	return 0;
 }
 
 static int cdns_xspi_claim_bus(unsigned int cs) { return 0; }

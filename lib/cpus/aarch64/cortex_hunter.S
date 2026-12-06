@@ -40,8 +40,21 @@ func check_errata_cve_2022_23960
 endfunc check_errata_cve_2022_23960
 
 func cortex_hunter_reset_func
-	/* Disable speculative loads */
+	/* Cortex-A720 erratum 3456091 applies to r0p0 through r0p2. */
+	mrs	x0, midr_el1
+	tst	x0, #(0xf << 20)
+	b.ne	1f
+	and	x0, x0, #0xf
+	cmp	x0, #2
+	b.hi	1f
 	msr	SSBS, xzr
+	/* Use the upstream speculation barrier fallback for this TF-A base. */
+	dsb	sy
+	isb
+	b	2f
+1:
+	msr	SSBS, xzr
+2:
 
 #if DSU_PMU_SECURITY_ACCESS_ENABLE
 	mrs x0, actlr_el3
