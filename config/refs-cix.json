@@ -93,11 +93,11 @@
     {
       "component": "standalone-mm",
       "immutable": false,
-      "object_id": "5a64cfaa6b8acc5d8fa32f7f3e8af98fde8f6475",
+      "object_id": "4f30782bc431ead3f2a11beef4796caa0e9ce654",
       "ref": "source/unofficial/stmm/edk2-stable202611",
       "render_path": "src/cix-v1.2/stmm-unofficial",
       "secure_world_profile": "202611",
-      "tree_id": "221b000ba909d1be569109e858cf0651e7c1b497",
+      "tree_id": "4f36157371f4ac9b782f9798a1c5a8c037315e62",
       "type": "unofficial-component"
     }
   ]

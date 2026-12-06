@@ -169,7 +169,7 @@ define PRINT_HELP_SHELL_PROLOGUE
 endef
 
 .PHONY: firmware help help-vars help-dev help-dev-source help-dev-verify help-dev-maintenance help-source-targets build build-all deterministic-replay rolling-bookworm-replay install zip targz clean realclean prune buildbox-firmware-build buildbox-firmware-stage docs-build docs-workflow-local \
-	test test-local lint test-firmware-emulator qualify-firmware-emulator \
+	test test-local lint test-firmware-emulator qualify-firmware-emulator build-stmm-component \
 	extract-vendor-delta render-release-branch uplift-edk2-release uplift-radxa-release select-unofficial-line integrate-source-release import-changes import-unofficial-commits inspect-import-conflicts resolve-conflicts \
 	propagate-release-branches promote-unofficial-compatibility promote-unofficial-release update-release-tags \
 	verify-release-branch verify-build-matrix verify-manifest-integrity check-ref-integrity verify-minimised-clone check-identity-integrity verify-identity-integrity check-vendor-workflow-drift refresh-vendor-workflow-baseline check-upstream-versions check-source-metadata check-remote-source-coherence prepare-ci-source-refs check-help-cache check-first-output-latency refresh-source-metadata refresh-help-cache ref-report cleanup-report create-minimised-clone publish-source-update \
@@ -1012,6 +1012,15 @@ test-firmware-emulator:
 qualify-firmware-emulator:
 	$(call PROGRESS_PROBE,[emulator] Checking the selected existing SPI image)
 	@$(PYTHON) scripts/qualify_firmware_emulator.py --cache "$(FIRMWARE_CACHE_ROOT)/sky1emu" --image "$(EMULATOR_IMAGE)" --sha256 "$(EMULATOR_IMAGE_SHA256)" --profile "$(or $(EMULATOR_PROFILE),standard)"
+
+build-stmm-component:
+	$(call PROGRESS_PROBE,[stmm] Building the selected shared component)
+	@test -n "$(STMM_COMPONENT_OUTPUT)" || { echo 'Set STMM_COMPONENT_OUTPUT to a new offline output directory' >&2; exit 2; }
+	@$(PYTHON) scripts/build_stmm_qualification.py --edk2 202611 \
+		--services "$(or $(STMM_COMPONENT_SERVICES),vendor)" \
+		--radxa-release "$(or $(STMM_COMPONENT_VENDOR_RELEASE),1.2.4)" \
+		--image "$(or $(STMM_COMPONENT_IMAGE),edk2-cix-stmm-qualification)" \
+		--output "$(STMM_COMPONENT_OUTPUT)"
 
 test-local:
 	$(call PROGRESS_PROBE,[quality] Starting local tests)

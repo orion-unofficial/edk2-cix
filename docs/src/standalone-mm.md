@@ -232,6 +232,24 @@ criteria below. A preparation workflow may support only input preflight or
 native compilation; its existence does not establish that full-image, emulator
 or storage stages are portable, enabled or qualified.
 
+### Shared EDK2 202611 offline service builds
+
+```sh
+docker build -f scripts/stmm.Dockerfile -t edk2-cix-stmm-qualification .
+make build-stmm-component STMM_COMPONENT_SERVICES=source \
+    STMM_COMPONENT_OUTPUT="$PWD/.worktrees/stmm-source-services"
+```
+
+The source selection links the source NOR/FVB, serial and version services and
+records their executable hashes in `build.json`. Use
+`STMM_COMPONENT_SERVICES=vendor` for the hybrid control, with
+`STMM_COMPONENT_VENDOR_RELEASE=1.2.4` (default) or `1.3.1` for its pinned
+vendor services. The output path must be new. Both selections produce an
+offline `BL32_AP_MM.fd` for the FF-A 1.2 bridge and report the actual compiler,
+container and component identities. The source selection is available for
+component qualification only. The signed full-image selectors retain their
+existing admission rules.
+
 ### Current qualification boundary
 
 Qualification must establish the exact OP-TEE-to-StandaloneMM
