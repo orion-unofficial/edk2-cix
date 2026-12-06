@@ -255,8 +255,11 @@ static TEE_Result tee_nor_init(void)
 
 	if (secure_nor)
 		spi_nor_register_w77(g_spi_nor);
-	else
-		spi_nor_register_normal(g_spi_nor);
+	else if (!spi_nor_register_normal(g_spi_nor)) {
+		free(g_spi_nor);
+		g_spi_nor = NULL;
+		return TEE_ERROR_STORAGE_NOT_AVAILABLE;
+	}
 
 	res = g_spi_nor->init(g_spi_nor);
 	if (res != TEE_SUCCESS)

@@ -24,14 +24,15 @@
 #define W25R64JW                0x17
 #define W25R128JW               0x18
 #define NOR_JEDEC_OFFSET        0x100000
+#define ORION_BOOT_FLASH_SIZE   0x800000U
 #define BANK_SIZE		0x1000000U
 #define WRITE_SECTION_SIZE      256
 #define ERASE_SECTION_SIZE       0x1000
 #define SPI_READY_TIMEOUT_US	80000U
 #define QSPI_FLASH_CONFIG       0x188800
 
-uint32_t nor_fs_offset = CFG_NOR_FS_OFFSET;
-uint32_t nor_fs_size = 0x200000;
+static uint32_t nor_fs_offset;
+static uint32_t nor_fs_size;
 
 static int spi_nor_reg(uint8_t reg, uint8_t *buf, size_t len,
 					   enum spi_mem_data_dir dir)
@@ -80,26 +81,41 @@ static inline int spi_nor_write_en(void)
 }
 
 
-/*
- * set secure storage offset and size, while init spi nor.
+/* The normal NOR filesystem uses three-byte addresses. Refuse any
+ * inherited placement that would wrap on the actual flash.
  */
-static int spi_nor_set_offset_by_jedec()
+static bool spi_nor_set_offset_by_jedec(void)
 {
-        uint8_t jedec_id[6];
-        spi_nor_read_jedec(jedec_id);
+	uint8_t jedec_id[3] = { 0 };
+	uint64_t offset = CFG_NOR_FS_OFFSET;
+	uint32_t size = 0x200000;
 
-        if(W25R64JW == jedec_id[2])
-	{
-                nor_fs_offset += NOR_JEDEC_OFFSET;
-		nor_fs_size = 0x100000;
+	if (spi_nor_read_jedec(jedec_id) || jedec_id[2] < 0x10 ||
+	    jedec_id[2] > 0x18)
+		return false;
+
+	if (jedec_id[2] == W25R64JW) {
+		offset += NOR_JEDEC_OFFSET;
+		size = 0x100000;
+	} else if (jedec_id[2] == W25R128JW) {
+		offset += 2 * NOR_JEDEC_OFFSET;
+		size = 0x800000;
 	}
-        else if(W25R128JW == jedec_id[2])
-	{
-                nor_fs_offset += 2 * NOR_JEDEC_OFFSET;
-		nor_fs_size = 0x800000;
-	}
+
+	if (offset < ORION_BOOT_FLASH_SIZE || offset > BIT64(jedec_id[2]) ||
+	    size > BIT64(jedec_id[2]) - offset ||
+	    offset % ERASE_SECTION_SIZE)
+		return false;
+
+	nor_fs_offset = offset;
+	nor_fs_size = size;
+	return true;
 }
 
+static bool spi_nor_fs_contains(uint32_t offset, uint32_t size)
+{
+	return size && offset < nor_fs_size && size <= nor_fs_size - offset;
+}
 
 /*
  * Check if device is ready.
@@ -161,6 +177,9 @@ int spi_nor_read(struct spi_nor *nor __unused, uint8_t *buffer, uint32_t offset,
 {
 	int ret = 0;
 	struct spi_mem_op read_op;
+
+	if (!spi_nor_fs_contains(offset, length))
+		return -1;
 
 	offset += nor_fs_offset;
 
@@ -238,6 +257,9 @@ int spi_nor_write(struct spi_nor *nor __unused, uint8_t *buffer, uint32_t offset
 	int ret = 0;
 	uint32_t to_write = 0;
 
+	if (!spi_nor_fs_contains(offset, length))
+		return -1;
+
 	offset += nor_fs_offset;
 	while (length)
 	{
@@ -300,7 +322,7 @@ int spi_nor_erase(struct spi_nor *nor __unused, uint32_t addr, uint32_t len)
 	int ret = 0;
 	uint32_t rem = len % (nor->erase_size);
 
-	if (rem)
+	if (rem || addr % nor->erase_size || !spi_nor_fs_contains(addr, len))
 		return -1;
 
 	addr += nor_fs_offset;
@@ -340,9 +362,10 @@ int spi_mem_exec_op(const struct spi_mem_op *op)
 	return 0;
 }
 
-void spi_nor_register_normal(struct spi_nor *nor)
+bool spi_nor_register_normal(struct spi_nor *nor)
 {
-	spi_nor_set_offset_by_jedec();
+	if (!spi_nor_set_offset_by_jedec())
+		return false;
 	nor->read_dummy = 1;
 	nor->is_secure = true;
 	nor->size = nor_fs_size;
@@ -353,5 +376,5 @@ void spi_nor_register_normal(struct spi_nor *nor)
 	nor->erase = spi_nor_erase;
 	nor->write = spi_nor_write;
 	nor->read = spi_nor_read;
-	return;
+	return true;
 }

@@ -138,7 +138,7 @@ struct spi_nor
 	int (*read)(struct spi_nor *nor __unused, uint8_t *buffer, uint32_t offset, uint32_t length);
 };
 
-void spi_nor_register_normal(struct spi_nor *nor);
+bool spi_nor_register_normal(struct spi_nor *nor);
 void spi_nor_register_w77(struct spi_nor *nor);
 
 int spi_mem_exec_op(const struct spi_mem_op *op);
