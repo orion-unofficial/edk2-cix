@@ -53,6 +53,11 @@ SE binaries. Link bits require the active FSP, the capture phase and
 matching DRAM MR22 for each active rank/channel. Preserve the original dump
 and its provenance. [CIX crash snapshot format](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_dst/se_crash_monitor/se_ddr.c)
 
+When a matching CDOB is supplied, the report compares the saved Inline mode
+fields with the declared active-channel mask. Complete coverage means every
+declared channel has a mode sample. Effective protection remains unknown
+without positive priming and protected-range evidence from the same boot.
+
 Run the decoder tests with
 `python3 -m unittest discover -s scripts -p test_inspect_ddr_config.py`.
 Optional `ORION_DDR_TEST_*` paths in the test module accept the exact retained

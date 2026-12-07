@@ -139,6 +139,20 @@ class DecoderTests(unittest.TestCase):
                 self.assertEqual(ddr.main(["--snapshot", str(path), "--snapshot-controller-type", "0"]), 1)
             self.assertIn("recognised SE identity", error.getvalue())
 
+    def test_inline_ecc_saved_state_cannot_attest_protection(self):
+        fields = {0: {"inline_mode": 3}, 1: {"inline_mode": None},
+                  2: {"inline_mode": 3}, 3: {"inline_mode": 0}}
+        for mask, expected in ((None, "unknown"), (0, "unknown"), (0x15, "unknown"),
+                               (0xf, "partial"), (0xd, "complete"), (0x5, "complete")):
+            with self.subTest(mask=mask):
+                cdob = None if mask is None else {"channel_mask": mask, "aggregate_ecc_type": 7}
+                result = ddr.inline_ecc_evidence(fields, cdob)
+                self.assertEqual(result["mode_coverage"], expected)
+                self.assertEqual(result["effective_protection"], "unknown")
+                self.assertEqual(result["observed_modes"], {0: 3, 2: 3, 3: 0})
+                self.assertEqual(result["missing_active_channel_modes"],
+                                 None if expected == "unknown" else [1] if expected == "partial" else [])
+
     def test_binary_snapshot_bounds(self):
         data = struct.pack("<8I", 2, 1, 0, 0x410, 0, 0x3000000, 0, 3)
         rows = ddr.parse_binary_snapshot(data)

@@ -277,6 +277,21 @@ def controller_candidates(channels: dict, register_type: int) -> dict:
     return result
 
 
+def inline_ecc_evidence(fields: dict[int, dict], cdob: dict | None) -> dict:
+    """Report coverage of saved mode fields without inferring effective protection."""
+    mask = cdob["channel_mask"] if cdob else None
+    active = [channel for channel in range(4) if mask & (1 << channel)] if mask and mask <= 0xf else None
+    modes = {channel: row["inline_mode"] for channel, row in fields.items() if row["inline_mode"] is not None}
+    missing = None if active is None else [channel for channel in active if channel not in modes]
+    return {
+        "active_channels_from_cdob": active,
+        "observed_modes": modes,
+        "missing_active_channel_modes": missing,
+        "mode_coverage": "unknown" if active is None else "partial" if missing else "complete",
+        "effective_protection": "unknown",
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
@@ -327,7 +342,9 @@ def main(argv: list[str] | None = None) -> int:
             if args.snapshot_controller_type is not None:
                 require(report.get("bl1", {}).get("se_generation", "unknown") != "unknown",
                         "controller field decoding requires a recognised SE identity from the same capture")
-                report["candidate_controller_fields"] = controller_candidates(snapshot, args.snapshot_controller_type)
+                fields = controller_candidates(snapshot, args.snapshot_controller_type)
+                report["candidate_controller_fields"] = fields
+                report["inline_ecc_evidence"] = inline_ecc_evidence(fields, report.get("cdob"))
         if args.capacity_gib:
             report["four_channel_orion_map_model"] = {
                 f"inline_{int(inline)}_mte_{int(mte)}": map_model(args.capacity_gib, inline, mte)
