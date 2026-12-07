@@ -207,7 +207,7 @@ def validate_source(report: dict, repo: Path, release: str, board: str, leaf: st
 
 
 def validate(output: Path, release: str, board: str, fixes: bool, experimental: bool,
-             cix_signed: bool = False, *, repo: Path = ROOT) -> dict:
+             cix_signed: bool = False, *, repo: Path = ROOT, source_sfh: bool = False) -> dict:
     version_target = release.removesuffix("-checkpoint") if release == NATIVE_STMM_CHECKPOINT_TARGET else release
     match = RELEASE.fullmatch(version_target)
     require(match is not None, f"expected a canonical Unofficial release target, got {release!r}")
@@ -220,6 +220,9 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     chain = evidence_path(output, "firmware-chain-validation.json")
     producer = evidence_path(output, "firmware-build-source.json")
     mode = "custom+fixes" if fixes else "custom"
+    require(not source_sfh or (board == "O6" and not cix_signed), "source SFH needs O6 vendor early boot")
+    if source_sfh:
+        mode += "+source_sfh"
     expected_parent = output / release / mode / board
     leaf = image.parent.name
     require(image.parent.parent == expected_parent and bool(re.fullmatch(r"RELEASE_[A-Z0-9]+", leaf)),

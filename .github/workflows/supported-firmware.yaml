@@ -9,6 +9,11 @@ on:
         required: false
         type: boolean
         default: false
+      sfh_qualification:
+        description: Qualify both pinned O6 SFH full-image releases and vendor controls without uploading images
+        required: false
+        type: boolean
+        default: false
       edk2_release:
         description: One EDK2 version across all Radxa releases (empty selects the primary matrix)
         required: false
@@ -71,6 +76,7 @@ jobs:
         id: matrix
         env:
           SOURCE_QUALITY_ONLY: ${{ inputs.source_quality_only }}
+          SFH_QUALIFICATION: ${{ inputs.sfh_qualification }}
           EDK2_SHARD: ${{ inputs.edk2_release }}
           BUILD_KEYS: ${{ inputs.build_keys }}
           SECURE_WORLD_CASES: ${{ inputs.secure_world_cases }}
@@ -80,7 +86,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${SOURCE_QUALITY_ONLY}" == true ]]; then
+          if [[ "${SOURCE_QUALITY_ONLY}" == true || "${SFH_QUALIFICATION}" == true ]]; then
             [[ "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]
             test -z "${EDK2_SHARD}${BUILD_KEYS}${SECURE_WORLD_CASES}${SECURE_WORLD_RECEIVER}"
           fi
@@ -274,12 +280,63 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  qualify-sfh:
+    name: SFH ${{ matrix.selection }} / Radxa ${{ matrix.radxa }} / O6
+    needs: matrix
+    if: ${{ inputs.sfh_qualification && !inputs.source_quality_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        radxa: ['1.2.4', '1.3.3']
+        selection: [vendor, source]
+    steps:
+      - name: Checkout the workflow commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Require the exact dispatch harness
+        run: bash scripts/check_qualification_harness.sh
+      - name: Fetch and verify required source refs
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
+          git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          make prepare-ci-source-refs WRITE=1
+      - name: Build and validate the full image in the runner
+        env:
+          RELEASE: edk2-202611/radxa-${{ matrix.radxa }}/unofficial
+          SFH: ${{ matrix.selection }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          make build CI_FIRMWARE_EVIDENCE=1 RELEASE="${RELEASE}" SFH="${SFH}" \
+            ARTEFACT_MODE=custom FIRMWARE_BOARD=O6 FIRMWARE_TARGET=RELEASE FIRMWARE_DISTRO=trixie \
+            ENABLE_FIRMWARE_FIXES=true ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
+            ENABLE_CORE_ORDER=cix DEBUG_VERBOSE=false CIX_RELEASE=
+          rustup toolchain install 1.85.1 --profile minimal
+          mkdir -p "${RUNNER_TEMP}/sfh-evidence"
+          RUSTUP_TOOLCHAIN=1.85.1 python3 scripts/qualify_sfh_build.py \
+            --output dist/build --release "${RELEASE}" --selection "${SFH}" \
+            --cache .cache/edk2-cix/firmware/sky1emu \
+            | tee "${RUNNER_TEMP}/sfh-evidence/qualification.json"
+      - name: Upload qualification receipt only
+        uses: actions/upload-artifact@v7
+        with:
+          name: sfh-${{ matrix.selection }}-${{ matrix.radxa }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/sfh-evidence/qualification.json
+          retention-days: 7
+          if-no-files-found: error
+
   firmware:
     name: >-
       ${{ matrix.release }} / ${{ matrix.board }} /
       fixes ${{ matrix.firmware_fixes }} / settings ${{ matrix.experimental }}
     needs: matrix
-    if: ${{ !inputs.source_quality_only && needs.matrix.outputs.secure_world == '[]' }}
+    if: ${{ !inputs.source_quality_only && !inputs.sfh_qualification && needs.matrix.outputs.secure_world == '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -364,7 +421,7 @@ jobs:
   cix-signed-1-2-4:
     needs: matrix
     if: >-
-      ${{ !inputs.source_quality_only && needs.matrix.outputs.secure_world == '[]' &&
+      ${{ !inputs.source_quality_only && !inputs.sfh_qualification && needs.matrix.outputs.secure_world == '[]' &&
           needs.matrix.outputs.controls != '[]' }}
     name: CIX-signed ${{ matrix.track }} EDK2 / Radxa 1.2.4 / O6
     runs-on: ubuntu-latest
