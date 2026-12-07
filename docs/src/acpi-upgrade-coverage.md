@@ -49,9 +49,16 @@ remain installed in that case. The guarded full profiles still require
 allowlisted native table hashes and the required EFI ACPI NVS descriptor.
 The dedicated xHCI supplement still requires a verified, selected replacement
 DSDT. Supplemental-only profiles have no general no-marker collision check.
+For example, the Radxa 1.3.3 / EDK2 202611 O6 fixes-enabled DSDT and
+the packaged supplements both define `\_SB.DSUP`, `\_SB.CI70` and
+`\_SB.MMHB`. Its fixes-disabled custom DSDT still defines an inactive
+`DSUP` object. The stock 1.3.3 O6 DSDT defines none of those objects.
+
 Use `acpi_table_upgrade=off` for fixes-enabled firmware when the matching
 consumer or successful veto publication cannot be established and packaged
-Orion upgrades are enabled.
+Orion upgrades are enabled. For fixes-disabled custom firmware, use the same
+manual control unless the selected packaged profile has been qualified
+against its native tables.
 
 ## Coverage with `ENABLE_FIRMWARE_FIXES=true`
 
