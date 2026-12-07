@@ -283,6 +283,16 @@ from the mirrored artifacts. O6N and other versions retain vendor SFH.
 The source component has passed offline payload and loader-model checks.
 Physical SFH, wake-up and suspend/resume qualification remains pending.
 
+## Compact full-image pilot
+
+`FIRMWARE_COMPACT=no-network-boot` disables the UEFI PXE and HTTP boot
+drivers on the custom O6 Radxa 1.3.3 / EDK2 202611 RELEASE full-image
+build with vendor trusted firmware and SFH. Local boot, the embedded
+Shell, the rest of the network stack and the flash layout are retained.
+The pilot writes to the separate `+compact-no-network-boot` output and
+does not mirror an OTA file. The default `FIRMWARE_COMPACT=off` retains
+network boot and is required for exact vendor replay.
+
 ## Opt-In Firmware Behaviour Changes
 
 These switches change what your built firmware exposes to the operating system

@@ -209,6 +209,7 @@ def mirror_raw_outputs(
     source_root, leaf = resolved
 
     source_sfh = "source_sfh" in artefact_mode.split("+")
+    compact = "compact-no-network-boot" in artefact_mode.split("+")
     if source_sfh:
         try:
             report = json.loads((source_root / "sfh-validation.json").read_text())
@@ -229,7 +230,7 @@ def mirror_raw_outputs(
     for relative_name in RAW_OUTPUTS:
         if relative_name == "sfh-validation.json" and not source_sfh:
             continue
-        if source_sfh and relative_name in {"cix_flash_ota.bin", "cix_flash_ota.bin.tmp"}:
+        if (source_sfh or compact) and relative_name in {"cix_flash_ota.bin", "cix_flash_ota.bin.tmp"}:
             continue
         if artefact_mode.split("+", 1)[0] == "custom" and relative_name in {"cix_flash_all.raw", "cix_flash_ota.bin.tmp"}:
             continue

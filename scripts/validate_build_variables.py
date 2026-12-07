@@ -118,11 +118,28 @@ def validate_sfh_selection(repo: Path, entry: dict, target: str, problems: list[
         problems.append("SFH=source requires the reviewed packaging hook in the selected checkpoint")
 
 
+def validate_compact_selection(repo: Path, entry: dict, target: str, problems: list[str]) -> None:
+    if env("FIRMWARE_COMPACT") != "no-network-boot":
+        return
+    if ((env("ARTEFACT_MODE") or "custom", env("FIRMWARE_BOARD") or "O6",
+         env("FIRMWARE_TARGET") or "RELEASE") != ("custom", "O6", "RELEASE")
+            or env("CIX_RELEASE") or (env("SFH") or "vendor") != "vendor"):
+        problems.append("compact firmware requires a custom O6 RELEASE build with vendor early boot and SFH")
+    if target not in {"build", "buildbox-firmware-build"}:
+        problems.append("compact firmware supports the full-image build target only")
+    if (not entry.get("unofficial_delta")
+            or (entry.get("edk2_release"), entry.get("radxa_release")) != ("edk2-stable202611", "1.3.3")):
+        problems.append("compact firmware is gated to the Radxa 1.3.3 / EDK2 202611 O6 pilot")
+    elif b"FIRMWARE_COMPACT=no-network-boot" not in show_file(repo, entry["source_ref"], "src/Makefile"):
+        problems.append("compact firmware requires the reviewed source recipe")
+
+
 def validate_release(repo: Path, problems: list[str], target: str = "") -> None:
     selected = env("RELEASE")
     try:
         _branch, entry = release_entry(repo, selected or None)
         validate_sfh_selection(repo, entry, target, problems)
+        validate_compact_selection(repo, entry, target, problems)
         if (env("ARTEFACT_MODE") or "custom") == "custom":
             validate_inputs(repo, entry)
             if env("CIX_RELEASE"):
@@ -308,6 +325,7 @@ def validate() -> None:
     if cix_release_raw and cix_release_raw.removeprefix("v") not in {"1.2", "unofficial"}:
         problems.append("CIX_RELEASE supports only 1.2 (or v1.2) or unofficial")
 
+    require_choice("FIRMWARE_COMPACT", env("FIRMWARE_COMPACT") or "off", {"off", "no-network-boot"}, problems)
     require_choice("SFH", env("SFH") or "vendor", {"vendor", "source"}, problems)
     require_choice("STMM", env("STMM"), {"vendor", "unofficial"}, problems)
     require_choice("STMM_SERVICES", env("STMM_SERVICES"), {"vendor", "source"}, problems)

@@ -8,7 +8,9 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from validate_build_variables import validate_cix_source, validate_feature_relationships, validate_sfh_selection
+from validate_build_variables import (
+    validate_cix_source, validate_compact_selection, validate_feature_relationships, validate_sfh_selection,
+)
 from reconstruction_common import ReconstructionError, active_unofficial_source_ref, release_entry, show_file, unofficial_source_ref
 
 
@@ -52,6 +54,38 @@ class ValidateBuildVariableTests(unittest.TestCase):
                 patch("validate_build_variables.show_file") as source:
             problems = []
             validate_sfh_selection(REPO_ROOT, {}, "install", problems)
+            self.assertEqual(problems, [])
+            source.assert_not_called()
+
+    def test_compact_requires_reviewed_full_o6_release(self) -> None:
+        entry = {
+            "edk2_release": "edk2-stable202611",
+            "radxa_release": "1.3.3",
+            "source_ref": "source/unofficial/1.3/current",
+            "unofficial_delta": True,
+        }
+        cases = (
+            ({}, {}, "buildbox-firmware-build", b"FIRMWARE_COMPACT=no-network-boot", ""),
+            ({"FIRMWARE_BOARD": "O6N"}, {}, "build", b"", "custom O6 RELEASE"),
+            ({"ARTEFACT_MODE": "upstream"}, {}, "build", b"", "custom O6 RELEASE"),
+            ({"SFH": "source"}, {}, "build", b"", "vendor early boot and SFH"),
+            ({"CIX_RELEASE": "unofficial"}, {}, "build", b"", "vendor early boot and SFH"),
+            ({}, {"radxa_release": "1.2.4"}, "build", b"", "Radxa 1.3.3"),
+            ({}, {}, "install", b"", "full-image build target"),
+            ({}, {}, "build", b"", "reviewed source recipe"),
+        )
+        for values, overrides, target, recipe, expected in cases:
+            with self.subTest(values=values, overrides=overrides, target=target):
+                with patch.dict(os.environ, {"FIRMWARE_COMPACT": "no-network-boot", **values}, clear=True), \
+                        patch("validate_build_variables.show_file", return_value=recipe):
+                    problems: list[str] = []
+                    validate_compact_selection(REPO_ROOT, entry | overrides, target, problems)
+                self.assertEqual(bool(problems), bool(expected))
+                self.assertIn(expected, " ".join(problems))
+
+        with patch.dict(os.environ, {}, clear=True), patch("validate_build_variables.show_file") as source:
+            problems = []
+            validate_compact_selection(REPO_ROOT, {}, "install", problems)
             self.assertEqual(problems, [])
             source.assert_not_called()
 
