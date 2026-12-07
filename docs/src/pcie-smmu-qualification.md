@@ -136,6 +136,19 @@ python3 scripts/diagnose_pcie_smmu.py --iort IORT.dat \
 python3 -m unittest discover -s scripts -p test_diagnose_pcie_smmu.py
 ```
 
+## Setup control
+
+With firmware fixes and experimental UEFI settings enabled, `PCIe SMMU`
+selects the PCIe IORT mapping. It defaults to enabled. In ACPI mode on Radxa
+1.3 it follows the global SMMU setting and is greyed out when global SMMU is
+disabled. Radxa 1.2 has no global SMMU Setup control. DT mode hides the PCIe
+setting. The versioned variable leaves the existing Setup layouts intact.
+Saving a changed value and leaving Setup requests a cold reset. Discarding
+the pending edit leaves the stored value and reset state unchanged.
+
+Disabling PCIe SMMU retains PCIe MSI routing and all non-PCIe mappings.
+The ordinary fixes-enabled image still needs the identical-endpoint test.
+
 ## Staged hardware gate
 
 First record exact board/revision, switch and endpoint IDs/revisions/firmware,

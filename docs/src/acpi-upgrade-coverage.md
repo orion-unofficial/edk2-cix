@@ -132,9 +132,10 @@ These checks cover token identity and initialisation order; they do not establis
 runtime CPU frequency or power behaviour on hardware. Corrected source selections
 need build qualification under their own source identities.
 
-The PCIe SMMU switch in the inspected source controls table generation. It is
-therefore too strong to claim that an initrd IORT replacement cannot expose the
-same node. Boot and DMA qualification are still required for that kernel path.
+The experimental PCIe SMMU setting selects the native IORT description. A
+kernel IORT replacement can reintroduce a mapping the firmware setting
+removed. Preserve the packaged-profile veto on fixes-enabled firmware.
+Boot and DMA qualification remain necessary for manually supplied replacements.
 Successful booting and SMMU enumeration do not establish correct behavior across
 all PCIe, suspend or GPU workloads.
 

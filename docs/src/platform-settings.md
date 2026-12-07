@@ -87,9 +87,13 @@ A stock 1.2.4, 1.3.2 or 1.3.3 installation can carry a two-byte `RadxaSetupVar`
 (UFS power and SCMI). An older stock release used the same name, GUID and
 length for CPU frequency and boost settings. Three-byte records have a
 similar conflict. The corrected initializer returns `EFI_COMPROMISED_DATA`
-and preserves the variable without installing its ready protocol. It upgrades
-the verified eight-byte Unofficial layout by retaining every saved byte and appending the vendor ACPI thermal default. The current
-nine-byte record needs no rewrite.
+and preserves the variable without installing its ready protocol. The ACPI
+consumer also rejects incompatible layouts and attributes and uses in-memory
+defaults without rewriting that record. A recognized record uses non-volatile
+and boot-service access attributes. The thermal-capable firmware upgrades the
+verified eight-byte Unofficial layout by retaining every saved byte and
+appending the vendor ACPI thermal default. A valid current record needs no
+rewrite.
 
 If initialization stops after an upgrade, retain the firmware identity and a
 backup of the variable with its name, GUID, attributes and raw bytes before

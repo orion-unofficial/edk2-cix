@@ -52,6 +52,11 @@ installed package versions on each architecture and publish the images to GHCR
 with their input provenance. Pin the resulting image digest in replay CI and
 require the stock byte comparisons before adopting a new digest.
 
+On Mondays at 04:23 UTC, `Deterministic replay` compares rolling Bookworm
+against the pinned replay for the selected vendor release and both boards.
+It archives the resolved environment, package inventory and strict comparison
+results. A rolling failure does not change the pinned production environment.
+
 The stable `Qualification summary` job reports the result of every gate and
 fails if any required gate failed. Branch protection should require that job,
 not a matrix child whose displayed name may change. A run qualifies the

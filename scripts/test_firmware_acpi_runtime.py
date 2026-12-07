@@ -19,11 +19,11 @@ def source(path):
     return repo_source(PREFIX + path)
 
 
-def repo_source(path):
+def repo_source(path, *, ref=None):
     local = os.environ.get('SOURCE_TEST_ROOT')
     if local:
         return (Path(local) / path).read_text()
-    ref = resolve_ref(ROOT, os.environ.get('SOURCE_TEST_REF', 'source/unofficial/1.3/current'))
+    ref = resolve_ref(ROOT, os.environ.get('SOURCE_TEST_REF', ref or 'source/unofficial/1.3/current'))
     for _ in range(8):
         entry = subprocess.check_output(['git', '-C', str(ROOT), 'ls-tree',
                                          ref, '--', path], text=True)
