@@ -14,9 +14,23 @@
 #include "Include/InterruptId.h"
 #include "CommonDefines.h"
 
+#ifdef ORION_IORT_NO_PCIE_SMMU
+#undef PCIE_SMMU_ENABLE
+#define PCIE_SMMU_ENABLE  0
+#define ORION_IORT_TABLE_SIGNATURE  SIGNATURE_32 ('P', 'I', 'O', 'R')
+#else
+#define ORION_IORT_TABLE_SIGNATURE  EFI_ACPI_6_2_IO_REMAPPING_TABLE_SIGNATURE
+#endif
+
+#ifdef ORION_IORT_NO_PCIE_SMMU
+#define ORION_IORT_HAS_PCIE_NODES  1
+#else
+#define ORION_IORT_HAS_PCIE_NODES  PCIE_SMMU_ENABLE
+#endif
+
 #define PMCG_COUNT       (PCIE_PMCG_ENABLE + MM_HUB_PMCG_ENABLE + SUB_SYSTEM_PMCG_ENABLE)
 #define MM_NODE_COUNT    (MM_HUB_SMMU_ENABLE + DPU_SMMU_ENABLE*10 + NPU_SMMU_ENABLE*1 + ISP_SMMU_ENABLE*1 + CSI_SMMU_ENABLE*2)
-#define IORT_NODE_COUNT  (PCIE_SMMU_ENABLE*3 + MM_NODE_COUNT + SUB_SYSTEM_SMMU_ENABLE*1 + RMR_GOP_ENABLE*1 + PMCG_COUNT)
+#define IORT_NODE_COUNT  (ORION_IORT_HAS_PCIE_NODES*2 + PCIE_SMMU_ENABLE + MM_NODE_COUNT + SUB_SYSTEM_SMMU_ENABLE*1 + RMR_GOP_ENABLE*1 + PMCG_COUNT)
 
 #define SKY1_IORT_SMMUV3_FLAGS  (EFI_ACPI_IORT_SMMUv3_FLAG_COHAC_OVERRIDE | (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) ? (2 << 1) : 0))
 
@@ -55,12 +69,14 @@ typedef struct {
 
 typedef struct {
   EFI_ACPI_6_0_IO_REMAPPING_TABLE             Header;
- #if PCIE_SMMU_ENABLE
+ #if ORION_IORT_HAS_PCIE_NODES
   ARM_EFI_ACPI_6_0_IO_REMAPPING_ITS_NODE      ItsNode;
+ #if PCIE_SMMU_ENABLE
   ARM_EFI_ACPI_6_0_IO_REMAPPING_SMMU3_NODE    PcieSmmuNode;
   #if PCIE_PMCG_ENABLE
   SKY1_EFI_ACPI_6_0_IO_REMAPPING_PMCG_NODE    PciePmcgNode;
   #endif
+ #endif
   ARM_EFI_ACPI_6_0_IO_REMAPPING_RC_NODE       RcNode;
  #endif
  #if MM_HUB_SMMU_ENABLE
@@ -139,7 +155,7 @@ ARM_EFI_ACPI_6_0_IO_REMAPPING_TABLE  Iort =
   {
     ARM_ACPI_HEADER   // EFI_ACPI_DESCRIPTION_HEADER
     (
-     EFI_ACPI_6_2_IO_REMAPPING_TABLE_SIGNATURE,
+     ORION_IORT_TABLE_SIGNATURE,
      ARM_EFI_ACPI_6_0_IO_REMAPPING_TABLE,
      EFI_ACPI_IO_REMAPPING_TABLE_REVISION_05
     ),
@@ -147,7 +163,7 @@ ARM_EFI_ACPI_6_0_IO_REMAPPING_TABLE  Iort =
     sizeof (EFI_ACPI_6_0_IO_REMAPPING_TABLE), // NodeOffset
     0,                                        // Reserved
   },
- #if PCIE_SMMU_ENABLE
+ #if ORION_IORT_HAS_PCIE_NODES
   // ItsNode
   {
     // EFI_ACPI_6_0_IO_REMAPPING_ITS_NODE
@@ -165,6 +181,7 @@ ARM_EFI_ACPI_6_0_IO_REMAPPING_TABLE  Iort =
     },
     0,      // GIC ITS Identifiers
   },
+ #if PCIE_SMMU_ENABLE
   // PcieSmmuNode
   {
     // EFI_ACPI_6_0_IO_REMAPPING_SMMU3_NODE
@@ -218,6 +235,7 @@ ARM_EFI_ACPI_6_0_IO_REMAPPING_TABLE  Iort =
     },
   },
   #endif
+ #endif
   // RcNode
   {
     //
@@ -237,7 +255,11 @@ ARM_EFI_ACPI_6_0_IO_REMAPPING_TABLE  Iort =
       0,                                 // Reserved
       EFI_ACPI_IORT_MEM_ACCESS_FLAGS_CPM |
       EFI_ACPI_IORT_MEM_ACCESS_FLAGS_DACS,      // MemoryAccessFlags
+#ifdef ORION_IORT_NO_PCIE_SMMU
+      0,                                       // AtsAttribute
+#else
       EFI_ACPI_IORT_ROOT_COMPLEX_ATS_SUPPORTED, // AtsAttribute
+#endif
       0x0,                                      // PciSegmentNumber
     },
     // EFI_ACPI_6_0_IO_REMAPPING_ID_TABLE
@@ -245,7 +267,11 @@ ARM_EFI_ACPI_6_0_IO_REMAPPING_TABLE  Iort =
       0x0000,                                                        // InputBase
       0xffff,                                                        // NumIds
       0x0000,                                                        // OutputBase
+ #if PCIE_SMMU_ENABLE
       OFFSET_OF (ARM_EFI_ACPI_6_0_IO_REMAPPING_TABLE, PcieSmmuNode), // OutputReference
+ #else
+      OFFSET_OF (ARM_EFI_ACPI_6_0_IO_REMAPPING_TABLE, ItsNode),      // MSI DeviceID
+ #endif
       0,                                                             // Flags
     }
   },
