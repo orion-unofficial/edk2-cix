@@ -110,8 +110,10 @@ MTE off should go from a 30 GiB low span plus 2 GiB high span to a
 28 GiB low span with Inline enabled. The firmware DMA ceiling, calculated
 as `0x80000000 + (A << 20) - 1`, goes from 0x87fffffff in the gap to
 0x77fffffff. Secure/shared and device reservations require independent
-checks. The ceiling alone cannot express them. SMBIOS Type 19 also
-advertises a linear span based on `TotalSize`. Use EFI for memory admission.
+checks. The ceiling alone cannot express them. Maintained fixes-enabled
+firmware reports separate low and high SMBIOS Type 19 ranges from CDOB
+`AvailableSize`, excluding the physical address hole. Use EFI for memory
+admission and verify the reported ranges against the actual board map.
 
 ## Hardware sequence
 

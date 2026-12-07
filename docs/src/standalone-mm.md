@@ -372,3 +372,10 @@ buildbox. Each exact embedded StandaloneMM payload also passed offline
 authenticated-variable and cold-persistence checks. The 1.2.4 reconstruction
 matched its release-specific vendor services in all 189 sampled interruption
 cases, including the same 40 inherited recovery failures.
+
+On 22 October 2026, an external O6 tester reported booting Radxa 1.3.1 on
+EDK2 202608 with `CIX_RELEASE=unofficial STMM=unofficial`, following build
+commit `51f68318c9` and StandaloneMM correction `0b9f807bf3`. The flashed
+image digest was unconfirmed. The kernel used `acpi=off efi=noruntime`.
+This is historical tester-reported boot evidence only. ACPI, EFI runtime
+variables and the shared 202611 implementation remain outside its scope.

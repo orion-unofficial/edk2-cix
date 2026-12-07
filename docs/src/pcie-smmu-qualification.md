@@ -144,6 +144,11 @@ image/config/module hashes and ordered patch inputs. Require effective IORT
 and a translated DMA domain, not identity/passthrough or missing IOMMU groups.
 Capture complete ancestry and both ends of **every** link.
 
+Include the ordinary fixes-enabled configuration with experimental settings
+disabled in the identical-endpoint case. Record each endpoint independently
+while both are active behind the same switch. Identical device IDs alone do
+not establish shared stream IDs.
+
 | Stage | Topology | Workload after idle/enumeration admission |
 | --- | --- | --- |
 | 1 | Each affected endpoint directly attached, one at a time | Read-only storage or network I/O individually |
