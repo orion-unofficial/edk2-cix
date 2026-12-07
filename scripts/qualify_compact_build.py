@@ -106,8 +106,8 @@ def compare(ordinary: dict, compact: dict) -> dict:
     require(set(x["ui_names"]) - NETWORK_BOOT == set(y["ui_names"]),
             "compact firmware has unexpected FFS changes")
     result = {key: x[key] - y[key] for key in ("fd_bytes", "compressed_bytes", "signed_bl33_bytes")}
-    require(result["compressed_bytes"] > 0 and result["signed_bl33_bytes"] >= 0,
-            "compact profile grew the signed firmware or failed to reduce the compressed payload")
+    require(result["compressed_bytes"] > 0 and result["signed_bl33_bytes"] > 0,
+            "compact profile must reduce both the signed BL33 and compressed payload")
     return result
 
 

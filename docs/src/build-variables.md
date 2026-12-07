@@ -288,7 +288,9 @@ Physical SFH, wake-up and suspend/resume qualification remains pending.
 `FIRMWARE_COMPACT=no-network-boot` disables the UEFI PXE and HTTP boot
 drivers on the custom O6 Radxa 1.3.3 / EDK2 202611 RELEASE full-image
 build with vendor trusted firmware and SFH, and experimental settings off.
-Local boot, the embedded Shell, the rest of the network stack and the flash layout are retained.
+Local boot, the embedded Shell, the rest of the network stack and the flash
+layout are retained. The FD is fitted to the measured compressed volume before
+signing, within the existing flash and RAM bounds.
 The pilot writes to the separate `+compact-no-network-boot` output and
 does not mirror an OTA file. The default `FIRMWARE_COMPACT=off` retains
 network boot and is required for exact vendor replay.

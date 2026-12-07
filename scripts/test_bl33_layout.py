@@ -12,6 +12,7 @@ import unittest
 
 from bl33_layout import limits, prepare, select
 from build_bl33 import build, required_size, resize_fdf
+from build_compact_bl33 import fit
 from debug_build_policy import fd_size
 from firmware_chain import ChainError
 from reconstruction_common import unofficial_firmware_refs, show_file
@@ -162,6 +163,28 @@ print('built')
             self.assertEqual([row["fd_size"] for row in attempts], [0x1F4000, 0x202000])
             with self.assertRaisesRegex(ValueError, "supported flash space"):
                 build([sys.executable, str(fake)], fdf, "RELEASE", root, 0x200000)
+
+    def test_compact_probe_measures_and_never_grows_to_the_original_size(self):
+        with tempfile.TemporaryDirectory(prefix="bl33-compact-") as directory:
+            root = Path(directory)
+            fdf = root / "O6.fdf"
+            text = source_fdf(ROOT, "source/unofficial/1.3.1/edk2-stable202608", "O6")
+            fdf.write_text(text)
+            fake = root / "build.py"
+            fake.write_text('''import sys
+from pathlib import Path
+[input_file] = [arg for prev, arg in zip(sys.argv, sys.argv[1:]) if prev == '-f']
+fdf = Path(input_file).read_text()
+if '0x1c0000' in fdf:
+ print('FVMAIN_COMPACT.inf')
+ print('the required fv image size 0x1daa32 exceeds the set fv image size 0x1c0000')
+ sys.exit(2)
+assert '0x1db000' in fdf
+''')
+            self.assertEqual(fit([sys.executable, str(fake)], fdf, root, 0x3fa000), 0)
+            self.assertEqual(fdf.read_text(), text)
+            with self.assertRaisesRegex(ValueError, "supported flash space"):
+                fit([sys.executable, str(fake)], fdf, root, 0x1da000)
 
     def test_dependency_audit_preserves_dynamic_and_all_level_caveat(self):
         with tempfile.TemporaryDirectory(prefix="debug-sites-") as directory:
