@@ -727,6 +727,7 @@ mirror_status_to_container_logs "Ensuring ${dep_profile} build dependencies are 
 runtime_exec_command 1 \
     -e "EDK2_CIX_VERBOSE=${verbose}" \
     -e "EDK2_CIX_ACPICA_CACHE_ROOT=${container_tmpdir}/acpica" \
+    -e "EDK2_CIX_SOURCE_SFH=${EDK2_CIX_SOURCE_SFH:-0}" \
     -w "$workspace_path" \
     -- \
     bash /build-infra/scripts/ensure_build_deps.sh --profile "$dep_profile"

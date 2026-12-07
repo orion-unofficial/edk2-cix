@@ -298,6 +298,9 @@ packaging_packages=(
 )
 
 required_packages=("${common_packages[@]}")
+if [[ "${EDK2_CIX_SOURCE_SFH:-0}" == 1 ]]; then
+    required_packages+=(gcc-arm-none-eabi binutils-arm-none-eabi)
+fi
 if [[ "$dep_profile" == "packaging" ]]; then
     required_packages+=("${packaging_packages[@]}")
 fi

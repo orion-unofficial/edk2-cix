@@ -101,10 +101,28 @@ def require_uint32(name: str, value: str, problems: list[str]) -> None:
         problems.append(f"{name} must fit in an unsigned 32-bit value; got: {value}")
 
 
-def validate_release(repo: Path, problems: list[str]) -> None:
+def validate_sfh_selection(repo: Path, entry: dict, target: str, problems: list[str]) -> None:
+    if env("SFH") != "source":
+        return
+    if (env("ARTEFACT_MODE") or "custom") != "custom" or (env("FIRMWARE_BOARD") or "O6") != "O6":
+        problems.append("SFH=source requires ARTEFACT_MODE=custom and FIRMWARE_BOARD=O6")
+    if (env("FIRMWARE_TARGET") or "RELEASE") != "RELEASE" or env("CIX_RELEASE"):
+        problems.append("SFH=source requires a RELEASE image with the vendor early boot")
+    if target not in {"build", "buildbox-firmware-build"}:
+        problems.append("SFH=source supports the full-image build target only")
+    if not entry.get("unofficial_delta") or (entry.get("edk2_release"), entry.get("radxa_release")) not in {
+        ("edk2-stable202611", "1.2.4"), ("edk2-stable202611", "1.3.3")
+    }:
+        problems.append("SFH=source requires maintained Radxa 1.2.4 or 1.3.3 with EDK2 202611")
+    elif b"SFH_PAYLOAD_SHA256" not in show_file(repo, entry["source_ref"], "src/Makefile"):
+        problems.append("SFH=source requires the reviewed packaging hook in the selected checkpoint")
+
+
+def validate_release(repo: Path, problems: list[str], target: str = "") -> None:
     selected = env("RELEASE")
     try:
         _branch, entry = release_entry(repo, selected or None)
+        validate_sfh_selection(repo, entry, target, problems)
         if (env("ARTEFACT_MODE") or "custom") == "custom":
             validate_inputs(repo, entry)
             if env("CIX_RELEASE"):
@@ -290,6 +308,7 @@ def validate() -> None:
     if cix_release_raw and cix_release_raw.removeprefix("v") not in {"1.2", "unofficial"}:
         problems.append("CIX_RELEASE supports only 1.2 (or v1.2) or unofficial")
 
+    require_choice("SFH", env("SFH") or "vendor", {"vendor", "source"}, problems)
     require_choice("STMM", env("STMM"), {"vendor", "unofficial"}, problems)
     require_choice("STMM_SERVICES", env("STMM_SERVICES"), {"vendor", "source"}, problems)
     if env("STMM_SERVICES") == "source" and env("STMM") != "unofficial":
@@ -325,7 +344,7 @@ def validate() -> None:
     # Source-target resolution can be noticeably slower than checking simple
     # environment values, so report obvious user input errors before doing it.
     if not problems:
-        validate_release(repo, problems)
+        validate_release(repo, problems, args.target)
         validate_signing_cert_source(repo, problems)
         validate_feature_relationships(repo, problems)
 

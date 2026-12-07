@@ -8,7 +8,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from validate_build_variables import validate_cix_source, validate_feature_relationships
+from validate_build_variables import validate_cix_source, validate_feature_relationships, validate_sfh_selection
 from reconstruction_common import ReconstructionError, active_unofficial_source_ref, release_entry, show_file, unofficial_source_ref
 
 
@@ -16,6 +16,45 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 class ValidateBuildVariableTests(unittest.TestCase):
+    def test_source_sfh_requires_reviewed_full_o6_release(self) -> None:
+        entry = {
+            "edk2_release": "edk2-stable202611",
+            "radxa_release": "1.3.3",
+            "source_ref": "source/unofficial/1.3/current",
+            "unofficial_delta": True,
+        }
+        cases = (
+            ({}, {}, "buildbox-firmware-build", ""),
+            ({}, {"radxa_release": "1.2.4"}, "build", ""),
+            ({"ARTEFACT_MODE": "upstream"}, {}, "build", "ARTEFACT_MODE"),
+            ({"FIRMWARE_BOARD": "O6N"}, {}, "build", "FIRMWARE_BOARD"),
+            ({"FIRMWARE_TARGET": "DEBUG"}, {}, "build", "RELEASE"),
+            ({"CIX_RELEASE": "unofficial"}, {}, "build", "vendor early boot"),
+            ({}, {}, "install", "full-image build target"),
+            ({}, {"radxa_release": "1.3.2"}, "build", "maintained Radxa"),
+            ({}, {"edk2_release": "edk2-stable202608"}, "build", "maintained Radxa"),
+            ({}, {"unofficial_delta": False}, "build", "maintained Radxa"),
+        )
+        for options, overrides, target, expected in cases:
+            with self.subTest(options=options, overrides=overrides, target=target):
+                with patch.dict(os.environ, {"SFH": "source", **options}, clear=True), \
+                        patch("validate_build_variables.show_file", return_value=b"SFH_PAYLOAD_SHA256"):
+                    problems: list[str] = []
+                    validate_sfh_selection(REPO_ROOT, entry | overrides, target, problems)
+                self.assertEqual(len(problems), int(bool(expected)))
+                self.assertIn(expected, " ".join(problems))
+        with patch.dict(os.environ, {"SFH": "source"}, clear=True), \
+                patch("validate_build_variables.show_file", return_value=b""):
+            problems = []
+            validate_sfh_selection(REPO_ROOT, entry, "build", problems)
+            self.assertIn("reviewed packaging hook", problems[0])
+        with patch.dict(os.environ, {"SFH": "vendor"}, clear=True), \
+                patch("validate_build_variables.show_file") as source:
+            problems = []
+            validate_sfh_selection(REPO_ROOT, {}, "install", problems)
+            self.assertEqual(problems, [])
+            source.assert_not_called()
+
     def test_retired_conventional_order_fails_before_source_resolution(self) -> None:
         result = subprocess.run([sys.executable, str(REPO_ROOT / 'scripts/validate_build_variables.py')],
                                 env={**os.environ, 'ENABLE_CORE_ORDER': 'conventional'},

@@ -43,6 +43,7 @@ RAW_OUTPUTS = (
     "cix_flash_all.raw",
     "cix_flash_ota.bin",
     "cix_flash_ota.bin.tmp",
+    "sfh-validation.json",
     "Firmwares/bootloader3.img",
     "Firmwares/csu_pm_config.bin",
     "Firmwares/memory_config.bin",
@@ -206,6 +207,11 @@ def mirror_raw_outputs(
     if resolved is None:
         return copied
     source_root, leaf = resolved
+
+    if "source_sfh" in artefact_mode.split("+"):
+        for name in ("cix_flash_all.bin", "sfh-validation.json"):
+            if not (source_root / name).is_file():
+                raise ReconstructionError(f"source SFH build did not produce {name}")
 
     destination_root = dist_root / "build"
     for component in safe_path_components(release):
