@@ -208,10 +208,15 @@ def mirror_raw_outputs(
         return copied
     source_root, leaf = resolved
 
-    if "source_sfh" in artefact_mode.split("+"):
-        for name in ("cix_flash_all.bin", "sfh-validation.json"):
-            if not (source_root / name).is_file():
-                raise ReconstructionError(f"source SFH build did not produce {name}")
+    source_sfh = "source_sfh" in artefact_mode.split("+")
+    if source_sfh:
+        try:
+            report = json.loads((source_root / "sfh-validation.json").read_text())
+            image_digest = hashlib.sha256((source_root / "cix_flash_all.bin").read_bytes()).hexdigest()
+        except (OSError, ValueError) as error:
+            raise ReconstructionError(f"cannot verify source SFH output: {error}") from error
+        if not isinstance(report, dict) or report.get("image_sha256") != image_digest:
+            raise ReconstructionError("source SFH receipt does not match the full SPI image")
 
     destination_root = dist_root / "build"
     for component in safe_path_components(release):
@@ -222,6 +227,10 @@ def mirror_raw_outputs(
         shutil.rmtree(destination_root)
 
     for relative_name in RAW_OUTPUTS:
+        if relative_name == "sfh-validation.json" and not source_sfh:
+            continue
+        if source_sfh and relative_name in {"cix_flash_ota.bin", "cix_flash_ota.bin.tmp"}:
+            continue
         if artefact_mode.split("+", 1)[0] == "custom" and relative_name in {"cix_flash_all.raw", "cix_flash_ota.bin.tmp"}:
             continue
         if artefact_mode.split("+", 1)[0] != "custom" and relative_name.startswith("firmware-rebuild."):

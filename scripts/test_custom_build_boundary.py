@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Keep new build safeguards and provenance out of upstream replay."""
+from hashlib import sha256
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -7,6 +9,7 @@ import tempfile
 import unittest
 
 from mirror_build_outputs import mirror_raw_outputs
+from reconstruction_common import ReconstructionError
 from test_firmware_build_recipe import source
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,6 +63,31 @@ class CustomBoundaryTests(unittest.TestCase):
                     self.assertNotIn('cix_flash_all.raw', names)
                     self.assertNotIn('cix_flash_ota.bin.tmp', names)
                     self.assertIn('firmware-rebuild.txt', names)
+
+    def test_source_sfh_mirror_is_bound_to_full_image_and_keeps_vendor_ota(self):
+        with tempfile.TemporaryDirectory(prefix='mirror-sfh-') as tmp:
+            root = Path(tmp)
+            worktree = root / 'source'
+            dist = root / 'dist'
+            build = worktree / 'src/Build/O6/RELEASE_GCC'
+            build.mkdir(parents=True)
+            image = b'compiled full image'
+            (build / 'cix_flash_all.bin').write_bytes(image)
+            (build / 'cix_flash_ota.bin').write_bytes(b'vendor OTA')
+            report = build / 'sfh-validation.json'
+            report.write_text(json.dumps({'image_sha256': sha256(image).hexdigest()}))
+
+            source_outputs = mirror_raw_outputs(worktree, dist, 'release', 'custom+source_sfh', 'O6', 'RELEASE')
+            self.assertEqual({path.name for path in source_outputs}, {'cix_flash_all.bin', 'sfh-validation.json'})
+
+            vendor_outputs = mirror_raw_outputs(worktree, dist, 'release', 'custom', 'O6', 'RELEASE')
+            self.assertEqual({path.name for path in vendor_outputs}, {'cix_flash_all.bin', 'cix_flash_ota.bin'})
+
+            (build / 'cix_flash_all.bin').write_bytes(b'new image with stale receipt')
+            with self.assertRaisesRegex(ReconstructionError, 'receipt does not match'):
+                mirror_raw_outputs(worktree, dist, 'release', 'custom+source_sfh', 'O6', 'RELEASE')
+            output, = (path for path in source_outputs if path.name == 'cix_flash_all.bin')
+            self.assertEqual(output.read_bytes(), image)
 
 
 if __name__ == '__main__':

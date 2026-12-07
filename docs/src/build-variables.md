@@ -270,6 +270,19 @@ lineage; it does not itself enable source-built trusted components.
 qualification; eFuse, rollback state and runtime compatibility are not
 observable by the offline validator.
 
+## Sensor fusion hub selection
+
+`SFH=vendor` is the default and is required for exact vendor replay.
+`SFH=source` is an experimental full SPI image build for O6 RELEASE on
+Radxa 1.2.4 or 1.3.3 with EDK2 202611. It retains vendor early boot and
+requires `CIX_RELEASE` to be empty. The source build publishes the full
+image and its digest-bound SFH receipt under `+source_sfh`. The vendor
+OTA format does not carry SFH, so the source option omits OTA output
+from the mirrored artifacts. O6N and other versions retain vendor SFH.
+
+The source component has passed offline payload and loader-model checks.
+Physical SFH, wake-up and suspend/resume qualification remains pending.
+
 ## Opt-In Firmware Behaviour Changes
 
 These switches change what your built firmware exposes to the operating system
