@@ -64,6 +64,22 @@ class CustomBoundaryTests(unittest.TestCase):
                     self.assertNotIn('cix_flash_ota.bin.tmp', names)
                     self.assertIn('firmware-rebuild.txt', names)
 
+    def test_compact_mirror_has_separate_full_image_and_no_ota(self):
+        with tempfile.TemporaryDirectory(prefix='mirror-compact-') as tmp:
+            root = Path(tmp)
+            worktree = root / 'source'
+            dist = root / 'dist'
+            build = worktree / 'src/Build/O6/RELEASE_GCC'
+            build.mkdir(parents=True)
+            (build / 'cix_flash_all.bin').write_bytes(b'full image')
+            (build / 'cix_flash_ota.bin').write_bytes(b'OTA')
+            mode = 'custom+fixes+compact-no-network-boot'
+            compact, = mirror_raw_outputs(worktree, dist, 'release', mode, 'O6', 'RELEASE')
+            self.assertEqual(compact.name, 'cix_flash_all.bin')
+            ordinary = mirror_raw_outputs(worktree, dist, 'release', 'custom+fixes', 'O6', 'RELEASE')
+            self.assertEqual({path.name for path in ordinary}, {'cix_flash_all.bin', 'cix_flash_ota.bin'})
+            self.assertNotEqual(compact.parent, ordinary[0].parent)
+
     def test_source_sfh_mirror_is_bound_to_full_image_and_keeps_vendor_ota(self):
         with tempfile.TemporaryDirectory(prefix='mirror-sfh-') as tmp:
             root = Path(tmp)
