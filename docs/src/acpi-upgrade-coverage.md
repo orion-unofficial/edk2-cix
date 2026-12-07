@@ -33,15 +33,25 @@ tables have been installed and the boot is using ACPI. Its 16-byte
 `EfiRuntimeServicesData` record contains little-endian version
 (`u32`, 1), size (`u32`, 16) and flags (`u64`, 1).
 
-A matching kernel treats presence of this GUID as a veto for the entire
-built-in Orion ACPI upgrade archive. The kernel decides from GUID presence
-alone, including when the record is unknown or invalid. Absence preserves the
-kernel's existing admission policy, including the full-profile native table
-and NVS checks. The marker conveys native table ownership. Feature containment
-still requires independent comparison. Explicit external ACPI override mode
-and the existing manual recovery controls remain available.
-On older kernels, use `acpi_table_upgrade=off` to suppress packaged
-upgrades when booting fixes-enabled firmware.
+This GUID permanently vetoes automatic application of the entire built-in
+Orion ACPI upgrade archive. The kernel uses presence alone, without reading the
+payload. Unknown, unsupported and malformed versions still veto. Future
+versions under this GUID must preserve that meaning. Capability negotiation
+with different semantics requires a compatible extension or a separate GUID.
+The veto conveys native table ownership. Feature containment still requires
+independent comparison. Explicit external ACPI override mode and manual
+recovery controls remain available.
+
+Absence preserves the existing admission policy for stock and fixes-disabled
+firmware. The producer can also leave the GUID absent if allocating its
+record or installing the configuration table fails. Corrected native tables
+remain installed in that case. The guarded full profiles still require
+allowlisted native table hashes and the required EFI ACPI NVS descriptor.
+The dedicated xHCI supplement still requires a verified, selected replacement
+DSDT. Supplemental-only profiles have no general no-marker collision check.
+Use `acpi_table_upgrade=off` for fixes-enabled firmware when the matching
+consumer or successful veto publication cannot be established and packaged
+Orion upgrades are enabled.
 
 ## Coverage with `ENABLE_FIRMWARE_FIXES=true`
 

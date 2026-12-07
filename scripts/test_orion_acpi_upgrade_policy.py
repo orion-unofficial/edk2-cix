@@ -18,7 +18,7 @@ class OrionAcpiUpgradePolicyTests(unittest.TestCase):
             protocols = metadata.partition("[Protocols]")[2].split("\n[", 1)[0]
             self.assertNotIn("gEdkiiPlatformHasAcpiGuid", protocols)
 
-    def test_marker_requires_installed_native_acpi_and_fixes(self):
+    def test_permanent_veto_requires_current_native_acpi_and_reports_no_veto_on_failure(self):
         source = repo_source(
             "custom/overlay/edk2-platforms/Platform/Radxa/Drivers/"
             "AcpiPlatformDxe/AcpiPlatformDxe.c"
@@ -33,7 +33,7 @@ class OrionAcpiUpgradePolicyTests(unittest.TestCase):
 typedef int BOOLEAN;
 typedef struct { UINT32 A; uint16_t B, C; UINT8 D[8]; } EFI_GUID;
 static EFI_GUID gEdkiiPlatformHasAcpiGuid, gEfiAcpi20TableGuid;
-static int has_protocol, has_rsdp, allow_alloc, allow_install;
+static int has_protocol, has_rsdp, rsdp_error, allow_alloc, allow_install;
 static int pool_calls, install_calls, free_calls;
 static void *published;
 
@@ -47,7 +47,7 @@ static int EfiGetSystemConfigurationTable(EFI_GUID *guid, void **table)
 {
   assert(guid == &gEfiAcpi20TableGuid);
   *table = has_rsdp ? table : NULL;
-  return 0;
+  return rsdp_error;
 }
 
 static int allocate(int kind, size_t length, void **out)
@@ -95,6 +95,11 @@ int main(void)
     assert(pool_calls == (enabled == 15));
     assert(install_calls == 0 && free_calls == 0 && !published);
   }
+  rsdp_error = 1;
+  PublishOrionAcpiUpgradePolicy();
+  assert(pool_calls == 1 && install_calls == 0 && free_calls == 0 && !published);
+  rsdp_error = 0;
+  // A failed install must leave the GUID absent and free the unpublished record.
   allow_alloc = 1;
   PublishOrionAcpiUpgradePolicy();
   assert(pool_calls == 2 && install_calls == 1 && free_calls == 1 && !published);
