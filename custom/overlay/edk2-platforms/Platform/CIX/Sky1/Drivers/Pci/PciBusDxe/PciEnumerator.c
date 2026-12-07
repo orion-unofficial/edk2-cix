@@ -312,7 +312,12 @@ ProcessOptionRom (
       ProcessOptionRom (Temp, RomBase, MaxLength);
     }
 
-    if ((Temp->RomSize != 0) && (Temp->RomSize <= MaxLength)) {
+    // The MegaRAID SAS 9361-8i Option ROM is excluded on this platform.
+    // Keep resource enumeration and the loading of other PCI devices unchanged.
+    if ((Temp->RomSize != 0) && (Temp->RomSize <= MaxLength) &&
+        (!FixedPcdGetBool (PcdCustomFirmwareFixesEnable) ||
+         (Temp->Pci.Hdr.VendorId != 0x1000) || (Temp->Pci.Hdr.DeviceId != 0x005D)))
+    {
       if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable)) {
         IsBadDev = FALSE;
       }
