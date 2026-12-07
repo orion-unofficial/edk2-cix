@@ -46,6 +46,7 @@ RadxaSetupVariableInitDxeEntry (
   EFI_STATUS        Status = EFI_SUCCESS;
   UINTN             VarSize;
   RADXA_SETUP_DATA  RadxaSetupVar;
+  UINT32            Attributes;
 
   VarSize = sizeof (RADXA_SETUP_DATA);
   ZeroMem (&RadxaSetupVar, sizeof (RadxaSetupVar));
@@ -54,7 +55,7 @@ RadxaSetupVariableInitDxeEntry (
   Status = gRT->GetVariable (
                   RADXA_SETUP_VAR,
                   &gRadxaSetupVariableGuid,
-                  NULL,
+                  &Attributes,
                   &VarSize,
                   &RadxaSetupVar
                   );
@@ -64,21 +65,24 @@ RadxaSetupVariableInitDxeEntry (
     return Status;
   }
 
+  if (!EFI_ERROR (Status) &&
+      (Attributes != RADXA_SETUP_VAR_ATTRIBUTES ||
+       !RADXA_SETUP_LAYOUT_SUPPORTED (VarSize)))
+  {
+    // Preserve unknown or incompatible stored preferences without consuming them.
+    return EFI_COMPROMISED_DATA;
+  }
+
   if (Status == EFI_NOT_FOUND) {
     ZeroMem (&RadxaSetupVar, sizeof (RadxaSetupVar));
     ApplyBoardDeviceModelDefaults (&RadxaSetupVar);
-  } else if ((VarSize != sizeof (RadxaSetupVar)) &&
-             (VarSize != OFFSET_OF (RADXA_SETUP_DATA, ThermalPowerModel))) {
-    // Older two- and three-byte schemas reused this GUID and name for
-    // incompatible settings. Only the full pre-thermal layout is unambiguous.
-    return EFI_COMPROMISED_DATA;
   }
 
   if ((Status == EFI_NOT_FOUND) || (VarSize != sizeof (RadxaSetupVar))) {
     Status = gRT->SetVariable (
                     RADXA_SETUP_VAR,
                     &gRadxaSetupVariableGuid,
-                    EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS,
+                    RADXA_SETUP_VAR_ATTRIBUTES,
                     sizeof (RadxaSetupVar),
                     &RadxaSetupVar
                     );
