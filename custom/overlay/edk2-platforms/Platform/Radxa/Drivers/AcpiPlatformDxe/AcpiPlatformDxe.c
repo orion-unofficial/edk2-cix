@@ -109,6 +109,7 @@ AcpiHookFunctionOnReadyToBoot (
   UINT8               BoardId;
   RADXA_SETUP_DATA    RadxaSetupVar;
   UINTN               VarSize;
+  UINT32              Attributes;
 
   DEBUG ((DEBUG_INFO, "Enter %a\n", __func__));
 
@@ -120,11 +121,14 @@ AcpiHookFunctionOnReadyToBoot (
   Status = gRT->GetVariable (
                   RADXA_SETUP_VAR,
                   &gRadxaSetupVariableGuid,
-                  NULL,
+                  &Attributes,
                   &VarSize,
                   &RadxaSetupVar
                   );
-  if (EFI_ERROR (Status) || (VarSize < OFFSET_OF (RADXA_SETUP_DATA, PcieDeviceModel))) {
+  if (EFI_ERROR (Status) ||
+      (Attributes != RADXA_SETUP_VAR_ATTRIBUTES ||
+       !RADXA_SETUP_LAYOUT_SUPPORTED (VarSize)))
+  {
     ZeroMem (&RadxaSetupVar, sizeof (RadxaSetupVar));
     if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable)) {
       ApplyBoardDeviceModelDefaults (&RadxaSetupVar);
