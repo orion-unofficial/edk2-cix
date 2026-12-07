@@ -1,0 +1,1 @@
+../../../../../../../overlay/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/CommonDefines.h
