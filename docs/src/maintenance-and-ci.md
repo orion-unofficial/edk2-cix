@@ -55,7 +55,7 @@ require the stock byte comparisons before adopting a new digest.
 On Mondays at 04:23 UTC, `Deterministic replay` compares rolling Bookworm
 against the pinned replay for the selected vendor release and both boards.
 It archives the resolved environment, package inventory and strict comparison
-results. A rolling failure does not change the pinned production environment.
+results. The pinned production environment stays in use after a rolling failure.
 
 The stable `Qualification summary` job reports the result of every gate and
 fails if any required gate failed. Branch protection should require that job,

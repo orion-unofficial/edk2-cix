@@ -35,11 +35,12 @@ tables have been installed and the boot is using ACPI. Its 16-byte
 (`u32`, 1), size (`u32`, 16) and flags (`u64`, 1).
 
 A matching kernel treats presence of this GUID as a veto for the entire
-built-in Orion ACPI upgrade archive. It does not need to read the pointer;
-even an unknown or invalid record requests the veto. Absence preserves the
+built-in Orion ACPI upgrade archive. The kernel decides from GUID presence
+alone, including when the record is unknown or invalid. Absence preserves the
 kernel's existing admission policy, including the full-profile native table
-and NVS checks. The marker does not assert feature parity. Explicit external
-ACPI override mode and the existing manual recovery controls remain separate.
+and NVS checks. The marker conveys native table ownership. Feature containment
+still requires independent comparison. Explicit external ACPI override mode
+and the existing manual recovery controls remain available.
 On older kernels, use `acpi_table_upgrade=off` to suppress packaged
 upgrades when booting fixes-enabled firmware.
 

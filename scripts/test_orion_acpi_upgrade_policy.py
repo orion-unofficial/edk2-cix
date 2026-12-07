@@ -6,6 +6,18 @@ from test_firmware_acpi_runtime import PREAMBLE, execute, repo_source
 
 
 class OrionAcpiUpgradePolicyTests(unittest.TestCase):
+    def test_platform_acpi_selector_is_declared_as_an_edk2_guid(self):
+        inf = repo_source(
+            "custom/overlay/edk2-platforms/Platform/Radxa/Drivers/"
+            "AcpiPlatformDxe/AcpiPlatformDxe.inf"
+        )
+        dec = repo_source("src/edk2/MdeModulePkg/MdeModulePkg.dec")
+        for metadata in (inf, dec):
+            section = metadata.partition("[Guids]")[2].split("\n[", 1)[0]
+            self.assertIn("gEdkiiPlatformHasAcpiGuid", section)
+            protocols = metadata.partition("[Protocols]")[2].split("\n[", 1)[0]
+            self.assertNotIn("gEdkiiPlatformHasAcpiGuid", protocols)
+
     def test_marker_requires_installed_native_acpi_and_fixes(self):
         source = repo_source(
             "custom/overlay/edk2-platforms/Platform/Radxa/Drivers/"
