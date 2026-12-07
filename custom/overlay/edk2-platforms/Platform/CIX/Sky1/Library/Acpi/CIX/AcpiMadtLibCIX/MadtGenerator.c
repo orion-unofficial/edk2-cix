@@ -228,7 +228,7 @@ AddGICCList (
 #ifdef ENABLE_CORE_ORDER_PERFORMANCE
   // Preserve processor identity; only the MADT enumeration order changes.
   STATIC CONST UINT8      CoreOrder[PLAT_CPU_COUNT] = {
-    10, 11, 8, 9, 6, 7, 4, 5, 0, 1, 2, 3
+    10, 11, 8, 9, 4, 5, 6, 7, 0, 1, 2, 3
   };
   CONST CM_ARM_GICC_INFO  *CoreInfo[PLAT_CPU_COUNT] = { NULL };
   UINT32                 BootCoreId;
