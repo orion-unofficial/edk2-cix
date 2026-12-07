@@ -37,9 +37,11 @@
   AslUpdateLib
 
 [Protocols]
+  gEdkiiPlatformHasAcpiGuid
   gCixPlatformConfigParamsManageProtocolGuid
 
 [Guids]
+  gEfiAcpi20TableGuid
   gEfiEventReadyToBootGuid
   gRadxaSetupVariableGuid
 
