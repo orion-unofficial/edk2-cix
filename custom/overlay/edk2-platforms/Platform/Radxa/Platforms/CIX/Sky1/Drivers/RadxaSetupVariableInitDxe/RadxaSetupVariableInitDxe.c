@@ -45,13 +45,14 @@ RadxaSetupVariableInitDxeEntry (
   EFI_STATUS        Status = EFI_SUCCESS;
   UINTN             VarSize;
   RADXA_SETUP_DATA  RadxaSetupVar;
+  UINT32            Attributes;
 
   VarSize = sizeof (RADXA_SETUP_DATA);
 
   Status = gRT->GetVariable (
                   RADXA_SETUP_VAR,
                   &gRadxaSetupVariableGuid,
-                  NULL,
+                  &Attributes,
                   &VarSize,
                   &RadxaSetupVar
                   );
@@ -61,13 +62,21 @@ RadxaSetupVariableInitDxeEntry (
     return Status;
   }
 
+  if (!EFI_ERROR (Status) &&
+      (Attributes != RADXA_SETUP_VAR_ATTRIBUTES ||
+       !RADXA_SETUP_LAYOUT_SUPPORTED (VarSize)))
+  {
+    // Preserve unknown or incompatible stored preferences without consuming them.
+    return EFI_COMPROMISED_DATA;
+  }
+
   if (Status == EFI_NOT_FOUND) {
     ZeroMem (&RadxaSetupVar, sizeof (RadxaSetupVar));
     ApplyBoardDeviceModelDefaults (&RadxaSetupVar);
     Status = gRT->SetVariable (
                     RADXA_SETUP_VAR,
                     &gRadxaSetupVariableGuid,
-                    EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS,
+                    RADXA_SETUP_VAR_ATTRIBUTES,
                     sizeof (RADXA_SETUP_DATA),
                     &RadxaSetupVar
                     );
@@ -75,10 +84,6 @@ RadxaSetupVariableInitDxeEntry (
       DEBUG ((DEBUG_ERROR, "%a: EfiSetVariable failed - %r\n", __FUNCTION__, Status));
       return Status;
     }
-  } else if (VarSize != sizeof (RadxaSetupVar)) {
-    // Earlier two- and three-byte records have incompatible meanings under
-    // this GUID. Only the complete eight-byte board layout is supported here.
-    return EFI_COMPROMISED_DATA;
   }
 
   Status = gBS->InstallMultipleProtocolInterfaces (
