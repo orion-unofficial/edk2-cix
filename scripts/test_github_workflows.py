@@ -122,6 +122,20 @@ class GitHubWorkflowTests(unittest.TestCase):
         self.assertIn("if-no-files-found: error", upload)
         self.assertNotIn("dist/", upload)
 
+    def test_compact_pilot_checks_signed_control_and_uploads_only_measurements(self) -> None:
+        workflow = (REPO_ROOT / ".github/workflows/supported-firmware.yaml").read_text()
+        job, _ = re.split(r"\n  [\w-]+:\n", workflow.split("\n  qualify-compact:\n", 1)[1], maxsplit=1)
+        run, upload = job.split("      - name: Upload digests and size receipts only", 1)
+        self.assertIn("bash scripts/check_qualification_harness.sh", run)
+        self.assertIn("make prepare-ci-source-refs WRITE=1", run)
+        self.assertIn("for selection in off no-network-boot", run)
+        self.assertIn("make build CI_FIRMWARE_EVIDENCE=1", run)
+        self.assertIn("scripts/qualify_compact_build.py", run)
+        self.assertIn("compare(ordinary, compact)", run)
+        self.assertIn("path: ${{ runner.temp }}/compact-evidence/*.json", upload)
+        self.assertIn("if-no-files-found: error", upload)
+        self.assertNotIn("dist/", upload)
+
     def test_hybrid_selector_is_scoped_to_the_signed_build_step(self) -> None:
         workflow = (REPO_ROOT / ".github/workflows/supported-firmware.yaml").read_text()
         signed = workflow.split("\n  source-built-stmm:\n", 1)[1].split("\n  firmware:\n", 1)[0]
