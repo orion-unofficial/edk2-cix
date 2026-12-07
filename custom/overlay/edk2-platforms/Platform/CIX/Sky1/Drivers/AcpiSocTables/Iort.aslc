@@ -14,6 +14,14 @@
 #include "Include/InterruptId.h"
 #include "CommonDefines.h"
 
+#ifdef ORION_IORT_NO_PCIE_SMMU
+#undef PCIE_SMMU_ENABLE
+#define PCIE_SMMU_ENABLE  0
+#define ORION_IORT_TABLE_SIGNATURE  SIGNATURE_32 ('P', 'I', 'O', 'R')
+#else
+#define ORION_IORT_TABLE_SIGNATURE  EFI_ACPI_6_2_IO_REMAPPING_TABLE_SIGNATURE
+#endif
+
 #define PMCG_COUNT       (PCIE_PMCG_ENABLE + MM_HUB_PMCG_ENABLE + SUB_SYSTEM_PMCG_ENABLE)
 #define MM_NODE_COUNT    (MM_HUB_SMMU_ENABLE + DPU_SMMU_ENABLE*10 + NPU_SMMU_ENABLE*1 + ISP_SMMU_ENABLE*1 + CSI_SMMU_ENABLE*2)
 // PCIe: ITS + RC always (2); when SMMU enabled add SMMU + optional PMCG
@@ -142,7 +150,7 @@ ARM_EFI_ACPI_6_0_IO_REMAPPING_TABLE  Iort =
   {
     ARM_ACPI_HEADER   // EFI_ACPI_DESCRIPTION_HEADER
     (
-     EFI_ACPI_6_2_IO_REMAPPING_TABLE_SIGNATURE,
+     ORION_IORT_TABLE_SIGNATURE,
      ARM_EFI_ACPI_6_0_IO_REMAPPING_TABLE,
      EFI_ACPI_IO_REMAPPING_TABLE_REVISION_05
     ),
@@ -241,7 +249,11 @@ ARM_EFI_ACPI_6_0_IO_REMAPPING_TABLE  Iort =
       0,                                 // Reserved
       EFI_ACPI_IORT_MEM_ACCESS_FLAGS_CPM |
       EFI_ACPI_IORT_MEM_ACCESS_FLAGS_DACS,      // MemoryAccessFlags
+#ifdef ORION_IORT_NO_PCIE_SMMU
+      0,                                       // AtsAttribute
+#else
       EFI_ACPI_IORT_ROOT_COMPLEX_ATS_SUPPORTED, // AtsAttribute
+#endif
       0x0,                                      // PciSegmentNumber
     },
     // EFI_ACPI_6_0_IO_REMAPPING_ID_TABLE
