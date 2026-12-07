@@ -91,6 +91,7 @@ _Static_assert(sizeof(RADXA_SETUP_DATA)==8, "pre-thermal board layout");
 EFI_GUID gPlatformSetupVariableGuid, gEfiNetworkStackSetupGuid, gRadxaSetupVariableGuid;
 static CHAR16 *product;
 static UINTN stored_size, capacity;
+static UINT32 stored_attrs;
 static EFI_STATUS read_status, write_status;
 static unsigned writes, migrations, protocols;
 static unsigned rtc_failure;
@@ -103,6 +104,7 @@ static EFI_STATUS ApplyCustomFirmwareSetupMigrations(PLATFORM_SETUP_DATA *setup)
 }
 static EFI_STATUS get(const CHAR16 *name, EFI_GUID *guid, void *attr, UINTN *size, void *data) {
   assert(*size==capacity);
+  if (attr) *(UINT32 *)attr=stored_attrs;
   if (read_status==EFI_SUCCESS && stored_size<=*size) memcpy(data,saved,stored_size);
   // Error results do not supply a usable value.
   if (read_status==EFI_NOT_FOUND) memset(data,0xee,*size);
@@ -131,7 +133,7 @@ static struct { EFI_STATUS (*InstallMultipleProtocolInterfaces)(EFI_HANDLE*,EFI_
         code += r"""
 static EFI_STATUS board(void) { return RadxaSetupVariableInitDxeEntry(NULL,NULL); }
 static void reset(UINTN n, EFI_STATUS status) {
-  stored_size=n; read_status=status; write_status=EFI_SUCCESS; writes=migrations=protocols=0;
+  stored_attrs=3; stored_size=n; read_status=status; write_status=EFI_SUCCESS; writes=migrations=protocols=0;
   for (UINTN i=0;i<sizeof(saved);i++) saved[i]=(UINT8)(i+1);
 }
 int main(void) {
@@ -160,6 +162,16 @@ int main(void) {
         assert(init[k]()==EFI_COMPROMISED_DATA && !writes && !migrations && !protocols);
         rtc_failure=0;
       }
+    }
+    if (k==2) {
+      reset(capacity,EFI_SUCCESS);
+      stored_attrs=7;
+      assert(init[k]()==EFI_COMPROMISED_DATA && !writes && !protocols);
+#ifdef RADXA_SETUP_THERMAL_POWER_MODEL_VENDOR_ACPI
+      reset(8,EFI_SUCCESS);
+      stored_attrs=2;
+      assert(init[k]()==EFI_COMPROMISED_DATA && !writes && !protocols);
+#endif
     }
     rtc_failure=1;
     reset(capacity,EFI_SUCCESS);

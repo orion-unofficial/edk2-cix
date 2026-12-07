@@ -25,6 +25,24 @@ overlay and a native custom table may define the same object, including DSUP,
 CI70/MMHB or controller properties. Use table upgrades with their matching
 stock firmware, or the native custom tables with upgrades disabled.
 
+
+## Packaged upgrade coexistence
+
+On fixes-enabled Orion O6 and O6N, the firmware publishes EFI configuration
+table GUID `afd4f104-b31c-4204-9ab2-64d099ec7928` when native board ACPI
+tables have been installed and the boot is using ACPI. Its 16-byte
+`EfiRuntimeServicesData` record contains little-endian version
+(`u32`, 1), size (`u32`, 16) and flags (`u64`, 1).
+
+A matching kernel treats presence of this GUID as a veto for the entire
+built-in Orion ACPI upgrade archive. It does not need to read the pointer;
+even an unknown or invalid record requests the veto. Absence preserves the
+kernel's existing admission policy, including the full-profile native table
+and NVS checks. The marker does not assert feature parity. Explicit external
+ACPI override mode and the existing manual recovery controls remain separate.
+On older kernels, use `acpi_table_upgrade=off` to suppress packaged
+upgrades when booting fixes-enabled firmware.
+
 ## Coverage with `ENABLE_FIRMWARE_FIXES=true`
 
 | Area | Firmware implementation |

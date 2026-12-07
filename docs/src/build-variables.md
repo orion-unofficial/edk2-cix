@@ -315,7 +315,7 @@ This setting affects custom O6/O6N firmware. `performance` requires
 
 - `cix`: preserve the vendor CPU order and ACPI processor UIDs.
 - `performance`: emit the boot processor first in the MADT, then the remaining
-  physical cores in pair order `10,11,8,9,6,7,4,5,0,1,2,3`. With physical core 10
+  physical cores in pair order `10,11,8,9,4,5,6,7,0,1,2,3`. With physical core 10
   booting and all cores enabled, this is also Linux logical CPU order. The A520
   cores remain last in their original order.
 
@@ -329,6 +329,8 @@ option applies to ACPI boot, not a separately supplied device tree.
 
 The former `conventional` mode is rejected: it could not put A520 cores first
 while Linux booted on an A720. Select `cix` or `performance` explicitly.
+The A720 preference follows the observed policy maxima on a stock O6.
+It is a static ordering preference. O6N and other speed bins may rank differently.
 Numbering does not change core frequencies or guarantee faster scheduling.
 
 Default: unset, which behaves like `cix`.

@@ -9,7 +9,7 @@ import tempfile
 import subprocess
 import unittest
 
-from reconstruction_common import resolve_ref, unofficial_firmware_refs, unofficial_release_edk2_refs
+from reconstruction_common import resolve_ref, unofficial_checkpoints_by_edk2, unofficial_release_edk2_refs
 from test_firmware_acpi_runtime import PREAMBLE, ROOT, execute, repo_source
 
 PATH = 'custom/overlay/edk2-platforms/Platform/CIX/Sky1/Library/Acpi/CIX/AcpiMadtLibCIX/MadtGenerator.c'
@@ -55,7 +55,7 @@ static void AddGICC(EFI_ACPI_6_3_GIC_STRUCTURE *out,const CM_ARM_GICC_INFO *in,U
 MAIN = r'''
 int main(void) {
   (void)fixes;(void)ArmReadMpidr;
-  const UINT32 rank[12]={10,11,8,9,6,7,4,5,0,1,2,3};
+  const UINT32 rank[12]={10,11,8,9,4,5,6,7,0,1,2,3};
   CM_ARM_GICC_INFO in[13],saved[13],out[13];
   UINT32 token[12];
   for(UINT32 i=0;i<12;i++) {
@@ -115,8 +115,12 @@ class FirmwareCoreOrderTests(unittest.TestCase):
     def test_madt_identity_boot_core_masks_and_linux_numbering(self):
         variants = {repo_source(PATH)}
         if not os.environ.get('SOURCE_TEST_REF') and not os.environ.get('SOURCE_TEST_ROOT'):
-            for ref in unofficial_firmware_refs(ROOT):
-                variants.add(subprocess.check_output(['git', '-C', str(ROOT), 'show', resolve_ref(ROOT, ref) + ':' + PATH], text=True))
+            for releases in unofficial_checkpoints_by_edk2(ROOT).values():
+                for ref in releases.values():
+                    variants.add(subprocess.check_output(
+                        ['git', '-C', str(ROOT), 'show', resolve_ref(ROOT, ref) + ':' + PATH],
+                        text=True,
+                    ))
         for text in variants:
             code = function(text, 'AddGICCList')
             for performance in (False, True):
