@@ -25,7 +25,7 @@
   Platform/CIX/Sky1/Drivers/AcpiSocTables/Gtdt.aslc
 #  Madt.aslc
   Platform/CIX/Sky1/Drivers/AcpiSocTables/Dbg2.aslc
-  Platform/CIX/Sky1/Drivers/AcpiSocTables/Iort.aslc
+  Iort.aslc
   Iort-NoPcieSmmu.aslc
   Platform/CIX/Sky1/Drivers/AcpiSocTables/Sdei.aslc
   Platform/CIX/Sky1/Drivers/AcpiSocTables/Csrt.aslc
