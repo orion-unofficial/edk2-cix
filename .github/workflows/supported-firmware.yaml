@@ -140,7 +140,6 @@ jobs:
     if: >-
       ${{ github.event_name == 'workflow_dispatch' &&
           startsWith(github.ref_name, 'qualification/orion-160-') &&
-          !inputs.compact_qualification &&
           needs.matrix.outputs.secure_world == '[]' &&
           contains(fromJSON(needs.matrix.outputs.controls), 'baseline') }}
     runs-on: ubuntu-latest
