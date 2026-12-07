@@ -4,6 +4,11 @@ on:
   workflow_call:
   workflow_dispatch:
     inputs:
+      source_quality_only:
+        description: Run only the native source-quality gate for an exact staging harness
+        required: false
+        type: boolean
+        default: false
       edk2_release:
         description: One EDK2 version across all Radxa releases (empty selects the primary matrix)
         required: false
@@ -65,6 +70,7 @@ jobs:
       - name: Derive primary qualification matrix
         id: matrix
         env:
+          SOURCE_QUALITY_ONLY: ${{ inputs.source_quality_only }}
           EDK2_SHARD: ${{ inputs.edk2_release }}
           BUILD_KEYS: ${{ inputs.build_keys }}
           SECURE_WORLD_CASES: ${{ inputs.secure_world_cases }}
@@ -74,6 +80,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          if [[ "${SOURCE_QUALITY_ONLY}" == true ]]; then
+            [[ "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]
+            test -z "${EDK2_SHARD}${BUILD_KEYS}${SECURE_WORLD_CASES}${SECURE_WORLD_RECEIVER}"
+          fi
           args=()
           if [[ -n "${EDK2_SHARD}" ]]; then
             args+=(--edk2-release "${EDK2_SHARD}")
@@ -269,7 +279,7 @@ jobs:
       ${{ matrix.release }} / ${{ matrix.board }} /
       fixes ${{ matrix.firmware_fixes }} / settings ${{ matrix.experimental }}
     needs: matrix
-    if: ${{ needs.matrix.outputs.secure_world == '[]' }}
+    if: ${{ !inputs.source_quality_only && needs.matrix.outputs.secure_world == '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -353,7 +363,9 @@ jobs:
 
   cix-signed-1-2-4:
     needs: matrix
-    if: ${{ needs.matrix.outputs.secure_world == '[]' && needs.matrix.outputs.controls != '[]' }}
+    if: >-
+      ${{ !inputs.source_quality_only && needs.matrix.outputs.secure_world == '[]' &&
+          needs.matrix.outputs.controls != '[]' }}
     name: CIX-signed ${{ matrix.track }} EDK2 / Radxa 1.2.4 / O6
     runs-on: ubuntu-latest
     timeout-minutes: 180

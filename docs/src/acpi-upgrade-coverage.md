@@ -25,7 +25,6 @@ overlay and a native custom table may define the same object, including DSUP,
 CI70/MMHB or controller properties. Use table upgrades with their matching
 stock firmware, or the native custom tables with upgrades disabled.
 
-
 ## Packaged upgrade coexistence
 
 On fixes-enabled Orion O6 and O6N, the firmware publishes EFI configuration

@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from check_source_build_inputs import BUILD_FIXES, chain_validator_problems, missing_board_table_inputs, missing_build_fixes, missing_configuration_manager_types, missing_lto_library, missing_module_infs, missing_package_declarations, missing_platform_inputs, missing_smbios_cache_types, missing_toolchain, missing_wrapper_dependencies, source_input_problems, unbalanced_asl_conditionals
 from check_source_build_inputs import autogen_library_problems, missing_tool_definitions, missing_acpi_headers, flattened_overlay_mirrors
-from check_source_build_inputs import effective_source_refs, stmm_helper_problems, main as audit_main
+from check_source_build_inputs import effective_source_refs, raw_mpam_needs_no_experimental_inf, stmm_helper_problems, main as audit_main
 from validate_firmware_chain import CIX_KEY_SHA256, CIX_SIGNING_KEYS
 from validate_build_variables import CIX_STMM_HELPER_PROFILES
 from test_support import commit_all, git, write_file
@@ -477,6 +477,32 @@ class SourceBuildInputsTests(unittest.TestCase):
         self.assertEqual(missing_module_infs(paths, "custom/overlay-experimental-uefi-settings"), [
             "custom/overlay-experimental-uefi-settings/edk2/Pkg/Driver/A.inf",
         ])
+
+    def test_raw_mpam_exception_requires_both_board_rules_and_no_ui_or_version(self):
+        common = "custom/overlay/edk2-platforms/Platform/CIX/Sky1/"
+        module = "Platform/CIX/Sky1/Drivers/AcpiSocTables/AcpiMpamTables.inf"
+        module_path = "custom/overlay/edk2-platforms/" + module
+        board = "src/edk2-platforms/Platform/Radxa/Orion/"
+        rule = (
+            "[Rule.Common.USER_DEFINED.ACPITABLE]\n"
+            "FILE FREEFORM = $(NAMED_GUID) {\n"
+            "  RAW ACPI |.acpi\n"
+            "  RAW ASL Optional |.aml\n"
+            "}\n"
+        )
+        fdfs = {
+            common + "Sky1Common.fdf.inc": f"INF RuleOverride = ACPITABLE {module}\n",
+            board + "O6/O6.fdf": rule,
+            board + "O6N/O6N.fdf": rule + "\n  [Rule.Common.USER_DEFINED.ACPITABLE2]\n  RAW ASL |.aml\n",
+        }
+        inf = b"MODULE_TYPE = USER_DEFINED\n"
+        self.assertTrue(raw_mpam_needs_no_experimental_inf({module_path}, fdfs, inf))
+        self.assertFalse(raw_mpam_needs_no_experimental_inf(set(), fdfs, inf))
+        self.assertFalse(raw_mpam_needs_no_experimental_inf({module_path}, fdfs, b"MODULE_TYPE = DXE_DRIVER"))
+        self.assertFalse(raw_mpam_needs_no_experimental_inf(
+            {module_path}, {**fdfs, common + "Sky1Common.fdf.inc": f"INF {module}"}, inf))
+        self.assertFalse(raw_mpam_needs_no_experimental_inf(
+            {module_path}, {**fdfs, board + "O6N/O6N.fdf": rule.replace("}", "UI STRING = \"test\"\n}")}, inf))
 
     def test_nested_data_directory_also_shadows_module_root(self) -> None:
         paths = {"src/edk2/Pkg/Driver/A.inf", "custom/overlay/edk2/Pkg/Driver/Data/settings.bin"}

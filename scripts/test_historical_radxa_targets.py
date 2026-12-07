@@ -56,6 +56,8 @@ def test_declared_matrix_detects_missing_release_and_pair() -> None:
     with tempfile.TemporaryDirectory() as directory:
         repo = Path(directory)
         git(repo, "init")
+        git(repo, "config", "user.name", "Historical Radxa Test")
+        git(repo, "config", "user.email", "historical-radxa-test")
         write_file(repo, "config/policies.json", json.dumps({
             "firmware_qualification_policy": {
                 "required_edk2_releases": ["202208", "202611"],

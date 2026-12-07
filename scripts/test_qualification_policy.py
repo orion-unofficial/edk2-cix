@@ -13,14 +13,18 @@ class QualificationPolicyTests(unittest.TestCase):
     def workflow(self, name: str) -> str:
         return (WORKFLOW_ROOT / name).read_text(encoding="utf-8")
 
-    def test_only_dependency_monitoring_is_scheduled(self) -> None:
+    def test_only_dependency_monitoring_and_rolling_replay_are_scheduled(self) -> None:
         scheduled = [
             path.name
             for path in sorted(WORKFLOW_ROOT.glob("*.yaml"))
             if "\n  schedule:\n" in path.read_text(encoding="utf-8")
         ]
 
-        self.assertEqual(scheduled, ["upstream-versions.yaml"])
+        self.assertEqual(scheduled, ["deterministic-replay.yaml", "upstream-versions.yaml"])
+        replay = self.workflow("deterministic-replay.yaml")
+        self.assertIn("github.event_name == 'schedule' || inputs.rolling_experiment", replay)
+        pinned = replay.index("name: Run deterministic replay")
+        self.assertLess(pinned, replay.index("name: Compare rolling Bookworm with the pinned control"))
 
     def test_build_tip_runs_complete_firmware_qualification(self) -> None:
         text = self.workflow("build-branch-ci.yaml")

@@ -35,6 +35,8 @@ SMBIOS_HEADER = "src/edk2/MdePkg/Include/IndustryStandard/SmBios.h"
 CONFIG_MANAGER = "src/edk2-platforms/Platform/CIX/Sky1/Drivers/ConfigurationManagerDxe/ConfigurationManager.c"
 CPU_GENERATOR = "custom/overlay/edk2-platforms/Platform/CIX/Sky1/Library/Acpi/CIX/AcpiSsdtCpuTopologyLibCIX/SsdtCpuTopologyGenerator.c"
 ACPI_NAMESPACE = "src/edk2-platforms/Platform/CIX/Sky1/Include/Library/AcpiNameSpaceObjects.h"
+MPAM_MODULE = "Platform/CIX/Sky1/Drivers/AcpiSocTables/AcpiMpamTables.inf"
+MPAM_INF = "src/edk2-platforms/" + MPAM_MODULE
 COMMON_NAMESPACE = "src/edk2/DynamicTablesPkg/Include/ArchCommonNameSpaceObjects.h"
 # Regression contracts for focused fixes missed by vendor-line checkpoints.
 # The audit in docs/src/source-checkpoint-maintenance.md records applicability.
@@ -303,6 +305,39 @@ def missing_module_infs(paths: set[str], overlay: str, libraries: set[str] | Non
     return missing
 
 
+def raw_mpam_needs_no_experimental_inf(
+    paths: set[str], descriptors: dict[str, str], imported_inf: bytes,
+) -> bool:
+    """The verified raw ACPITABLE rule generates no GenMake UI/version dependency."""
+    relative = MPAM_INF.removeprefix("src/")
+    if not re.search(rb"(?m)^\s*MODULE_TYPE\s*=\s*USER_DEFINED\s*$", imported_inf):
+        return False
+    if f"{OVERLAYS[0]}/{relative}" not in paths:
+        return False
+
+    def selected(path: str) -> str:
+        return next((descriptors[f"{root}/edk2-platforms/{path}"]
+                     for root in (*reversed(OVERLAYS), "src")
+                     if f"{root}/edk2-platforms/{path}" in descriptors), "")
+
+    shared = selected("Platform/CIX/Sky1/Sky1Common.fdf.inc")
+    uses = [" ".join(line.split("#", 1)[0].split())
+            for line in shared.splitlines() if MPAM_MODULE in line.split("#", 1)[0]]
+    if uses != [f"INF RuleOverride = ACPITABLE {MPAM_MODULE}"]:
+        return False
+    rule_header = "[Rule.Common.USER_DEFINED.ACPITABLE]"
+    expected = "FILE FREEFORM = $(NAMED_GUID) { RAW ACPI |.acpi RAW ASL Optional |.aml }"
+    for board in ("O6", "O6N"):
+        fdf = selected(f"Platform/Radxa/Orion/{board}/{board}.fdf")
+        if MPAM_MODULE in fdf or fdf.count(rule_header) != 1:
+            return False
+        rule = re.split(r"(?m)^[ \t]*\[", fdf.split(rule_header, 1)[1], maxsplit=1)[0]
+        rule = " ".join(line.split("#", 1)[0] for line in rule.splitlines())
+        if " ".join(rule.split()) != expected:
+            return False
+    return True
+
+
 def missing_platform_inputs(paths: set[str], descriptors: dict[str, str], overlays: tuple[str, ...]) -> list[str]:
     """Check unconditional literal dependencies reachable from supported boards.
 
@@ -357,7 +392,7 @@ def source_input_problems(repo: Path, ref: str) -> list[str]:
     infs = {path: entry for path, entry in entries.items() if path.startswith("src/edk2") and path.lower().endswith(".inf")}
     inf_blobs = git_blob_bytes_batch(repo, (entry.object_id for entry in infs.values()))
     libraries = {path for path, entry in infs.items() if re.search(rb"(?m)^\s*LIBRARY_CLASS\s*=", inf_blobs[entry.object_id])}
-    problems = [f"missing overlay module: {path}" for overlay in OVERLAYS for path in missing_module_infs(paths, overlay, libraries)]
+    problems = []
     problems.extend(flattened_overlay_mirrors({
         path: overlay_blobs[entry.object_id] for path, entry in regular_overlays.items()
     }))
@@ -428,6 +463,12 @@ def source_input_problems(repo: Path, ref: str) -> list[str]:
     }))
     descriptor_blobs = git_blob_bytes_batch(repo, (entry.object_id for entry in descriptor_entries.values()))
     descriptors = {path: descriptor_blobs[entry.object_id].decode("utf-8-sig") for path, entry in descriptor_entries.items()}
+    raw_mpam = raw_mpam_needs_no_experimental_inf(
+        paths, descriptors, inf_blobs[infs[MPAM_INF].object_id] if MPAM_INF in infs else b"")
+    for overlay in OVERLAYS:
+        no_ffs_dependency = libraries | {MPAM_INF} if raw_mpam and overlay == OVERLAYS[1] else libraries
+        problems.extend(f"missing overlay module: {path}"
+                        for path in missing_module_infs(paths, overlay, no_ffs_dependency))
     for overlays in (OVERLAYS[:1], OVERLAYS):
         problems.extend(missing_platform_inputs(paths, descriptors, overlays))
     platform_infs = {
