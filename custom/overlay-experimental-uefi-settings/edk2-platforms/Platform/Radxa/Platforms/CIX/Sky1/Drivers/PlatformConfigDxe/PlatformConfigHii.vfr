@@ -11,6 +11,7 @@
 #include <DtPlatformDxe.h>
 #include <Uefi/UefiMultiPhase.h>
 #include "PlatformConfigHii.h"
+#include "../../../../../../CIX/Sky1/Include/OrionPcieSmmuSetup.h"
 #include "../../Include/RadxaSetupVar.h"
 #include "../../Include/ExperimentalConsoleModeSetupVar.h"
 #include "../../Include/ExperimentalPcieSrIovSetupVar.h"
@@ -34,6 +35,13 @@ formset
     attribute = EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_NON_VOLATILE,
     name  = PlatformSetupVar,
     guid  = PLATFORM_SETUP_VARIABLE_GUID;
+#endif
+
+#if defined (ENABLE_FIRMWARE_FIXES) && (EXPERIMENTAL_UEFI_SETTINGS_UI_ENABLE == TRUE)
+  efivarstore ORION_PCIE_SMMU_DATA_V1,
+    attribute = EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_NON_VOLATILE,
+    name      = OrionPcieSmmuV1,
+    guid      = ORION_PCIE_SMMU_SETUP_GUID;
 #endif
 
   efivarstore DT_ACPI_VARSTORE_DATA,
@@ -243,6 +251,19 @@ endif;
       option text = STRING_TOKEN(STR_DISABLED), value = 0, flags = RESET_REQUIRED;
       option text = STRING_TOKEN(STR_ENABLED),  value = 1, flags = RESET_REQUIRED;
     endoneof;
+#if defined (ENABLE_FIRMWARE_FIXES) && (EXPERIMENTAL_UEFI_SETTINGS_UI_ENABLE == TRUE)
+    suppressif ideqval DtAcpiPref.Pref == DT_ACPI_SELECT_DT;
+      grayoutif ideqval PlatformSetupVar.SmmuEnable == 0;
+        oneof varid = OrionPcieSmmuV1.Enable,
+          prompt = STRING_TOKEN(STR_ORION_PCIE_SMMU),
+          help   = STRING_TOKEN(STR_ORION_PCIE_SMMU_HELP),
+          option text = STRING_TOKEN(STR_DISABLED), value = 0, flags = 0;
+          option text = STRING_TOKEN(STR_ENABLED),  value = 1, flags = DEFAULT;
+        endoneof;
+      endif;
+    endif;
+#endif
+
 #endif
 
     subtitle text = STRING_TOKEN(STR_EMPTY_STRING);
