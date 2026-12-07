@@ -210,6 +210,19 @@ int main(void) {
 
 
 class OrionPcieSmmuTests(unittest.TestCase):
+    def test_iort_sources_keep_native_validation_output_paths(self):
+        tables = CIX + "Drivers/AcpiSocTables/"
+        for ref in PRIMARY_REFS:
+            with self.subTest(ref=ref):
+                metadata = repo_source(tables + "AcpiSocTables.inf", ref=ref)
+                sources = metadata.partition("[Sources]")[2].split("\n[", 1)[0]
+                entries = [line.strip() for line in sources.splitlines()]
+                iort = [entry for entry in entries if "Iort" in entry]
+                self.assertIn("Iort.aslc", iort)
+                self.assertIn("Iort-NoPcieSmmu.aslc", iort)
+                self.assertTrue(all("/" not in entry for entry in iort))
+                self.assertIn("ORION_IORT_TABLE_SIGNATURE", repo_source(tables + "Iort.aslc", ref=ref))
+
     def test_selection_preserves_one_effective_iort(self):
         cases = (
             (1, 1, 1, 0, 51), (1, 1, 0, 0, 53), (0, 1, 0, 0, 51),
