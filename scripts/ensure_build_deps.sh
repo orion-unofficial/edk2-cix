@@ -30,29 +30,37 @@ apt_env=(
 )
 
 apt_get() {
-    if [[ "$verbose" == "1" ]]; then
-        as_root "${apt_env[@]}" apt-get \
-            -o APT::Install-Recommends=false \
-            -o APT::Install-Suggests=false \
-            -o APT::Color=0 \
-            -o Dpkg::Use-Pty=0 \
-            "$@"
-        return 0
-    fi
+    local options=(
+        -o APT::Install-Recommends=false
+        -o APT::Install-Suggests=false
+        -o APT::Color=0
+        -o Dpkg::Use-Pty=0
+    )
 
     local apt_log
-    apt_log="$(mktemp "${temp_root}/edk2-cix-apt.XXXXXX")"
-    if ! as_root "${apt_env[@]}" apt-get \
-        -o APT::Install-Recommends=false \
-        -o APT::Install-Suggests=false \
-        -o APT::Color=0 \
-        -o Dpkg::Use-Pty=0 \
-        "$@" >"$apt_log" 2>&1; then
+    if [[ "$verbose" == "1" ]]; then
+        if as_root "${apt_env[@]}" apt-get "${options[@]}" "$@"; then
+            return 0
+        fi
+    else
+        apt_log="$(mktemp "${temp_root}/edk2-cix-apt.XXXXXX")"
+        if as_root "${apt_env[@]}" apt-get "${options[@]}" "$@" >"$apt_log" 2>&1; then
+            rm -f "$apt_log"
+            return 0
+        fi
         cat "$apt_log" >&2
         rm -f "$apt_log"
-        return 1
     fi
-    rm -f "$apt_log"
+    {
+        printf '[deps] APT failed on %s (%s), profile %s. Arguments:' \
+            "$(describe_host)" "$host_dpkg_arch" "$dep_profile"
+        printf ' %q' "$@"
+        printf '\n'
+        printf '[deps] Check repository suites, architecture filters, and mirror errors in the APT output above.\n'
+        printf '[deps] Inspect /etc/apt/sources.list and /etc/apt/sources.list.d in the environment running this build.\n'
+        printf '[deps] For missing packages, check apt-cache policy <package> there and enable the applicable repository component.\n'
+    } >&2
+    return 1
 }
 
 usage() {
@@ -246,8 +254,8 @@ if [[ "$dep_profile" == "replay" ]]; then
 fi
 
 toolchain_packages=()
-emulation_packages=()
-need_arm64_arch=0
+# Firmware builds cross-compile on amd64 and execute host-native tools.
+# Foreign-architecture replay dependencies are owned by the replay image.
 case "$host_dpkg_arch" in
     arm64)
         toolchain_packages+=(
@@ -259,13 +267,6 @@ case "$host_dpkg_arch" in
             build-essential
             crossbuild-essential-arm64
         )
-        emulation_packages+=(
-            binfmt-support
-            qemu-user-static
-        )
-        if ! dpkg --print-foreign-architectures | grep -qx 'arm64'; then
-            need_arm64_arch=1
-        fi
         ;;
 esac
 
@@ -274,7 +275,6 @@ common_packages=(
     ccache
     pkg-config
     "${toolchain_packages[@]}"
-    "${emulation_packages[@]}"
     dpkg-dev
     dos2unix
     uuid-dev
@@ -309,22 +309,17 @@ for package in "${required_packages[@]}"; do
     fi
 done
 
-if (( need_arm64_arch == 0 )) && (( ${#missing_packages[@]} == 0 )); then
+if (( ${#missing_packages[@]} == 0 )); then
     "${script_dir}/ensure_iasl.sh" --print-path >/dev/null
     status "Build dependencies already installed for profile: ${dep_profile}."
     exit 0
 fi
 
-if (( need_arm64_arch != 0 )); then
-    status "Adding foreign architecture: arm64"
-    as_root dpkg --add-architecture arm64
-fi
-
 status "Refreshing apt metadata for profile: ${dep_profile}"
-apt_get update
+apt_get -o APT::Update::Error-Mode=any update
 
 bootstrap_packages=()
-for package in "${toolchain_packages[@]}" "${emulation_packages[@]}"; do
+for package in "${toolchain_packages[@]}"; do
     if ! package_installed "$package"; then
         bootstrap_packages+=("$package")
     fi

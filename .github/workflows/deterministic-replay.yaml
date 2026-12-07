@@ -1,6 +1,8 @@
 name: Deterministic replay
 
 on:
+  schedule:
+    - cron: '23 4 * * 1'
   workflow_call:
     inputs:
       replay_source_target:
@@ -99,7 +101,7 @@ jobs:
     name: Replay ${{ matrix.board }}
     needs: resolve-release
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.rolling_experiment && 360 || 180 }}
+    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.rolling_experiment) && 360 || 180 }}
     strategy:
       fail-fast: false
       matrix:
@@ -222,7 +224,8 @@ jobs:
           fi
 
       - name: Compare rolling Bookworm with the pinned control
-        if: ${{ inputs.rolling_experiment }}
+        id: rolling-replay
+        if: ${{ github.event_name == 'schedule' || inputs.rolling_experiment }}
         env:
           FIRMWARE_BOARD: ${{ matrix.board }}
           SOURCE_TARGET: ${{ needs.resolve-release.outputs.source_target }}
@@ -240,7 +243,9 @@ jobs:
           test -s "${runs[0]}/${FIRMWARE_BOARD}-RELEASE_GCC5-upstream-${RELEASE_TAG}-bookworm-release-compare.json"
 
       - name: Upload rolling experiment evidence
-        if: ${{ always() && inputs.rolling_experiment && env.ACT != 'true' }}
+        if: >-
+          ${{ always() && steps.rolling-replay.outcome != 'skipped' &&
+              steps.rolling-replay.outcome != '' && env.ACT != 'true' }}
         uses: actions/upload-artifact@v7
         with:
           name: rolling-bookworm-${{ matrix.board }}-${{ needs.resolve-release.outputs.tag }}-${{ github.run_attempt }}

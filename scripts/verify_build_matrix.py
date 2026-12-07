@@ -305,6 +305,21 @@ def require_alias_trees(repo: Path, aliases: dict[str, str]) -> list[str]:
     return problems
 
 
+def require_declared_firmware_pairs(repo: Path, releases: list[str]) -> list[str]:
+    policy = load_json(repo, "config/policies.json")["firmware_qualification_policy"]
+    checkpoints = unofficial_checkpoints_by_edk2(repo)
+    problems = []
+    for release in policy["required_edk2_releases"]:
+        edk2_ref = edk2_ref_for_release(release)
+        if release not in releases:
+            problems.append(f"{edk2_ref}: missing required EDK2 base")
+        present = checkpoints.get(edk2_ref, {})
+        for radxa in policy["stock_radxa_releases"]:
+            if radxa not in present:
+                problems.append(f"{edk2_ref}/radxa-{radxa}: missing required Unofficial checkpoint")
+    return problems
+
+
 def require_non_cix_unofficial_source_targets(
     repo: Path,
     releases: list[str],
@@ -453,6 +468,7 @@ def main() -> None:
     problems.extend(require_source_refs(repo, releases, expected_required_refs, verbose))
     problems.extend(require_alias_trees(repo, aliases))
     problems.extend(require_non_cix_unofficial_source_targets(repo, releases, expected_releases))
+    problems.extend(require_declared_firmware_pairs(repo, releases))
     problems.extend(require_build_policy(releases))
     problems.extend(require_unofficial_source_policy(repo, expected_releases))
 

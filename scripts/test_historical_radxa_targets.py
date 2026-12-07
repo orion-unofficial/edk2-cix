@@ -49,7 +49,31 @@ from render_release_branch import (  # noqa: E402
     render_from_plan,
     validate_release_metadata,
 )
-from verify_build_matrix import require_unofficial_source_policy  # noqa: E402
+from verify_build_matrix import require_declared_firmware_pairs, require_unofficial_source_policy  # noqa: E402
+
+
+def test_declared_matrix_detects_missing_release_and_pair() -> None:
+    with tempfile.TemporaryDirectory() as directory:
+        repo = Path(directory)
+        git(repo, "init")
+        write_file(repo, "config/policies.json", json.dumps({
+            "firmware_qualification_policy": {
+                "required_edk2_releases": ["202208", "202611"],
+                "stock_radxa_releases": ["1.2.4", "1.3.3"],
+            }
+        }))
+        commit_all(repo, "Declare supported pairs")
+        git(repo, "branch", "source/unofficial/1.2.4/edk2-stable202208")
+        git(repo, "branch", "source/unofficial/1.3.3/edk2-stable202208")
+        require(require_declared_firmware_pairs(repo, ["202208"]) == [
+            "edk2-stable202611: missing required EDK2 base",
+            "edk2-stable202611/radxa-1.2.4: missing required Unofficial checkpoint",
+            "edk2-stable202611/radxa-1.3.3: missing required Unofficial checkpoint",
+        ], "a missing entire release must not disappear from the expected matrix")
+        git(repo, "branch", "source/unofficial/1.2.4/edk2-stable202611")
+        require(require_declared_firmware_pairs(repo, ["202208", "202611"]) == [
+            "edk2-stable202611/radxa-1.3.3: missing required Unofficial checkpoint",
+        ], "a missing individual pair must not disappear either")
 
 
 def create_branch(repo: Path, ref: str, files: dict[str, str], message: str) -> None:
