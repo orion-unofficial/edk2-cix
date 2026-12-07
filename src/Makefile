@@ -955,6 +955,7 @@ $(call BUILD_CONFIG_STAMP,%): FORCE
 		'CIX_RELEASE=$(CIX_RELEASE_NORMALIZED)' \
 		'STMM=$(STMM)' \
 		$(if $(filter source,$(STMM_SERVICES)),'STMM_SERVICES=source') \
+		$(if $(filter source,$(SFH)),'SFH_PAYLOAD_SHA256=$(SFH_PAYLOAD_SHA256)') \
 		'ENABLE_TF_A_FIXES=$(ENABLE_TF_A_FIXES_NORMALIZED)' \
 		'ENABLE_EXPERIMENTAL_UEFI_SETTINGS=$(ENABLE_EXPERIMENTAL_UEFI_SETTINGS_NORMALIZED)' \
 		'UART3_ENABLE=$(UART3_ENABLE_EFFECTIVE)' \
@@ -1118,6 +1119,12 @@ Build/%/$(UEFI_TARGET)_GCC/cix_flash_all.bin: $(call BUILD_CONFIG_STAMP,%) prefl
 		fi; \
 	fi && \
 	if [[ "$(ARTEFACT_MODE)" == "custom" ]]; then python3 "$(FIRMWARE_CHAIN_VALIDATOR)" --allow-large-bl33 "$(or $(DEBUG_ALLOW_LARGE_IMAGE),0)" --payload-dir "$$stage_dir" --reference-dir "$(abspath $(PACKAGE_TOOL))" --cix-release "$(CIX_RELEASE)"; fi && \
+	if [[ "$(SFH)" == source ]]; then \
+		[[ "$*" == O6 && "$(ARTEFACT_MODE)" == custom && "$(UEFI_TARGET)" == RELEASE && -z "$(CIX_RELEASE_NORMALIZED)" ]] || { echo '[sfh] Source SFH requires an O6 RELEASE full image and vendor early boot' >&2; exit 2; }; \
+		printf '%s  %s\n' "$(SFH_PAYLOAD_SHA256)" "$(SFH_PAYLOAD)" | sha256sum -c --status || exit $$?; \
+		rm -f "$$stage_dir/Firmwares/sfh_fw.bin" && \
+		install -m 0644 "$(SFH_PAYLOAD)" "$$stage_dir/Firmwares/sfh_fw.bin" || exit $$?; \
+	fi && \
 	printf '[build/%s] Packaging full flash image\n' "$*" && \
 	( \
 		cd "$$stage_dir" && \
@@ -1138,6 +1145,9 @@ Build/%/$(UEFI_TARGET)_GCC/cix_flash_all.bin: $(call BUILD_CONFIG_STAMP,%) prefl
 		exit 1; \
 	fi && \
 	if [[ "$(ARTEFACT_MODE)" == "custom" ]]; then python3 "$(FIRMWARE_CHAIN_VALIDATOR)" --allow-large-bl33 "$(or $(DEBUG_ALLOW_LARGE_IMAGE),0)" --flash-image "$$tmp_all" --reference-dir "$(abspath $(PACKAGE_TOOL))" --cix-release "$(CIX_RELEASE)" --report "$$final_dir/firmware-chain-validation.json"; fi && \
+	if [[ "$(SFH)" == source ]]; then \
+		python3 /build-infra/scripts/validate_sfh.py --payload "$(SFH_PAYLOAD)" --image "$$tmp_all" > "$$final_dir/sfh-validation.json"; \
+	fi && \
 	mv -f "$$tmp_all" "$@" && \
 	if [[ -d "$$stage_dir/Firmwares" ]]; then \
 		mkdir -p "$$final_dir/Firmwares" && \
