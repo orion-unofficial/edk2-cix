@@ -332,6 +332,7 @@ CUSTOM_RADXA_SE_CONFIG_OVERLAY_DIR := $(abspath ../custom/overlay/edk2-platforms
 CUSTOM_BASETOOLS_OVERLAY_DIR := $(abspath ../custom/overlay/edk2/BaseTools)
 CUSTOM_BASETOOLS_VFR_OVERLAY := $(CUSTOM_BASETOOLS_OVERLAY_DIR)/Source/C/VfrCompile/VfrSyntax.g
 CUSTOM_BL33_SOURCES := $(addprefix $(abspath scripts)/,build_bl33.py bl33_layout.py debug_build_policy.py warn_debug_categories.py validate_firmware_chain.py firmware_chain.py)
+CUSTOM_BL33_SOURCES += $(if $(filter no-network-boot,$(FIRMWARE_COMPACT)),$(abspath scripts/build_compact_bl33.py))
 CUSTOM_RELEASE_LOGGING_SOURCES := $(CUSTOM_RELEASE_LOGGING_INCLUDE)/Library/DebugLib.h $(abspath scripts/prepare_release_logging.py)
 CUSTOM_EDK2_OVERLAY_SOURCES := \
 	$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/CIX/Sky1/Drivers/Pci/PciBusDxe/*) \
@@ -1677,6 +1678,7 @@ Build/%/$(UEFI_TARGET)_GCC/FV/SKY1_BL33_UEFI.fd: $(call BUILD_CONFIG_STAMP,%) $(
 			run_edk2_build() { \
 		build_runner=(); \
 		if [[ "$(ARTEFACT_MODE)" == "custom" ]]; then build_runner=(python3 "$(REPO_ROOT)/src/scripts/build_bl33.py" --board "$*" --target "$(UEFI_TARGET)" --reference-dir "$(abspath $(PACKAGE_TOOL))" --); fi; \
+		if [[ "$(FIRMWARE_COMPACT)" == "no-network-boot" ]]; then build_runner=(python3 "$(REPO_ROOT)/src/scripts/build_compact_bl33.py" --reference-dir "$(abspath $(PACKAGE_TOOL))" --); fi; \
 		export EDK2_CIX_QUIET_PREBUILD="$(if $(filter 1,$(V)),0,1)"; \
 		"$${build_runner[@]}" build -a AARCH64 -t GCC -p "$(subst edk2-platforms/,,$(filter %/$*.dsc,$(DSC)))" \
 			$(if $(strip $(EDK2_BUILD_JOBS)),-n $(EDK2_BUILD_JOBS)) \
