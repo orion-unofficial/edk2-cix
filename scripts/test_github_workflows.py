@@ -104,8 +104,23 @@ class GitHubWorkflowTests(unittest.TestCase):
         ordinary, signed = workflow.split("\n  firmware:\n", 1)[1].split("\n  cix-signed-1-2-4:\n", 1)
         for build_job in (ordinary, signed):
             self.assertIn("if-no-files-found: error", build_job)
-        self.assertEqual(workflow.count("CI_FIRMWARE_EVIDENCE=1"), 3)
+        signed_stmm = workflow.split("\n  source-built-stmm:\n", 1)[1].split("\n  qualify-sfh:\n", 1)[0]
+        for build_job in (ordinary, signed, signed_stmm):
+            self.assertEqual(build_job.count("CI_FIRMWARE_EVIDENCE=1"), 1)
         self.assertEqual(workflow.count("dist/**/firmware-build-source.json"), 2)
+
+    def test_sfh_qualification_requires_bound_image_evidence_and_uploads_only_the_receipt(self) -> None:
+        workflow = (REPO_ROOT / ".github/workflows/supported-firmware.yaml").read_text()
+        sfh, _ = re.split(r"\n  [\w-]+:\n", workflow.split("\n  qualify-sfh:\n", 1)[1], maxsplit=1)
+        run, upload = sfh.split("      - name: Upload qualification receipt only", 1)
+        self.assertIn("make build CI_FIRMWARE_EVIDENCE=1", run)
+        self.assertIn("scripts/qualify_sfh_build.py", run)
+        self.assertIn("make prepare-ci-source-refs WRITE=1", run)
+        self.assertIn("bash scripts/check_qualification_harness.sh", run)
+        self.assertIn('selection: [vendor, source]', run)
+        self.assertIn("path: ${{ runner.temp }}/sfh-evidence/qualification.json", upload)
+        self.assertIn("if-no-files-found: error", upload)
+        self.assertNotIn("dist/", upload)
 
     def test_hybrid_selector_is_scoped_to_the_signed_build_step(self) -> None:
         workflow = (REPO_ROOT / ".github/workflows/supported-firmware.yaml").read_text()
