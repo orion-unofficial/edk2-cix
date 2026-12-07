@@ -1,0 +1,7 @@
+/** @file
+  Derive the PCIe bypass IORT from the ordinary Orion mapping definitions.
+
+  SPDX-License-Identifier: BSD-2-Clause-Patent
+**/
+#define ORION_IORT_NO_PCIE_SMMU
+#include "../../../../../../../overlay/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/Iort.aslc"
