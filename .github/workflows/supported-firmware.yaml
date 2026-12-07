@@ -14,6 +14,11 @@ on:
         required: false
         type: boolean
         default: false
+      compact_qualification:
+        description: Measure the compact O6 full-image pilot against its ordinary signed control
+        required: false
+        type: boolean
+        default: false
       edk2_release:
         description: One EDK2 version across all Radxa releases (empty selects the primary matrix)
         required: false
@@ -77,6 +82,7 @@ jobs:
         env:
           SOURCE_QUALITY_ONLY: ${{ inputs.source_quality_only }}
           SFH_QUALIFICATION: ${{ inputs.sfh_qualification }}
+          COMPACT_QUALIFICATION: ${{ inputs.compact_qualification }}
           EDK2_SHARD: ${{ inputs.edk2_release }}
           BUILD_KEYS: ${{ inputs.build_keys }}
           SECURE_WORLD_CASES: ${{ inputs.secure_world_cases }}
@@ -86,7 +92,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "${SOURCE_QUALITY_ONLY}" == true || "${SFH_QUALIFICATION}" == true ]]; then
+          if [[ "${COMPACT_QUALIFICATION}" == true ]]; then
+            [[ "${SFH_QUALIFICATION}" != true && "${SOURCE_QUALITY_ONLY}" != true ]]
+          fi
+          if [[ "${SOURCE_QUALITY_ONLY}" == true || "${SFH_QUALIFICATION}" == true ||
+                "${COMPACT_QUALIFICATION}" == true ]]; then
             [[ "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]
             test -z "${EDK2_SHARD}${BUILD_KEYS}${SECURE_WORLD_CASES}${SECURE_WORLD_RECEIVER}"
           fi
@@ -331,12 +341,67 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  qualify-compact:
+    name: O6 compact BL33 and ordinary signed control
+    needs: matrix
+    if: ${{ inputs.compact_qualification }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout the workflow commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Require exact staging and source identities
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/check_qualification_harness.sh
+          git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
+          git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          make prepare-ci-source-refs WRITE=1
+      - name: Validate and measure the two exact signed full images
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/compact-evidence"
+          mkdir -p "${out}"
+          for selection in off no-network-boot; do
+            make build CI_FIRMWARE_EVIDENCE=1 RELEASE=edk2-202611/radxa-1.3.3/unofficial \
+              FIRMWARE_COMPACT="${selection}" ARTEFACT_MODE=custom FIRMWARE_BOARD=O6 \
+              FIRMWARE_TARGET=RELEASE FIRMWARE_DISTRO=trixie ENABLE_FIRMWARE_FIXES=true \
+              ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false ENABLE_CORE_ORDER=cix DEBUG_VERBOSE=false CIX_RELEASE=
+            python3 scripts/qualify_compact_build.py --selection "${selection}" \
+              --output dist/build >"${out}/${selection}.json"
+            mv dist/build "${RUNNER_TEMP}/compact-image-${selection}"
+          done
+          PYTHONPATH=scripts python3 - "${out}" <<'PYTHON'
+          import json
+          from pathlib import Path
+          import sys
+          from qualify_compact_build import compare
+          root = Path(sys.argv[1])
+          ordinary = json.loads((root / "off.json").read_text())
+          compact = json.loads((root / "no-network-boot.json").read_text())
+          print(json.dumps(compare(ordinary, compact), sort_keys=True))
+          PYTHON
+      - name: Upload digests and size receipts only
+        uses: actions/upload-artifact@v7
+        with:
+          name: compact-o6-1.3.3-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/compact-evidence/*.json
+          retention-days: 7
+          if-no-files-found: error
+
   firmware:
     name: >-
       ${{ matrix.release }} / ${{ matrix.board }} /
       fixes ${{ matrix.firmware_fixes }} / settings ${{ matrix.experimental }}
     needs: matrix
-    if: ${{ !inputs.source_quality_only && !inputs.sfh_qualification && needs.matrix.outputs.secure_world == '[]' }}
+    if: >-
+      ${{ !inputs.source_quality_only && !inputs.sfh_qualification && !inputs.compact_qualification &&
+          needs.matrix.outputs.secure_world == '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -421,7 +486,8 @@ jobs:
   cix-signed-1-2-4:
     needs: matrix
     if: >-
-      ${{ !inputs.source_quality_only && !inputs.sfh_qualification && needs.matrix.outputs.secure_world == '[]' &&
+      ${{ !inputs.source_quality_only && !inputs.sfh_qualification && !inputs.compact_qualification &&
+          needs.matrix.outputs.secure_world == '[]' &&
           needs.matrix.outputs.controls != '[]' }}
     name: CIX-signed ${{ matrix.track }} EDK2 / Radxa 1.2.4 / O6
     runs-on: ubuntu-latest

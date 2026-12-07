@@ -125,6 +125,8 @@ def validate_compact_selection(repo: Path, entry: dict, target: str, problems: l
          env("FIRMWARE_TARGET") or "RELEASE") != ("custom", "O6", "RELEASE")
             or env("CIX_RELEASE") or (env("SFH") or "vendor") != "vendor"):
         problems.append("compact firmware requires a custom O6 RELEASE build with vendor early boot and SFH")
+    if env("ENABLE_EXPERIMENTAL_UEFI_SETTINGS").lower() in TRUE_TOKENS:
+        problems.append("compact firmware is admitted with experimental settings disabled")
     if target not in {"build", "buildbox-firmware-build"}:
         problems.append("compact firmware supports the full-image build target only")
     if (not entry.get("unofficial_delta")
