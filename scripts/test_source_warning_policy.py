@@ -41,19 +41,34 @@ class SourceWarningPolicyTests(unittest.TestCase):
                 start = source.index("\tbuild_extra_defines=();")
                 recipe = source[start:source.index("\tbuild_version_defines=();", start)]
                 recipe = recipe.replace("\\\n", "\n").replace("$$", "$")
-                for mode in ("custom", "upstream"):
-                    for target in ("RELEASE", "DEBUG"):
-                        with self.subTest(ref=ref, mode=mode, target=target):
-                            script = recipe.replace("$(ARTEFACT_MODE)", mode).replace("$(UEFI_TARGET)", target)
-                            self.assertNotIn("$(", script)
-                            script += '\nprintf "%s\\n" "${build_extra_defines[@]}"\n'
-                            result = subprocess.run(["bash", "-eu", "-c", script],
-                                                    env={**os.environ, "CONF_PATH": tmp}, capture_output=True, text=True)
-                            self.assertEqual(result.returncode, 0, result.stderr)
-                            arguments = result.stdout.splitlines()
-                            self.assertEqual("-w" in arguments, mode == "custom")
-                            self.assertEqual("REPRODUCIBLE_BUILD_METADATA=TRUE" in arguments,
-                                             mode == "custom" and target == "RELEASE")
+                cases = [(mode, target, "O6", "off", "", True)
+                         for mode in ("custom", "upstream") for target in ("RELEASE", "DEBUG")]
+                if "$(FIRMWARE_COMPACT)" in recipe:
+                    cases.extend([
+                        ("custom", "RELEASE", "O6", "no-network-boot", "", True),
+                        ("custom", "DEBUG", "O6", "no-network-boot", "", False),
+                        ("upstream", "RELEASE", "O6", "no-network-boot", "", False),
+                        ("custom", "RELEASE", "O6N", "no-network-boot", "", False),
+                        ("custom", "RELEASE", "O6", "no-network-boot", "unofficial", False),
+                    ])
+                for mode, target, board, compact, cix, accepted in cases:
+                    with self.subTest(ref=ref, mode=mode, target=target, board=board, compact=compact, cix=cix):
+                        script = recipe.replace("$(ARTEFACT_MODE)", mode).replace("$(UEFI_TARGET)", target)
+                        script = script.replace("$(FIRMWARE_COMPACT)", compact).replace("$(CIX_RELEASE_NORMALIZED)", cix)
+                        script = script.replace("$*", board)
+                        self.assertNotIn("$(", script)
+                        script += '\nprintf "%s\\n" "${build_extra_defines[@]}"\n'
+                        result = subprocess.run(["bash", "-eu", "-c", script],
+                                                env={**os.environ, "CONF_PATH": tmp}, capture_output=True, text=True)
+                        self.assertEqual(result.returncode, 0 if accepted else 2, result.stderr)
+                        if not accepted:
+                            continue
+                        arguments = result.stdout.splitlines()
+                        self.assertEqual("-w" in arguments, mode == "custom")
+                        self.assertEqual("REPRODUCIBLE_BUILD_METADATA=TRUE" in arguments,
+                                         mode == "custom" and target == "RELEASE")
+                        for feature in ("NETWORK_PXE_BOOT_ENABLE=FALSE", "NETWORK_HTTP_BOOT_ENABLE=FALSE"):
+                            self.assertEqual(feature in arguments, compact == "no-network-boot")
 
     def test_real_source_warning_regressions(self):
         with tempfile.TemporaryDirectory(prefix="source-warning-policy-") as tmp:
