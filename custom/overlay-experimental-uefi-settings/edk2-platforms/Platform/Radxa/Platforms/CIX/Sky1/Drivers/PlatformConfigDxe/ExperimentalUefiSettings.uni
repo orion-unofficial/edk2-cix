@@ -28,3 +28,6 @@
 
 #string STR_PCIE_SRIOV_PROMPT       #language en-US "SR-IOV Support"
 #string STR_PCIE_SRIOV_PROMPT_HELP  #language en-US "Enable or disable SR-IOV handling during PCIe enumeration. Default: enabled."
+
+#string STR_ORION_PCIE_SMMU       #language en-US "PCIe SMMU"
+#string STR_ORION_PCIE_SMMU_HELP  #language en-US "Use IORT to describe PCIe DMA translation. Other SoC mappings and PCIe MSI are independent."
