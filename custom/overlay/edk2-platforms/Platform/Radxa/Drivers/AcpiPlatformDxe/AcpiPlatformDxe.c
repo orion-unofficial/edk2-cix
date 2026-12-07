@@ -7,6 +7,9 @@
 **/
 
 #include <Base.h>
+#include <Guid/Acpi.h>
+#include <Guid/PlatformHasAcpi.h>
+#include <Library/UefiLib.h>
 #include <Library/AcpiLib.h>
 #include <Library/AslUpdateLib.h>
 #include <Library/BaseMemoryLib.h>
@@ -41,6 +44,57 @@ ApplyBoardDeviceModelDefaults (
   if (!StrCmp (L"Radxa Orion O6N", SystemProductName)) {
     RadxaSetupVar->UsbGenericXhciVisible[2] = 0;
   }
+}
+
+STATIC EFI_GUID  mOrionAcpiUpgradePolicyGuid = {
+  0xafd4f104, 0xb31c, 0x4204, { 0x9a, 0xb2, 0x64, 0xd0, 0x99, 0xec, 0x79, 0x28 }
+};
+
+STATIC BOOLEAN  mOrionAcpiTablesInstalled;
+
+STATIC
+VOID
+PublishOrionAcpiUpgradePolicy (
+  VOID
+  )
+{
+  typedef struct {
+    UINT32    Version;
+    UINT32    Size;
+    UINT64    Flags;
+  } ORION_ACPI_UPGRADE_POLICY;
+
+  STATIC CONST ORION_ACPI_UPGRADE_POLICY  Policy = { 1, sizeof (Policy), 1 };
+  ORION_ACPI_UPGRADE_POLICY              *Record;
+  VOID                                   *Interface;
+  VOID                                   *Rsdp;
+  EFI_STATUS                             Status;
+
+  if (!FixedPcdGetBool (PcdCustomFirmwareFixesEnable) || !mOrionAcpiTablesInstalled) {
+    return;
+  }
+
+  Status = gBS->LocateProtocol (&gEdkiiPlatformHasAcpiGuid, NULL, &Interface);
+  if (EFI_ERROR (Status)) {
+    return;
+  }
+
+  Status = EfiGetSystemConfigurationTable (&gEfiAcpi20TableGuid, &Rsdp);
+  if (EFI_ERROR (Status) || (Rsdp == NULL)) {
+    return;
+  }
+
+  // Keep the record alive through ExitBootServices and early EFI discovery.
+  Status = gBS->AllocatePool (EfiRuntimeServicesData, sizeof (Policy), (VOID **)&Record);
+  if (!EFI_ERROR (Status)) {
+    CopyMem (Record, &Policy, sizeof (Policy));
+    Status = gBS->InstallConfigurationTable (&mOrionAcpiUpgradePolicyGuid, Record);
+    if (EFI_ERROR (Status)) {
+      gBS->FreePool (Record);
+    }
+  }
+
+  DEBUG ((DEBUG_INFO, "Orion packaged ACPI upgrade policy: %r\n", Status));
 }
 
 VOID
@@ -136,6 +190,7 @@ AcpiHookFunctionOnReadyToBoot (
   // Close the event, so it will not be signalled again.
   //
   if (Event != NULL) {
+    PublishOrionAcpiUpgradePolicy ();
     gBS->CloseEvent (Event);
   }
 
@@ -155,6 +210,7 @@ AcpiPlatformDxeEntryPoint (
   DEBUG ((DEBUG_INFO, "Acpi Platform Dxe Entry\n"));
 
   Status = LocateAndInstallAcpiFromFv (&pAcpiPlatformTableStorageGuid);
+  mOrionAcpiTablesInstalled = !EFI_ERROR (Status);
   DEBUG ((DEBUG_INFO, "Install Acpi table status: %r\n", Status));
 
   Status = gBS->CreateEventEx (
