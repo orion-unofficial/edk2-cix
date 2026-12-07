@@ -38,7 +38,7 @@ class ValidateSfhTests(unittest.TestCase):
     def test_source_payload_and_second_table_entry(self):
         payload = raw_payload()
         validate_payload(payload)
-        validate_packaged_payload(flash_fixture(payload), payload)
+        self.assertEqual(validate_packaged_payload(flash_fixture(payload), payload), TABLE_OFFSET + 32)
 
     def test_invalid_vectors_and_size(self):
         for changed in (raw_payload()[:VECTOR_SIZE], bytes(MAX_PAYLOAD_SIZE + 4)):
