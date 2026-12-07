@@ -1061,6 +1061,12 @@ remove and `make prune DELETE=1` to delete only verified cache branches. Use
 `make clean` to remove stale transient filesystem caches and `make realclean`
 to remove all transient filesystem caches. Neither target deletes Git refs.
 
+Preserve Git tags attached to GitHub release records, including tester
+prereleases and drafts. For approved remote cleanup, use explicit refnames
+and exact leases. Do not use `git push --mirror` or `git push --prune` against
+production from a cleanup checkout or a minimised clone. Those operations
+can delete published tags absent from that checkout.
+
 The source-target tree-ID manifest records canonical rendered trees. Versioned
 Unofficial aliases, such as `/unofficial-1.2.1`, are derived from the matching
 canonical `/unofficial` target for the same EDK2/CIX/Radxa combination and must

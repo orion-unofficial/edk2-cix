@@ -149,6 +149,7 @@ def main() -> None:
         print("\nClean-up guidance")
         print("  - source/cache/release/** and source/cache/base/edk2/** refs listed as generated caches may be deleted after verify-build-matrix passes.")
         print("  - Do not delete required non-cache source refs, source/unofficial release branches, or source/unofficial/edk2/stable-* tags.")
+        print("  - Preserve tags attached to GitHub release records, including tester prereleases and drafts.")
         print("  - Treat scratch worktrees as informational only; confirm ownership before removing them.")
 
 

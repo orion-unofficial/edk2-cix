@@ -11,7 +11,6 @@ from reconstruction_common import (
     CACHE_REF_PREFIX,
     ReconstructionError,
     base_tree_records,
-    branch_to_ref,
     checked_out_worktree,
     git,
     main_wrapper,
@@ -32,7 +31,7 @@ Optional variables:
 
 Only refs under refs/heads/source/cache/** are considered. DELETE=1 refuses to
 delete unknown refs, checked-out refs, or refs whose tree differs from the
-manifested tree ID.
+manifested tree ID. Published release tags are outside this namespace.
 """
 
 
@@ -72,19 +71,20 @@ def main() -> None:
     eligible: list[str] = []
     problems: list[str] = []
     for ref in actual:
+        branch = f"refs/heads/{ref}"
         reason = ""
         if not ref.startswith(CACHE_REF_PREFIX):
             reason = "outside source/cache namespace"
         elif ref not in expected:
             reason = "not described by cache manifests"
-        elif not ref_exists(repo, ref):
+        elif not ref_exists(repo, branch):
             reason = "missing commit"
         else:
-            wt = checked_out_worktree(repo, ref)
+            wt = checked_out_worktree(repo, branch)
             if wt:
                 reason = f"checked out in worktree {wt}"
-            elif tree_id(repo, ref) != expected[ref]:
-                reason = f"tree differs from manifest ({tree_id(repo, ref)} != {expected[ref]})"
+            elif tree_id(repo, branch) != expected[ref]:
+                reason = f"tree differs from manifest ({tree_id(repo, branch)} != {expected[ref]})"
 
         if reason:
             problems.append(f"{ref}: {reason}")
@@ -101,7 +101,8 @@ def main() -> None:
 
     if delete:
         for ref in eligible:
-            git(repo, "update-ref", "-d", branch_to_ref(ref), rev_parse(repo, ref))
+            branch = f"refs/heads/{ref}"
+            git(repo, "update-ref", "-d", branch, rev_parse(repo, branch))
             print(f"deleted {ref}")
     else:
         print(f"cache refs: {len(actual)} present, {len(eligible)} eligible, {len(problems)} blocked")
