@@ -22,6 +22,17 @@ extern EFI_GUID  gRadxaSetupVariableGuid;
 #define RADXA_SETUP_THERMAL_POWER_MODEL_VENDOR_ACPI 0
 #define RADXA_SETUP_THERMAL_POWER_MODEL_DTB         1
 
+#define RADXA_SETUP_VAR_ATTRIBUTES  (EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS)
+
+// Historical two- and three-byte values reused this variable for other layouts.
+#ifdef RADXA_SETUP_THERMAL_POWER_MODEL_VENDOR_ACPI
+#define RADXA_SETUP_LAYOUT_SUPPORTED(Size) \
+  (((Size) == sizeof (RADXA_SETUP_DATA)) || \
+   ((Size) == OFFSET_OF (RADXA_SETUP_DATA, ThermalPowerModel)))
+#else
+#define RADXA_SETUP_LAYOUT_SUPPORTED(Size)  ((Size) == sizeof (RADXA_SETUP_DATA))
+#endif
+
 #pragma pack(1)
 
 typedef struct {
