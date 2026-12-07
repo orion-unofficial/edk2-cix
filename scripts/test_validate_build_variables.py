@@ -68,6 +68,7 @@ class ValidateBuildVariableTests(unittest.TestCase):
             ({}, {}, "buildbox-firmware-build", b"FIRMWARE_COMPACT=no-network-boot", ""),
             ({"FIRMWARE_BOARD": "O6N"}, {}, "build", b"", "custom O6 RELEASE"),
             ({"ARTEFACT_MODE": "upstream"}, {}, "build", b"", "custom O6 RELEASE"),
+            ({"ENABLE_EXPERIMENTAL_UEFI_SETTINGS": "true"}, {}, "build", b"", "experimental settings disabled"),
             ({"SFH": "source"}, {}, "build", b"", "vendor early boot and SFH"),
             ({"CIX_RELEASE": "unofficial"}, {}, "build", b"", "vendor early boot and SFH"),
             ({}, {"radxa_release": "1.2.4"}, "build", b"", "Radxa 1.3.3"),

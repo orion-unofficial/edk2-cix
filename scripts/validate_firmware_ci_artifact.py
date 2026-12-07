@@ -207,7 +207,8 @@ def validate_source(report: dict, repo: Path, release: str, board: str, leaf: st
 
 
 def validate(output: Path, release: str, board: str, fixes: bool, experimental: bool,
-             cix_signed: bool = False, *, repo: Path = ROOT, source_sfh: bool = False) -> dict:
+             cix_signed: bool = False, *, repo: Path = ROOT, source_sfh: bool = False,
+             compact: bool = False) -> dict:
     version_target = release.removesuffix("-checkpoint") if release == NATIVE_STMM_CHECKPOINT_TARGET else release
     match = RELEASE.fullmatch(version_target)
     require(match is not None, f"expected a canonical Unofficial release target, got {release!r}")
@@ -223,6 +224,11 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     require(not source_sfh or (board == "O6" and not cix_signed), "source SFH needs O6 vendor early boot")
     if source_sfh:
         mode += "+source_sfh"
+    require(not compact or (board == "O6" and not cix_signed and not source_sfh and not experimental
+                            and match.groups() == ("202611", "1.3.3")),
+            "unsupported compact firmware qualification inputs")
+    if compact:
+        mode += "+compact-no-network-boot"
     expected_parent = output / release / mode / board
     leaf = image.parent.name
     require(image.parent.parent == expected_parent and bool(re.fullmatch(r"RELEASE_[A-Z0-9]+", leaf)),

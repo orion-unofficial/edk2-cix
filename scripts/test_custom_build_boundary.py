@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 from mirror_build_outputs import mirror_raw_outputs
+from qualify_compact_build import NETWORK_BOOT, check_boot_modules, compare
 from reconstruction_common import ReconstructionError
 from test_firmware_build_recipe import source
 
@@ -79,6 +80,25 @@ class CustomBoundaryTests(unittest.TestCase):
             ordinary = mirror_raw_outputs(worktree, dist, 'release', 'custom+fixes', 'O6', 'RELEASE')
             self.assertEqual({path.name for path in ordinary}, {'cix_flash_all.bin', 'cix_flash_ota.bin'})
             self.assertNotEqual(compact.parent, ordinary[0].parent)
+
+    def test_compact_signed_evidence_requires_matching_control_and_recovery_shell(self):
+        build = dict.fromkeys(("harness_commit", "source_ref", "source_commit", "source_tree",
+                               "render_tree", "bl1_sha256"), "same")
+        control = {"selection": "off", "build": build,
+                   "bl33": {"flash_bytes": 8, "bl33_offset": 4, "fd_bytes": 4, "compressed_bytes": 3,
+                            "signed_bl33_bytes": 4, "ui_names": ["Shell", *NETWORK_BOOT]}}
+        compact = {"selection": "no-network-boot", "build": build,
+                   "bl33": control["bl33"] | {"compressed_bytes": 2, "signed_bl33_bytes": 3,
+                                              "ui_names": ["Shell"]}}
+        check_boot_modules(control["bl33"], False)
+        check_boot_modules(compact["bl33"], True)
+        self.assertEqual(compare(control, compact), {"fd_bytes": 0, "compressed_bytes": 1, "signed_bl33_bytes": 1})
+        with self.assertRaisesRegex(ReconstructionError, "network boot drivers"):
+            check_boot_modules(control["bl33"], True)
+        with self.assertRaisesRegex(ReconstructionError, "embedded recovery shell"):
+            check_boot_modules({"ui_names": []}, True)
+        with self.assertRaisesRegex(ReconstructionError, "render_tree"):
+            compare(control, compact | {"build": build | {"render_tree": "different"}})
 
     def test_source_sfh_mirror_is_bound_to_full_image_and_keeps_vendor_ota(self):
         with tempfile.TemporaryDirectory(prefix='mirror-sfh-') as tmp:
