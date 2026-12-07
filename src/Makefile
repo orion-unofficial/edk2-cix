@@ -956,6 +956,7 @@ $(call BUILD_CONFIG_STAMP,%): FORCE
 		'STMM=$(STMM)' \
 		$(if $(filter source,$(STMM_SERVICES)),'STMM_SERVICES=source') \
 		$(if $(filter source,$(SFH)),'SFH_PAYLOAD_SHA256=$(SFH_PAYLOAD_SHA256)') \
+		$(if $(filter no-network-boot,$(FIRMWARE_COMPACT)),'FIRMWARE_COMPACT=no-network-boot') \
 		'ENABLE_TF_A_FIXES=$(ENABLE_TF_A_FIXES_NORMALIZED)' \
 		'ENABLE_EXPERIMENTAL_UEFI_SETTINGS=$(ENABLE_EXPERIMENTAL_UEFI_SETTINGS_NORMALIZED)' \
 		'UART3_ENABLE=$(UART3_ENABLE_EFFECTIVE)' \
@@ -1567,6 +1568,10 @@ Build/%/$(UEFI_TARGET)_GCC/FV/SKY1_BL33_UEFI.fd: $(call BUILD_CONFIG_STAMP,%) $(
 	unset MAKEFLAGS; \
 	run_edksetup; \
 	build_extra_defines=(); \
+	if [[ "$(FIRMWARE_COMPACT)" == no-network-boot ]]; then \
+		[[ "$(ARTEFACT_MODE)" == custom && "$*" == O6 && "$(UEFI_TARGET)" == RELEASE && -z "$(CIX_RELEASE_NORMALIZED)" ]] || exit 2; \
+		build_extra_defines+=(-D NETWORK_PXE_BOOT_ENABLE=FALSE -D NETWORK_HTTP_BOOT_ENABLE=FALSE); \
+	fi; \
 	if [[ "$(ARTEFACT_MODE)" == "custom" ]]; then build_extra_defines+=(-w); fi; \
 	tool_def_overrides=(); \
 	tools_def_file="$${CONF_PATH:-edk2/Conf}/tools_def.txt"; \
