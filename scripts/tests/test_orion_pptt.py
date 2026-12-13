@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Exercise the Orion dynamic PPTT and RAW MPAM installer together."""
 import os
+from pathlib import Path
 import re
+import struct
 import unittest
 import uuid
 
@@ -151,7 +153,9 @@ CHECKS = r'''
 typedef EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR Proc;
 typedef EFI_ACPI_6_4_PPTT_STRUCTURE_CACHE Cache;
 static EFI_ACPI_DESCRIPTION_HEADER *base;
+#include <stdio.h>
 static unsigned end;
+static int capture;
 static Cache *cache(UINT32 offset,UINT32 size,UINT32 sets,UINT8 ways,UINT8 type,UINT32 id) {
     assert(offset==end && offset+sizeof(Cache)<=base->Length); end+=sizeof(Cache);
     Cache *c=(Cache *)((UINT8 *)base+offset);
@@ -172,6 +176,10 @@ static Proc *node(UINT32 *at,UINT32 owner,UINT32 uid,UINT32 n,int leaf) {
 static EFI_STATUS install(EFI_ACPI_TABLE_PROTOCOL *proto,void *bytes,UINTN len,UINTN *key) {
     base=bytes;
     assert(len==base->Length);
+    if(capture) {
+        for(UINTN i=0;i<len;i++) printf("%02x", ((UINT8 *)bytes)[i]);
+        putchar('\n');
+    }
     if(installed++) {
 #if HAS_MPAM
         assert(FIXES && installed==2 && len==132 && !memcmp(bytes,&Mpam,len));
@@ -221,7 +229,9 @@ int main(void) {
            PpttGenerator.MinAcpiTableRevision==2+FIXES);
     for(unsigned mask=1;mask<4096;mask++) {
         for(unsigned cpu=0;cpu<12;cpu++) cores[cpu].Enable=(mask>>cpu)&1;
+        capture=FIXES && mask==4095;
         check(EFI_SUCCESS,1+FIXES*HAS_MPAM,FIXES*HAS_MPAM);
+        capture=0;
     }
     if(!HAS_MPAM) return 0;
     request.AcpiTableRevision=3-FIXES;
@@ -243,9 +253,85 @@ int main(void) {
 
 
 class OrionPpttTests(unittest.TestCase):
+    def cache_map(self, table):
+        """Compare by CPU membership and geometry, independent of PPTT offsets."""
+        self.assertEqual(table[:4], b'PPTT')
+        self.assertEqual(struct.unpack_from('<IB', table, 4), (len(table), 3))
+        nodes, caches = {}, {}
+        offset = 36
+        while offset < len(table):
+            self.assertGreaterEqual(len(table) - offset, 8)
+            kind, length, reserved, flags = struct.unpack_from('<BBHI', table, offset)
+            self.assertEqual(reserved, 0)
+            self.assertLessEqual(offset + length, len(table))
+            if kind == 0:
+                self.assertGreaterEqual(length, 20)
+                parent, uid, count = struct.unpack_from('<III', table, offset + 8)
+                self.assertEqual(length, 20 + 4 * count)
+                refs = struct.unpack_from(f'<{count}I', table, offset + 20)
+                nodes[offset] = flags, parent, uid, refs
+            else:
+                self.assertEqual((kind, length), (1, 28))
+                nxt, size, sets, ways, attr, line, cid = struct.unpack_from('<IIIBBHI', table, offset + 8)
+                if (attr >> 2) & 3 == 1:
+                    self.assertFalse(flags & (1 << 5), f'Instruction cache at {offset:#x} declares a write policy')
+                caches[offset] = nxt, (flags, size, sets, ways, attr, line, cid)
+            offset += length
+        self.assertEqual(offset, len(table))
+        socket, = [pos for pos, (flags, parent, _, _) in nodes.items() if flags & 1 and not parent]
+        groups = {}
+        users = {pos: set() for pos in caches}
+        for flags, parent, uid, refs in nodes.values():
+            if not flags & 8:
+                continue
+            self.assertEqual(flags & 7, 2)  # Valid processor ID, no SMT or package flag.
+            self.assertIn(parent, nodes)
+            self.assertEqual(nodes[parent][1], socket)
+            groups.setdefault(parent, []).append(uid)
+            self.assertEqual(len(refs), 2)
+            # Firmware attaches the DSU to the socket. The kernel links both
+            # private chains to the same DSU instead. Walk both representations.
+            for ref in refs:
+                path = []
+                for start in (ref, *nodes[parent][3], *nodes[socket][3]):
+                    pos = start
+                    while pos:
+                        self.assertIn(pos, caches)
+                        self.assertNotIn(pos, path)
+                        path.append(pos)
+                        users[pos].add((uid, len(path)))
+                        pos = caches[pos][0]
+                self.assertTrue(path)
+                self.assertEqual(caches[path[-1]][1][-1], 1)
+        self.assertEqual(sorted(uid for group in groups.values() for uid in group), list(range(12)))
+        self.assertEqual(len(nodes), 1 + len(groups) + 12)
+        self.assertTrue(all(users.values()))
+        return (sorted(sorted(group) for group in groups.values()),
+                sorted((sorted(users[pos]), attrs) for pos, (_, attrs) in caches.items()))
+
+    def compare_kernel_tables(self, native, mpam):
+        def load(path, signature, revision):
+            data = Path(path).read_bytes()
+            self.assertEqual(data[:4], signature)
+            self.assertEqual(struct.unpack_from('<IB', data, 4), (len(data), revision))
+            self.assertEqual(sum(data) % 256, 0, path)
+            return data
+
+        pptt_path = os.environ.get('KERNEL_ACPI_PPTT')
+        mpam_path = os.environ.get('KERNEL_ACPI_MPAM')
+        if mpam_path:
+            self.assertTrue(pptt_path, 'Compare MPAM with its paired PPTT')
+            self.assertEqual(load(mpam_path, b'MPAM', 2)[36:], mpam[36:])
+        if pptt_path:
+            self.assertEqual(self.cache_map(load(pptt_path, b'PPTT', 3)), native)
+
     def test_native_cpu_tables(self):
+        if os.environ.get('KERNEL_ACPI_PPTT') or os.environ.get('KERNEL_ACPI_MPAM'):
+            self.assertTrue(selected_ref('1.2.4', 'edk2-stable202611'),
+                            'Unset SOURCE_TEST_REF and SOURCE_TEST_ROOT for the paired firmware comparison')
+        reference = reference_mpam = None
         for version, edk2 in (('1.2.4', '202611'), ('1.3.3', '202611'),
-                              ('1.2.4', '202208'), ('1.2.1', '202611')):
+                              ('1.2.4', '202208'), ('1.3.3', '202208'), ('1.2.1', '202611')):
             ref = selected_ref(version, 'edk2-stable' + edk2)
             with self.subTest(ref=ref):
                 def read(path):
@@ -269,7 +355,24 @@ class OrionPpttTests(unittest.TestCase):
                 body = harness(read, has_mpam)
                 for fixes in (0, 1):
                     with self.subTest(fixes=fixes):
-                        run_c(self, f'#define FIXES {fixes}\n' + body)
+                        output = run_c(self, f'#define FIXES {fixes}\n' + body)
+                        if fixes:
+                            pptt, *other = map(bytes.fromhex, output.splitlines())
+                            topology = self.cache_map(pptt)
+                            if reference is None:
+                                reference = topology
+                            self.assertEqual(topology, reference)
+                            if has_mpam:
+                                mpam, = other
+                                # The sole cache resource's locator must name the shared PPTT Cache ID.
+                                self.assertEqual(struct.unpack_from('<Q', mpam, 116)[0], 1)
+                                if reference_mpam is None:
+                                    reference_mpam = mpam[36:]
+                                self.assertEqual(mpam[36:], reference_mpam)
+                                if version == '1.2.4' and edk2 == '202611':
+                                    self.compare_kernel_tables(topology, mpam)
+                            else:
+                                self.assertEqual(other, [])
             if not ref:
                 break
 

@@ -39,6 +39,7 @@ def run_c(test, body):
         test.assertEqual(compile_run.returncode, 0, compile_run.stderr)
         result = subprocess.run([str(root / 'test')], capture_output=True, text=True)
         test.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        return result.stdout
 
 
 PRELUDE = r'''

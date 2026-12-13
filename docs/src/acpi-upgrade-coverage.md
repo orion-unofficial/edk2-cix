@@ -137,6 +137,14 @@ The focused contract test can also check a chosen kernel revision. Set
 `KERNEL_ACPI_PROFILE_ROOT` to its `files/acpi-table-upgrade` directory when
 running `python3 -m unittest discover -s scripts -p test_custom_asl_flags.py`.
 
+To compare compiled 1.2 full-profile tables with the fixes-enabled generator,
+set `KERNEL_ACPI_PPTT` to the packaged `PPTT.aml` and, if included in that
+profile, `KERNEL_ACPI_MPAM` to its paired `MPAM.aml`. Run
+`python3 -m unittest discover -s scripts -p test_orion_pptt.py` with the
+standard source refs. The comparison follows each CPU's cache paths,
+including the socket-owned DSU, and checks the MPAM resource binding.
+It does not establish which tables a running OS selected.
+
 ## Intentional differences and qualification
 
 Setup policy remains relevant. The one-time CPU-idle migration enables the
