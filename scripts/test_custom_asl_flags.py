@@ -10,7 +10,8 @@ import subprocess
 import tempfile
 import unittest
 
-from reconstruction_common import ref_manifest_records, unofficial_firmware_refs, show_file
+from reconstruction_common import (ref_manifest_records, unofficial_firmware_refs, show_file,
+                                   unofficial_line_policies, unofficial_source_policy)
 from source_porting import git_blob_bytes_batch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -21,9 +22,13 @@ class CustomAslFlagsTests(unittest.TestCase):
     def test_trilin_adapter_resources_and_port_ids(self):
         paths = ('custom/overlay/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/Dsdt-Dpu.asl',
                  'src/edk2-platforms/Silicon/CIX/Sky1/Include/MemoryMap.h', HEADER)
-        refs = [row for row in ref_manifest_records(ROOT, 'refs-unofficial.json')
-                if row['type'] in ('unofficial-release-checkpoint', 'unofficial-line-tip')]
-        self.assertTrue(refs)
+        _, lines = unofficial_line_policies(unofficial_source_policy(ROOT))
+        active = {item['current_ref'] for item in lines.values()}
+        records = ref_manifest_records(ROOT, 'refs-unofficial.json')
+        refs = [row for row in records
+                if row['type'] == 'unofficial-release-checkpoint' or row['ref'] in active]
+        self.assertEqual({row['ref'] for row in refs if row['type'] == 'unofficial-line-tip'}, active)
+        self.assertGreaterEqual(len(refs), 160 + len(active))
         # Exercise each distinct set of producer inputs once, including historical headers.
         requests = ''.join(f"{row['object_id']}:{path}\n" for row in refs for path in paths)
         ids = subprocess.run(['git', '-C', str(ROOT), 'cat-file', '--batch-check=%(objectname)'],
