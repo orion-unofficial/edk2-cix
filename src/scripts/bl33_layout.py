@@ -14,10 +14,31 @@ from firmware_chain import require
 # Exact BL2 audited in docs/src/bl33-capacity-review-20260922.md. Other loaders
 # may use their vendor-declared slot, but cannot silently inherit this extension.
 AUDITED_BL1 = "fcddd093649e243b16e0b9f92ec3bec7e68e03fe78fed2c594952f0eefd72f15"
+# These two signed containers carry byte-identical AP loaders. The second
+# can replace vendor BL1 even on a board with a larger RELEASE FDF.
+RADXA_2M_BL1 = "92fe13e4aee7fe5d18e3cc8a7f693c7d02d0b2d62739c2c031e31b9f1bb6eb5d"
+CIX_2M_BL1 = "04be52c3a0df73fe4461cd5b41a5fe1be0e9d02a3b22cb0dd2514e305f102c74"
+BL2_2M = "d0b23a2e67a53f79bffabcb9e2047f90b464b1871008cb9f36abf64d1e686dea"
+FD_2M = 0x200000
 FLASH_SIZE = 0x800000
 # O6/O6N FD at 0x84400000, GOP framebuffer at 0x84800000. The FIP certificates
 # are not part of the loaded FD; flash space and runtime RAM are separate bounds.
 FD_RAM_SIZE = 0x400000
+
+
+def loader_limit(selected: dict) -> int | None:
+    loader = selected.get("output_bl1_sha256", selected["bl1_sha256"])
+    if loader in (RADXA_2M_BL1, CIX_2M_BL1):
+        return FD_2M
+    return None
+
+
+def check_fd(size: int, selected: dict) -> None:
+    require(size <= FD_RAM_SIZE, "BL33 FD exceeds the reserved RAM before the GOP framebuffer")
+    limit = loader_limit(selected)
+    if limit is not None:
+        require(size <= limit, f"loaded BL33 FD 0x{size:x} exceeds loader ceiling 0x{limit:x}; "
+                "DEBUG_ALLOW_LARGE_IMAGE cannot increase the loader ceiling")
 
 
 def limits(selected: dict) -> dict:
@@ -27,14 +48,14 @@ def limits(selected: dict) -> dict:
     require(layout["size"] == FLASH_SIZE and 0 < start < start + original <= FLASH_SIZE,
             "invalid vendor BL33 allocation")
     maximum = original
-    if (selected["bl1_sha256"] == AUDITED_BL1 and start == 0x406000
+    if (selected.get("output_bl1_sha256", selected["bl1_sha256"]) == AUDITED_BL1 and start == 0x406000
             and original == 0x1F9000):
         require(all(row["address"] + row["size"] <= start
                     for kind, row in layout["entries"].items() if kind != "7"),
                 "BL33 extension would overlap a later vendor allocation")
         maximum = FLASH_SIZE - start
     return {"address": start, "original_slot_size": original,
-            "maximum_slot_size": maximum, "maximum_fd_size": min(maximum, FD_RAM_SIZE),
+            "maximum_slot_size": maximum, "maximum_fd_size": min(maximum, FD_RAM_SIZE, loader_limit(selected) or FD_RAM_SIZE),
             "flash_size": FLASH_SIZE}
 
 
@@ -61,10 +82,17 @@ def validation_layout(selected: dict, allow_large: bool) -> dict:
     return result
 
 
-def prepare(stage: Path, package: Path, allow_large: bool) -> dict:
+def prepare(stage: Path, package: Path, allow_large: bool, *, cix_release: str = "") -> dict:
     # Import here so the verifier can also reuse the pure allocation functions.
     from validate_firmware_chain import load_catalog, reference, validate_uefi
     selected = reference(package, load_catalog())
+    if cix_release:
+        selected["output_bl1_sha256"] = CIX_2M_BL1
+    bl1 = stage / "Firmwares/bootloader1.img"
+    if bl1.exists():
+        require(hashlib.sha256(bl1.read_bytes()).hexdigest() ==
+                selected.get("output_bl1_sha256", selected["bl1_sha256"]),
+                "staged BL1 differs from selected loader")
     payload = (stage / "Firmwares/bootloader3.img").read_bytes()
     validate_uefi(payload, selected)
     result = select(selected, len(payload), allow_large)
@@ -105,10 +133,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--stage", type=Path, required=True)
     parser.add_argument("--reference-dir", type=Path, required=True)
+    parser.add_argument("--cix-release", choices=("", "1.2", "unofficial"), default="")
     parser.add_argument("--allow-large", choices=("0", "1"), default="0")
     args = parser.parse_args()
     try:
-        result = prepare(args.stage, args.reference_dir, args.allow_large == "1")
+        result = prepare(args.stage, args.reference_dir, args.allow_large == "1", cix_release=args.cix_release)
     except (ChainError, OSError, ValueError) as exc:
         parser.exit(2, f"[bl33-layout] REJECTED: {exc}\n")
     print(f"[bl33-layout] {result['mode']}: FIP=0x{result['payload_size']:x}, "
