@@ -11,12 +11,69 @@ import tempfile
 import unittest
 
 from reconstruction_common import ref_manifest_records, unofficial_firmware_refs, show_file
+from source_porting import git_blob_bytes_batch
 
 ROOT = Path(__file__).resolve().parents[1]
 HEADER = 'custom/overlay/edk2-platforms/Platform/CIX/Sky1/Include/AcpiGraph.h'
 
 
 class CustomAslFlagsTests(unittest.TestCase):
+    def test_trilin_adapter_resources_and_port_ids(self):
+        paths = ('custom/overlay/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/Dsdt-Dpu.asl',
+                 'src/edk2-platforms/Silicon/CIX/Sky1/Include/MemoryMap.h', HEADER)
+        refs = [row for row in ref_manifest_records(ROOT, 'refs-unofficial.json')
+                if row['type'] in ('unofficial-release-checkpoint', 'unofficial-line-tip')]
+        self.assertTrue(refs)
+        # Exercise each distinct set of producer inputs once, including historical headers.
+        requests = ''.join(f"{row['object_id']}:{path}\n" for row in refs for path in paths)
+        ids = subprocess.run(['git', '-C', str(ROOT), 'cat-file', '--batch-check=%(objectname)'],
+                             text=True, input=requests, capture_output=True, check=True).stdout.splitlines()
+        self.assertEqual(len(ids), len(refs) * len(paths))
+        blobs = git_blob_bytes_batch(ROOT, ids)
+        inputs = {tuple(ids[i:i + len(paths)]): row['ref']
+                  for i, row in zip(range(0, len(ids), len(paths)), refs, strict=True)}
+        with tempfile.TemporaryDirectory() as tmp:
+            for (table, memory, header), ref in inputs.items():
+                Path(tmp, 'AcpiGraph.h').write_bytes(blobs[header])
+                for fixes in (False, True):
+                    with self.subTest(ref=ref, fixes=fixes):
+                        flags = ['-DENABLE_FIRMWARE_FIXES'] if fixes else []
+                        asl = subprocess.run(['cc', '-E', '-P', '-x', 'c', '-I', tmp, *flags, '-'],
+                                             input=blobs[memory] + b'\n' + blobs[table],
+                                             capture_output=True, check=True).stdout.decode()
+                        self.check_trilin_ports(asl, fixes)
+
+    def check_trilin_ports(self, asl, fixes):
+        def ranges(text):
+            return [(int(base, 16), int(size, 16)) for base, size in
+                    re.findall(r'Memory32Fixed \(ReadWrite, (0x\w+), (0x\w+)', text)]
+
+        devices = re.split(r'(?m)^Device \((\w+)\)', asl)
+        ports = [(name, body) for name, body in zip(devices[1::2], devices[2::2])
+                 if name.startswith('DP0')]
+        self.assertEqual([name for name, _ in ports], [f'DP0{i}' for i in range(5)])
+        self.assertEqual(asl.count('"cfg_adapter_port"'), 5 if fixes else 0)
+        windows = ranges(asl)
+        for i, (_, body) in enumerate(ports):
+            self.assertIn(f'Name (_UID, 0x{i})', body)
+            props = body.split('Name (_DSD,', 1)[1].split('ToUUID("dbb8e3e6-', 1)[0]
+            self.assertIn('ToUUID("daffd814-6eba-4d8c-8a91-bc9bbf4aa301")', props)
+            self.assertEqual(re.findall(r'"cfg_adapter_port",\s*(\d+)\s*}', props),
+                             [str(i)] if fixes else [])
+            if fixes:
+                self.assertEqual('"edp-panel"' in props, i == 2)
+            # Trilin takes the fourth memory resource, after DP, DSC and PHY.
+            resources = ranges(body)
+            self.assertEqual(len(resources), 4)
+            base, length = resources[3]
+            self.assertEqual(base, 0x14050000 + i * 0x70000)
+            self.assertEqual(length, 0x400 if fixes else (0x320 if i == 2 else 0x304))
+            if fixes:
+                self.assertGreaterEqual(length, (0x320 if i == 2 else 0x304) + 4)
+            overlaps = [(start, size) for start, size in windows
+                        if start < base + length and start + size > base]
+            self.assertEqual(overlaps, [(base, length)])
+
     def test_scmi_domain_argument_count_belongs_to_the_dvfs_provider(self):
         records = ref_manifest_records(ROOT, 'refs-unofficial.json')
         refs = [row['ref'] for row in records if row['type'] in (
