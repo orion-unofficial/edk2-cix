@@ -15,13 +15,13 @@ import tarfile
 import zipfile
 
 from firmware_chain import Certificate, ChainError, MAX_IMAGE_SIZE, require, validate_fip
-from bl33_layout import FD_RAM_SIZE, select as select_bl33_layout, validation_layout
+from bl33_layout import CIX_2M_BL1, check_fd, select as select_bl33_layout, validation_layout
 
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = "src/edk2-non-osi/Platform/CIX/Sky1/PackageTool"
 CIX_SIGNING_KEYS = "custom/signing-keys/cix-1.2"
-CIX_BL1_SHA256 = "04be52c3a0df73fe4461cd5b41a5fe1be0e9d02a3b22cb0dd2514e305f102c74"
+CIX_BL1_SHA256 = CIX_2M_BL1
 CIX_KEY_SHA256 = {
     "cix_privatekey.pem": "0f09cb62ae4f6e407cf2d389e5e37065968ef7f7ce144f794398123dbdb37f3e",
     "trusted_world_privatekey.pem": "01346dc66d6867058ccd5751bff9e70517b48a5a4f9b92d5e00e09189b77331d",
@@ -110,8 +110,7 @@ def validate_uefi(data: bytes, selected: dict) -> dict:
     # from an arbitrary key supplied in the image being checked.
     from firmware_chain import parse_fip
     entries = parse_fip(data)
-    require(len(entries.get("nt-fw", b"")) <= FD_RAM_SIZE,
-            "BL33 FD exceeds the reserved RAM before the GOP framebuffer")
+    check_fd(len(entries.get("nt-fw", b"")), selected)
     require("trusted-key-cert" in entries, "UEFI FIP lacks trusted-key certificate")
     root = sha256(Certificate(entries["trusted-key-cert"]).public_key)
     require(root in {selected["uefi_root_spki_sha256"], selected["uefi_oem_spki_sha256"]},
