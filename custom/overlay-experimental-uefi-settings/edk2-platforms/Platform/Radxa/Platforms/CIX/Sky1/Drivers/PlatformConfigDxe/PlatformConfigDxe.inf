@@ -77,6 +77,7 @@
 
 [FixedPcd]
   gCixTokenSpaceGuid.PcdCustomFirmwareFixesEnable
+  gCixTokenSpaceGuid.PcdOrionX86OpRomSetupEnable
   gCixPlatformTokenSpaceGuid.PcdEcAcpiI2cEn
   gRadxaTokenSpaceGuid.PcdUFSPowerMode
 
