@@ -1007,7 +1007,7 @@ Build/%/$(UEFI_TARGET)_GCC/cix_flash_ota.bin: $(call BUILD_CONFIG_STAMP,%) prefl
 	export PATH_PACKAGE_TOOL="$(shell realpath "$(PACKAGE_TOOL)")" && \
 	export CIX_PACKAGE_TOOL_BIN="$(shell realpath "$(CIX_PACKAGE_TOOL_BIN)")" && \
 	if [[ "$(ARTEFACT_MODE)" == "custom" ]]; then \
-		python3 "$(REPO_ROOT)/src/scripts/bl33_layout.py" --stage "$$stage_dir" --reference-dir "$(abspath $(PACKAGE_TOOL))" --allow-large "$(or $(DEBUG_ALLOW_LARGE_IMAGE),0)" || exit $$?; \
+		python3 "$(REPO_ROOT)/src/scripts/bl33_layout.py" --stage "$$stage_dir" --reference-dir "$(abspath $(PACKAGE_TOOL))" --cix-release "$(CIX_RELEASE_NORMALIZED)" --allow-large "$(or $(DEBUG_ALLOW_LARGE_IMAGE),0)" || exit $$?; \
 		cp "$$stage_dir/bl33-layout.json" "$$final_dir/" || exit $$?; \
 		if [[ "$@" == */cix_flash_ota.bin && -f "$$stage_dir/bl33-full-image-only" ]]; then \
 			rm -f "$@" "$$stage_dir/cix_flash_ota.bin"; \
@@ -1100,7 +1100,7 @@ Build/%/$(UEFI_TARGET)_GCC/cix_flash_all.bin: $(call BUILD_CONFIG_STAMP,%) prefl
 
 	export PATH_PACKAGE_TOOL="$(shell realpath "$(PACKAGE_TOOL)")" && \
 	if [[ "$(ARTEFACT_MODE)" == "custom" ]]; then \
-		python3 "$(REPO_ROOT)/src/scripts/bl33_layout.py" --stage "$$stage_dir" --reference-dir "$(abspath $(PACKAGE_TOOL))" --allow-large "$(or $(DEBUG_ALLOW_LARGE_IMAGE),0)" || exit $$?; \
+		python3 "$(REPO_ROOT)/src/scripts/bl33_layout.py" --stage "$$stage_dir" --reference-dir "$(abspath $(PACKAGE_TOOL))" --cix-release "$(CIX_RELEASE_NORMALIZED)" --allow-large "$(or $(DEBUG_ALLOW_LARGE_IMAGE),0)" || exit $$?; \
 		cp "$$stage_dir/bl33-layout.json" "$$final_dir/" || exit $$?; \
 		if [[ "$@" == */cix_flash_ota.bin && -f "$$stage_dir/bl33-full-image-only" ]]; then \
 			rm -f "$@" "$$stage_dir/cix_flash_ota.bin"; \
@@ -1639,7 +1639,7 @@ Build/%/$(UEFI_TARGET)_GCC/FV/SKY1_BL33_UEFI.fd: $(call BUILD_CONFIG_STAMP,%) $(
 			fi; \
 			run_edk2_build() { \
 		build_runner=(); \
-		if [[ "$(ARTEFACT_MODE)" == "custom" ]]; then build_runner=(python3 "$(REPO_ROOT)/src/scripts/build_bl33.py" --board "$*" --target "$(UEFI_TARGET)" --reference-dir "$(abspath $(PACKAGE_TOOL))" --); fi; \
+		if [[ "$(ARTEFACT_MODE)" == "custom" ]]; then build_runner=(python3 "$(REPO_ROOT)/src/scripts/build_bl33.py" --board "$*" --target "$(UEFI_TARGET)" --reference-dir "$(abspath $(PACKAGE_TOOL))" --cix-release "$(CIX_RELEASE_NORMALIZED)" --); fi; \
 		export EDK2_CIX_QUIET_PREBUILD="$(if $(filter 1,$(V)),0,1)"; \
 		"$${build_runner[@]}" build -a AARCH64 -t GCC -p "$(subst edk2-platforms/,,$(filter %/$*.dsc,$(DSC)))" \
 			$(if $(strip $(EDK2_BUILD_JOBS)),-n $(EDK2_BUILD_JOBS)) \
