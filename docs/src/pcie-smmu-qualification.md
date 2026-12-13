@@ -129,6 +129,10 @@ compatibility still requires target qualification. Do not bind/unbind, hotplug
 or reset devices while taking this non-atomic snapshot. An unavailable field
 must remain unknown; a calculated SID is not a measured wire SID.
 
+Keep the IORT and event log from the same boot. Live collection rejects
+replacement tables and saved logs. An incomplete record retains the event
+header and any available words. Do not infer missing fields from a later event.
+
 For saved inputs, without accessing the target:
 
 ```sh
