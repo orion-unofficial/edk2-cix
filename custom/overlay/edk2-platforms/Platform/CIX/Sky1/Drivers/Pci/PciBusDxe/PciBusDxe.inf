@@ -40,7 +40,7 @@
   PciResourceSupport.c
   PciEnumeratorSupport.c
   PciEnumerator.c
-  PciOptionRomSupport.c
+  OrionPciOptionRomSupport.c
   PciDriverOverride.c
   PciPowerManagement.c
   PciPowerManagement.h
@@ -68,6 +68,7 @@
   PcdLib
   DevicePathLib
   UefiBootServicesTableLib
+  UefiRuntimeServicesTableLib
   MemoryAllocationLib
   ReportStatusCodeLib
   BaseMemoryLib
@@ -113,6 +114,7 @@
 
 [FixedPcd]
   gCixTokenSpaceGuid.PcdCustomFirmwareFixesEnable
+  gCixTokenSpaceGuid.PcdOrionX86OpRomSetupEnable
 
 [UserExtensions.TianoCore."ExtraFiles"]
   PciBusDxeExtra.uni
