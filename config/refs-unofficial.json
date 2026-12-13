@@ -2245,9 +2245,9 @@
     {
       "edk2_base": "edk2-stable202208",
       "immutable": false,
-      "object_id": "3f2aab080db909fae1f66e4220f528d525df9201",
+      "object_id": "37ec4a977c416b5d80a38309028798020c2d5cc6",
       "ref": "source/unofficial/edk2-stable202208",
-      "tree_id": "d7e2c60f75b0063968d69d87612203ea98630b99",
+      "tree_id": "0fa28eed5eaf01189bf150e9bf4b85034998d77b",
       "type": "unofficial-edk2-compatibility"
     },
     {

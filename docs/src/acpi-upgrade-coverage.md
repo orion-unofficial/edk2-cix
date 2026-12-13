@@ -135,7 +135,7 @@ and [Arm SCMI ACPI](https://documentation-service.arm.com/static/69021ecd0278994
 
 The focused contract test can also check a chosen kernel revision. Set
 `KERNEL_ACPI_PROFILE_ROOT` to its `files/acpi-table-upgrade` directory when
-running `python3 scripts/test_custom_asl_flags.py`.
+running `python3 -m unittest discover -s scripts -p test_custom_asl_flags.py`.
 
 ## Intentional differences and qualification
 

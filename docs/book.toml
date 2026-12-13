@@ -17,5 +17,3 @@ command = "scripts/mdbook-admonish.py"
 [preprocessor.toc]
 command = "scripts/mdbook-toc.sh"
 renderer = ["html"]
-
-[preprocessor.cmdrun]

@@ -1,9 +1,9 @@
 # Firmware build validation
 
-The primary custom targets are the vendor baseline EDK2 `202208` and the latest
-EDK2 release selected in `config/policies.json`. EDK2 `202605` is an ordinary
-historical release. Run `make help-source-targets` to inspect available targets and
-the maintained qualification matrix. CI derives that matrix from the live
+The primary custom targets are the vendor baseline EDK2 `202208` and the
+maintained EDK2 release selected in `config/policies.json`. Run
+`make help-source-targets` to inspect available targets and the maintained
+qualification matrix. CI derives that matrix from the live
 source manifests and policy, rather than a stored inventory of past builds.
 
 A successful build applies to its exact source, board, toolchain and options.
@@ -34,8 +34,8 @@ The manually dispatched supported-firmware workflow accepts one `edk2_release`
 per run, including point releases. Each shard requires both boards on every
 maintained Radxa release with firmware fixes and experimental settings enabled.
 The retained and current Radxa releases additionally exercise every fixes/menu
-combination at baseline, current and newest EDK2. The ordinary primary workflow
-retains its full option matrix. The two CIX-signed O6 controls run on their
+combination at baseline, current and newest EDK2. The [primary workflow](maintenance-and-ci.md)
+has a separate policy for O6N. The two CIX-signed O6 controls run on their
 respective primary EDK2 shards. To reproduce the historical Radxa 1.3.1/202608
 checkpoint, use
 `RELEASE=edk2-202608/radxa-1.3.1/unofficial-checkpoint` for O6 and O6N. The ordinary `unofficial` name preserves its former line tip
@@ -50,7 +50,7 @@ Earlier runs retain the evidence originally archived for them.
 
 Use an explicitly approved candidate staging ref for unpublished inputs.
 Verify its full commit before dispatch. Compare the job set to the enumerated
-shard and retain the exact artifact hashes and evidence before expiry. A manual
+shard and preserve essential evidence before expiry. A manual
 dispatch with `edk2_release` and `build_keys` can schedule a JSON array of exact
 row keys from that shard. It qualifies only the selected rows. The shard’s
 ordinary source checks and applicable controls still run. Retry

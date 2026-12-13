@@ -67,10 +67,9 @@ stock FIP, OP-TEE, compressed-stream and decoded-image hashes and source
 provenance are recorded in the rendered tree under
 `src/cix-v1.2/release-payloads/standalone-mm/manifest.json`.
 
-Primary qualification pairs Radxa 1.2.4 and 1.3.3 with EDK2 202208 and 202611.
-O6 exercises all primary options. Ordinary O6N builds provide
-secondary coverage. The remaining supported bases receive source and
-compatibility checks and targeted builds for materially different inputs.
+The [primary CI matrix](maintenance-and-ci.md) covers ordinary firmware
+builds. Use the [signed-image workflow](stmm-actions.md) to bind a
+specific source-built StandaloneMM payload to its signed image.
 
 Before calculating trusted-firmware cache keys, the Make rule validates the
 selected pin and stages `Firmwares/BL32_AP_EFI_STMM.fd`. Repeated staging
@@ -104,8 +103,8 @@ The incompatibility concerns this OP-TEE-to-StandaloneMM handoff; it is not a
 The last legacy entry implementation is not, by itself, qualification of a
 generic 202411 image for CIX NOR storage and platform services.
 
-`make CIX_RELEASE=v1.2` is protected by exact payload selection: the build
-stages the approved vendor image and rejects an OP-TEE output that does not
+On supported O6 targets, `make build CIX_RELEASE=v1.2` checks payload
+identity. The build stages the approved vendor image and rejects an OP-TEE output that does not
 embed it before signing. A valid firmware-volume header or an EDK2 version
 at or below 202411 is insufficient approval for a replacement. Keep this
 check when adding source or hybrid StandaloneMM builds; qualify their own
@@ -174,6 +173,130 @@ PCD configuration and relocations checked against the replacement core. Keep
 the pinned production payload until a replacement passes the qualification
 below; do not weaken the payload guard merely to admit a newly built FD.
 
+## Building the shared O6 integration
+
+For example, select the Radxa 1.3.3 source target explicitly.
+
+```sh
+make buildbox-firmware-build \
+    RELEASE=edk2-202611/radxa-1.3.3/unofficial \
+    ARTEFACT_MODE=custom FIRMWARE_BOARD=O6 FIRMWARE_TARGET=RELEASE \
+    FIRMWARE_DISTRO=trixie ENABLE_FIRMWARE_FIXES=true \
+    ENABLE_CORE_ORDER=cix ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
+    DEBUG_VERBOSE=false CIX_RELEASE=unofficial STMM=unofficial
+```
+
+The retained 202208 / 1.3.3 target uses the same secure-world component.
+The historical `edk2-202608/radxa-1.3.1/unofficial-checkpoint` selector and its
+original release-native helper profile and offline evidence remain retained.
+On all current-profile targets, source commits own
+`src/stmm-integration-v1/selection.mk` and `payload.mk`, the delegated Make
+entry points and their ordinary helpers. Rendering selects the maintained
+TF-A, OP-TEE and StandaloneMM trees without rewriting recipes or Python helpers.
+The prepared StandaloneMM DSC and `BuildRule202611.template` are component
+files; the builder copies the latter to EDK2's ordinary `Conf/build_rule.txt`.
+Direct `src/Makefile` builds with unofficial StandaloneMM must select the O6
+DSC explicitly. The build rejects an effective DSC list containing another
+board. Both Make fragments participate in the trusted-firmware input stamp.
+PCI C/INF overlays remain
+normal BL33 prerequisites, including edits in a dirty native worktree.
+
+Build admission for hybrid StandaloneMM is limited to custom O6 RELEASE.
+The table describes admitted source configurations. Compilation and signed
+image evidence apply only to the tested inputs.
+
+| Radxa | EDK2 combinations and build route |
+| --- | --- |
+| 1.2.4 | Shared 202611 on normal-world 202208, 202605 and 202611. The 202608 route remains historical. Other bases lack the signing and staging integration. |
+| 1.3.1 | Shared 202611 on supported bases. The ordinary 202608 selector preserves the earlier shared route. The explicit 202608 `unofficial-checkpoint` selector preserves the release-native route. |
+| 1.3.2 | Shared 202611 on supported bases. The earlier 202608 route remains available at its recorded checkpoint. |
+| 1.3.3 | Shared 202611 on supported bases. Historical 202608 keeps its original admission policy. |
+| 1.2.1–1.2.3 and 1.3.0 | Vendor trusted firmware. The hybrid route lacks reviewed source-owned signing and staging integration. |
+
+Use the [StandaloneMM qualification workflows](stmm-actions.md) to distinguish
+current signed-image checks from historical native compilation. Historical
+adapters check exact preimages and require matching tooling, an isolated
+worktree and separate caches.
+
+The shared build compiles TF-A, maintained OP-TEE and hybrid StandaloneMM,
+selects `CFG_STMM_FFA_VERSION=12`, verifies the embedded payload before signing,
+and assembles the complete 8 MiB `cix_flash_all.bin`.
+`STMM=vendor` remains the default and selects FF-A mode 10.
+
+Hybrid source contents, Radxa release, compiler identities and build helper
+identify its cache. The OP-TEE cache also includes the selected payload and handoff version. Modified
+staging copies are restored before signing. The existing
+`Firmwares/vendor-stmm.json` report filename is retained for build-tool
+compatibility; hybrid reports identify `selection: unofficial`, the built image,
+retained executables and the exact OP-TEE hash. Hybrid artifact paths and archive
+names include `stmm_unofficial` to distinguish them from vendor-payload builds.
+
+The primary build validates the signer, prepared-component builder and vendor
+stager as a reviewed helper profile. Historical native-port builds retain
+their additional platform-adapter and source-porter identity checks. The native
+202608 porter keeps absolute build paths out of generated PE CodeView records.
+The pre-2025 interface guard applies to the non-shared release-native route.
+An older BL33 base can use the independent shared StandaloneMM component.
+
+A successful build and offline tests do not establish hardware boot. Capture the
+complete UART log and test variable persistence across a cold boot, including
+Secure Boot state, before treating the hybrid image as hardware qualified. The
+[known interruption cases](#nor-interruption-results) still apply to the
+hybrid using the vendor NOR service.
+
+### Shared EDK2 202611 offline service builds
+
+```sh
+docker build -f scripts/ci/stmm.Dockerfile -t edk2-cix-stmm-qualification .
+make build-stmm-component STMM_COMPONENT_SERVICES=source \
+    STMM_COMPONENT_OUTPUT="$PWD/.worktrees/stmm-source-services"
+```
+
+The source selection links the source NOR/FVB, serial and version services and
+records their executable hashes in `build.json`. Use
+`STMM_COMPONENT_SERVICES=vendor` for the hybrid control, with
+`STMM_COMPONENT_VENDOR_RELEASE=1.2.4` (default) or `1.3.1` for its pinned
+vendor services. The output path must be new. Both selections produce an
+offline `BL32_AP_MM.fd` for the FF-A 1.2 bridge and report the actual compiler,
+container and component identities. On the maintained shared route,
+`STMM_SERVICES=source` makes the same service selection in the signed image.
+The normal build keeps vendor services as its default. Source-service images
+require their own signed-image, lifecycle and physical qualification.
+
+### Current qualification boundary
+
+Qualification must establish the exact OP-TEE-to-StandaloneMM
+producer/consumer compatibility for the selected releases and bind the signed
+firmware payload to the tested compressed and decoded images. Preserve the
+required authentication, cold-persistence, NOR/FTW mutation and interruption
+comparisons, boundary controls, and parity with specific inherited failures.
+Size, hash or case-count checks alone do not replace required byte-level and
+behavioral comparisons. A restricted boundary control proves only the behavior
+it actually exercises; it does not qualify the complete component or boot chain.
+Keep full-image, emulated and physical-hardware evidence distinct.
+
+Executing the actual hybrid AArch64 payload with the C-generated OP-TEE handoff
+and modeled NOR services exercises initialization, memory permissions, ordinary
+variable operations, authenticated PK enrollment/deletion, replay/tamper
+rejection, and cold-start persistence. These checks are useful offline evidence;
+they do not establish hardware boot, flash timing or power-loss behavior.
+
+### NOR interruption results
+
+With the retained vendor NOR service, the hybrid and vendor controls
+recovered 149 of 189 sampled interruptions. Both lost the variable in the
+same 40 cases (cuts 686–725). A restart after erasing the variable FV header
+can cause the retained NOR service to reformat the store before FTW recovers
+the spare copy. Replacing the variable and FTW executables alone left that
+behaviour unchanged.
+
+The tested shared 202611 **source-service** FD recovered all 40 affected
+snapshots and the preceding passing control in the model. This evidence
+applies to that payload and those inputs. It leaves physical power-loss
+recovery and the behaviour of other vendor boot stages open. Retain the
+paired controls and compare identical interruption states when changing
+the recovery path.
+
 ## Historical EDK2 202608 hybrid qualification target
 
 `source/unofficial/stmm/edk2-stable202608` contains a reproducible qualification
@@ -211,8 +334,8 @@ signature verification.
 To reproduce the historical isolated 202608 qualification FD:
 
 ```sh
-docker build -f scripts/stmm.Dockerfile -t edk2-cix-stmm-qualification .
-python3 scripts/build_stmm_qualification.py \
+docker build -f scripts/ci/stmm.Dockerfile -t edk2-cix-stmm-qualification .
+python3 scripts/ci/build_stmm_qualification.py \
     --output .worktrees/stmm-qualification
 ```
 
@@ -222,149 +345,6 @@ compiler and image identities, vendor checksums, `BL32_AP_MM.fd`, and `build.jso
 The report deliberately says `built-not-qualified`. The FD requires
 `CFG_STMM_FFA_VERSION=12`; it is not a complete or independently flashable board
 image. Repeat into a second directory to compare clean-build payload hashes.
-
-### Qualification stage progression
-
-Start with input and identity preflight. Proceed to the applicable native
-compilation, full-image, emulator and storage stages only when their documented
-prerequisites are met. Integration into maintained descendants requires new
-qualification of those exact descendants against the complete acceptance
-criteria below. A preparation workflow may support only input preflight or
-native compilation; its existence does not establish that full-image, emulator
-or storage stages are portable, enabled or qualified.
-
-### Shared EDK2 202611 offline service builds
-
-```sh
-docker build -f scripts/stmm.Dockerfile -t edk2-cix-stmm-qualification .
-make build-stmm-component STMM_COMPONENT_SERVICES=source \
-    STMM_COMPONENT_OUTPUT="$PWD/.worktrees/stmm-source-services"
-```
-
-The source selection links the source NOR/FVB, serial and version services and
-records their executable hashes in `build.json`. Use
-`STMM_COMPONENT_SERVICES=vendor` for the hybrid control, with
-`STMM_COMPONENT_VENDOR_RELEASE=1.2.4` (default) or `1.3.1` for its pinned
-vendor services. The output path must be new. Both selections produce an
-offline `BL32_AP_MM.fd` for the FF-A 1.2 bridge and report the actual compiler,
-container and component identities. On the maintained shared route,
-`STMM_SERVICES=source` makes the same service selection in the signed image.
-The normal build keeps vendor services as its default. Source-service images
-require their own signed-image, lifecycle and physical qualification.
-
-### Current qualification boundary
-
-Qualification must establish the exact OP-TEE-to-StandaloneMM
-producer/consumer compatibility for the selected releases and bind the signed
-firmware payload to the tested compressed and decoded images. Preserve the
-required authentication, cold-persistence, NOR/FTW mutation and interruption
-comparisons, boundary controls, and parity with specific inherited failures.
-Size, hash or case-count checks alone do not replace required byte-level and
-behavioral comparisons. A restricted boundary control proves only the behavior
-it actually exercises; it does not qualify the complete component or boot chain.
-Keep full-image, emulated and physical-hardware evidence distinct.
-
-Executing the actual hybrid AArch64 payload with the C-generated OP-TEE handoff
-and modeled NOR services exercises initialization, memory permissions, ordinary
-variable operations, authenticated PK enrollment/deletion, replay/tamper
-rejection, and cold-start persistence. These checks are useful offline evidence;
-they do not establish hardware boot, flash timing or power-loss behavior.
-
-The MVP acceptance criterion is no observed regressions against the recovered
-vendor components under the same qualification conditions. Improving an inherited
-failure is deferred work, rather than an automatic prerequisite for an MVP.
-The paired 189-point reclaim-interruption sweep has identical outcomes: both
-implementations recover in 149 cases and lose the variable in the same 40 cases,
-with matching return statuses and recovered values. Comparison with recovered
-components does not establish equivalence to every stage of the complete vendor
-boot chain.
-
-### Deferred NOR recovery improvement
-
-A modeled interruption after erasing the variable FV header causes the retained
-NOR executable to reformat the store on its next initialization, before FTW can
-recover from the spare area. The recovered vendor variable and FTW executables
-reproduce the loss. Replacing those two components with upstream sources alone
-therefore cannot fix the NOR initialization/recovery ordering.
-
-Investigate recovery before any destructive format decision, validating the FTW
-metadata and spare contents. Also establish whether another stage of the stock
-vendor boot chain performs earlier recovery. Returning a flash error or changing
-only the FF-A handoff does not address loss of power between successful flash
-commands. Keep the vendor comparison and interrupted-flash fixtures when changing
-this behavior. A newly introduced failure remains an MVP blocker.
-
-### Building the shared O6 integration
-
-Select the primary Radxa 1.3.3 source target explicitly:
-
-```sh
-make buildbox-firmware-build \
-    RELEASE=edk2-202611/radxa-1.3.3/unofficial \
-    ARTEFACT_MODE=custom FIRMWARE_BOARD=O6 FIRMWARE_TARGET=RELEASE \
-    FIRMWARE_DISTRO=trixie ENABLE_FIRMWARE_FIXES=true \
-    ENABLE_CORE_ORDER=cix ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
-    DEBUG_VERBOSE=false CIX_RELEASE=unofficial STMM=unofficial
-```
-
-The retained 202208 / 1.3.3 target uses the same secure-world component.
-The historical `edk2-202608/radxa-1.3.1/unofficial-checkpoint` selector and its
-original release-native helper profile and offline evidence remain retained.
-On all current-profile targets, source commits own
-`src/stmm-integration-v1/selection.mk` and `payload.mk`, the delegated Make
-entry points and their ordinary helpers. Rendering selects the maintained
-TF-A, OP-TEE and StandaloneMM trees without rewriting recipes or Python helpers.
-The prepared StandaloneMM DSC and `BuildRule202611.template` are component
-files; the builder copies the latter to EDK2's ordinary `Conf/build_rule.txt`.
-Direct `src/Makefile` builds with unofficial StandaloneMM must select the O6
-DSC explicitly. The build rejects an effective DSC list containing another
-board. Both Make fragments participate in the trusted-firmware input stamp.
-PCI C/INF overlays remain
-normal BL33 prerequisites, including edits in a dirty native worktree.
-
-Build admission for hybrid StandaloneMM is limited to custom O6 RELEASE.
-The table describes admitted source configurations. Compilation and signed
-image evidence apply only to the tested inputs.
-
-| Radxa | EDK2 combinations and build route |
-| --- | --- |
-| 1.2.4 | Shared 202611 on normal-world 202208, 202605 and 202611. The 202608 route remains historical. Other bases lack the signing and staging integration. |
-| 1.3.1 | Shared 202611 on 19 bases. The ordinary 202608 selector preserves the earlier shared route. The explicit 202608 `unofficial-checkpoint` selector preserves the release-native route. |
-| 1.3.2 | Shared 202611 on 19 bases. The earlier 202608 route remains available at its recorded checkpoint. |
-| 1.3.3 | Shared 202611 on 19 bases. Historical 202608 keeps its original admission policy. |
-| 1.2.1–1.2.3 and 1.3.0 | Vendor trusted firmware. The hybrid route lacks reviewed source-owned signing and staging integration. |
-
-The frozen adapter checks its source preimage. Use the matching historical
-build tooling with an isolated worktree and separate caches. Native compilation
-and exact signed-image evidence are tracked in the [StandaloneMM qualification
-workflow](https://github.com/orion-unofficial/edk2-cix/blob/build/docs/src/stmm-actions.md).
-Physical boot and NOR behaviour require separate testing.
-
-This builds TF-A and maintained OP-TEE, builds the hybrid StandaloneMM component,
-selects `CFG_STMM_FFA_VERSION=12`, verifies the embedded payload before signing,
-and assembles the complete 8 MiB `cix_flash_all.bin`.
-`STMM=vendor` remains the default and selects FF-A mode 10.
-
-Hybrid source contents, Radxa release, compiler identities and build helper
-identify its cache;
-the OP-TEE cache also includes the selected payload and handoff version. Modified
-staging copies are restored before signing. The existing
-`Firmwares/vendor-stmm.json` report filename is retained for build-tool
-compatibility; hybrid reports identify `selection: unofficial`, the built image,
-retained executables and the exact OP-TEE hash. Hybrid artifact paths and archive
-names include `stmm_unofficial` to distinguish them from vendor-payload builds.
-
-The primary build validates the signer, prepared-component builder and vendor
-stager as a reviewed helper profile. Historical native-port builds retain
-their additional platform-adapter and source-porter identity checks. The native
-202608 porter keeps absolute build paths out of generated PE CodeView records.
-The pre-2025 interface guard applies to the non-shared release-native route.
-An older BL33 base can use the independent shared StandaloneMM component.
-
-A successful build and offline tests do not establish hardware boot. Capture the
-complete UART log and test variable persistence across a cold boot, including
-Secure Boot state, before treating the hybrid image as hardware qualified. The
-inherited NOR/FTW power-loss recovery limitation described above remains deferred.
 
 The historical Radxa 1.2.4 and 1.3.1 O6 images passed full-image assembly and
 vendor-anchored certificate-chain validation with EDK2 202608 in the trixie

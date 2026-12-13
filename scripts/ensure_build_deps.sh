@@ -248,7 +248,7 @@ if [[ "$dep_profile" == "replay" ]]; then
             printf '[deps] Version drift detected:\n'
             printf '  - %s\n' "${replay_wrong_specs[@]}"
         fi
-        printf '[deps] Rebuild the image with scripts/ensure_replay_buildbox_image.sh and rerun the replay or validation target.\n'
+        printf '[deps] Rebuild the image with scripts/ci/ensure_replay_buildbox_image.sh and rerun the replay or validation target.\n'
     } >&2
     exit 1
 fi

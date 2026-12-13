@@ -99,6 +99,15 @@
       "secure_world_profile": "202611",
       "tree_id": "4f36157371f4ac9b782f9798a1c5a8c037315e62",
       "type": "unofficial-component"
+    },
+    {
+      "build_only": true,
+      "component": "sfh",
+      "immutable": false,
+      "object_id": "a8fc2260eebc6104c1bcda0ac9a9ef017e0cb228",
+      "ref": "source/unofficial/sfh/sky1",
+      "tree_id": "80ff6a2a38f27fb5a17f8bc5a6c8cfbad1656cbe",
+      "type": "unofficial-component"
     }
   ]
 }

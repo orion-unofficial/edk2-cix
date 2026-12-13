@@ -15,8 +15,8 @@ Select the high-level behavior of a targetless `make`.
 
 - `PROFILE=upstream`
    - the default
-   - rebuild the latest published Radxa release from its exact EDK2 202208
-    source and recorded replay inputs
+   - rebuild the Radxa release selected by policy from its exact EDK2 202208
+     source and recorded replay inputs
    - compare the rebuilt payload byte-for-byte with the published package
    - reject active custom firmware options
 - `PROFILE=latest`
@@ -166,16 +166,17 @@ Control automatic release-package downloads when `REPLAY_INPUT` is unset.
 - `1`
    - resolve and download the selected release package before replay
 - `0`
-   - do not download; delegate with no replay input so the rendered firmware
-     target can reuse an existing replay cache
+   - reuse cached or recorded inputs for pinned replay. A direct comparison
+     requires a reference payload. Rolling Bookworm requires an explicit
+     `REPLAY_INPUT` when downloads are off.
 
 Default: `1`
 
 ### `REPLAY_VERSION=<version>`
 
 Select the version component used for the rendered firmware validation profile.
-When `REPLAY_INPUT` is unset and the wrapper downloads a release package, the
-resolved release tag overrides this value for that run.
+The wrapper looks up this exact release tag when it downloads a package.
+For a supplied package, set the matching version explicitly.
 
 Default: `firmware_profile_policy.profiles.upstream.replay_version` in
 `config/policies.json`. Run `make help-vars` to display the selected version.
@@ -194,13 +195,22 @@ Provide a fallback firmware build timestamp when replay inputs do not include
 
 Default: unset
 
+## Optional Sky1 emulator checks
+
+| Option | Use |
+| --- | --- |
+| `EMULATOR_IMAGE` | Path to an existing full SPI image for `make qualify-firmware-emulator`. |
+| `EMULATOR_IMAGE_SHA256` | Expected image digest from the verified receipt. Required with `EMULATOR_IMAGE`. |
+| `EMULATOR_PROFILE` | Existing-image execution limit, `standard` (default) or `extended`. |
+| `EMULATOR_AFTER_BUILD` | Set to `standard` or `extended` to check a single new O6 build with vendor trusted firmware. Unset by default. |
+
+See [Sky1 emulator checks](build.md#sky1-emulator-checks) for the commands
+and execution limits.
+
 ## Build Cache Variables
 
-These variables affect build speed, not firmware features.
-
-When `ccache` is available in the build environment, the firmware build wraps
-the EDK2 cross compiler with it automatically. If it is not available, the
-build prints a warning and continues without compiler-cache acceleration.
+When available, `ccache` wraps the EDK2 cross compiler automatically.
+Otherwise the build issues a warning and proceeds without acceleration.
 
 ### `CCACHE_DISABLE=1`
 
@@ -288,7 +298,7 @@ does not disable PCI devices or program Ethernet wake policy. Explicit
 UNDI enablement requires the network stack. To isolate the driver,
 use `FIRMWARE_NETWORK=on RTL8126_UNDI=off`. Explicit choices appear
 in output paths. Check the effective EDK2 defines in `BuildOptions`
-and the packaged modules with `scripts/check_orion_network_inventory.py`.
+and the packaged modules with `scripts/ci/check_orion_network_inventory.py`.
 
 With the emulator included and both `ENABLE_FIRMWARE_FIXES=true` and
 `ENABLE_EXPERIMENTAL_UEFI_SETTINGS=true`, Setup offers automatic x64
@@ -327,10 +337,11 @@ shutdown. An SSH connection ends too early to establish these conditions.
 `SFH=vendor` is the default and is required for exact vendor replay.
 `SFH=source` is an experimental full SPI image build for O6 RELEASE on
 Radxa 1.2.4 or 1.3.3 with EDK2 202611. It retains vendor early boot and
-requires `CIX_RELEASE` to be empty. The source build publishes the full
-image and its digest-bound SFH receipt under `+source_sfh`. The vendor
-OTA format does not carry SFH, so the source option omits OTA output
-from the mirrored artifacts. O6N and other versions retain vendor SFH.
+requires `CIX_RELEASE` to be empty. The build takes the source from
+`source/unofficial/sfh/sky1` at the commit and tree pinned in
+`config/refs-cix.json`. It stages the full image and its digest-bound
+SFH receipt under `+source_sfh`. The vendor OTA format does not carry SFH,
+so the source option omits OTA output from the mirrored artifacts. O6N and other versions retain vendor SFH.
 
 The source component has passed offline payload and loader-model checks.
 Physical SFH, wake-up and suspend/resume qualification remains pending.

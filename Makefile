@@ -442,8 +442,8 @@ help-dev-verify:
 	print_help_variable 'FORCE=0|1' 'Allow an explicitly requested ref replacement or install overwrite after the target-specific safety checks pass. For publish-source-update, skip the Orion commit identity check.'; \
 	print_help_variable 'WORKTREE=<path>' 'Existing rendered worktree to use for verify-release-branch history checks.'; \
 	print_help_variable 'SOURCE_LIFECYCLE_NORMALISE=off|validate|mirror|exact' 'For verify-source-lifecycle. Control deterministic overlay/source lifecycle handling when an imported overlay path points at a source file that moved or disappeared in another release branch.\nDefault: exact.'; \
-	print_help_variable 'SCAN_COMMITS=0|1' 'Legacy override for scripts/check_identity_integrity.py. The make check-identity-integrity target is intentionally quick; use make verify-identity-integrity for the full source-ref and commit scan.'; \
-	print_help_variable 'SCAN_SOURCE_REFS=0|1' 'Legacy override for scripts/check_identity_integrity.py. The make check-identity-integrity target is intentionally quick; use make verify-identity-integrity for the full source-ref and commit scan.'; \
+	print_help_variable 'SCAN_COMMITS=0|1' 'Legacy override for scripts/ci/check_identity_integrity.py. The make check-identity-integrity target is intentionally quick; use make verify-identity-integrity for the full source-ref and commit scan.'; \
+	print_help_variable 'SCAN_SOURCE_REFS=0|1' 'Legacy override for scripts/ci/check_identity_integrity.py. The make check-identity-integrity target is intentionally quick; use make verify-identity-integrity for the full source-ref and commit scan.'; \
 	print_help_variable 'REVIEWED=0|1' 'For refresh-vendor-workflow-baseline. Confirm vendor workflow changes were reviewed and relevant build-branch CI updates were ported.'; \
 	print_help_variable 'UPSTREAM_VERSION_MODE=advisory|policy|strict' 'Version-check failure mode. advisory never fails on stale remotes; policy fails checks marked strict; strict fails stale or unavailable non-advisory checks while still reporting advisory drift.\nDefault: policy.'; \
 	print_help_variable 'UPSTREAM_VERSION_ONLY=<id[,id...]>' 'Optional comma-separated source IDs, or source:release/source:commits comparison IDs, for check-upstream-versions.'; \
@@ -524,10 +524,10 @@ help-dev-maintenance:
 
 .PHONY: help-debug
 help-debug:
-	@RELEASE="$(RELEASE)" DEBUG="$(DEBUG)" $(PYTHON) scripts/help_debug.py
+	@RELEASE="$(RELEASE)" DEBUG="$(DEBUG)" $(PYTHON) scripts/build/help_debug.py
 
 help-source-targets:
-	@DEBUG="$(DEBUG)" $(PYTHON) scripts/help_cache.py --print-source-targets
+	@DEBUG="$(DEBUG)" $(PYTHON) scripts/build/help_cache.py --print-source-targets
 
 firmware:
 	@set -eu; \
@@ -582,7 +582,7 @@ BUILD_VARIABLE_ENV = $(ORION_OPTION_ARGS) SFH="$(SFH)" DEBUG="$(DEBUG)" RELEASE=
 DELEGATED_BUILD_ARGS = $(ORION_OPTION_ARGS) SFH="$(SFH)" $$sfh_make_args $(if $(filter custom,$(or $(ARTEFACT_MODE),custom)),FIRMWARE_REBUILD_RELEASE="$$release_label" FIRMWARE_REBUILD_BUILD_COMMIT="$(shell git rev-parse HEAD)") V="$(V)" DEBUG="$(DEBUG)" ARTEFACT_MODE="$(ARTEFACT_MODE)" FIRMWARE_BOARD="$(FIRMWARE_BOARD)" FIRMWARE_PRODUCT="$(FIRMWARE_PRODUCT)" FIRMWARE_TARGET="$(FIRMWARE_TARGET)" FIRMWARE_DISTRO="$(FIRMWARE_DISTRO)" FIRMWARE_VALIDATE_ON_BUILD="$(FIRMWARE_VALIDATE_ON_BUILD)" BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" ENABLE_FIRMWARE_FIXES="$(ENABLE_FIRMWARE_FIXES)" ENABLE_CORE_ORDER="$(ENABLE_CORE_ORDER)" ENABLE_EXPERIMENTAL_UEFI_SETTINGS="$(ENABLE_EXPERIMENTAL_UEFI_SETTINGS)" DEBUG_ON_UART3="$(DEBUG_ON_UART3)" UART3_ENABLE="$(UART3_ENABLE)" DEBUG_VERBOSE="$(DEBUG_VERBOSE)" DEBUG_PRINT_ERROR_LEVEL="$(DEBUG_PRINT_ERROR_LEVEL)" FORCE_DEBUG_BUILD="$(FORCE_DEBUG_BUILD)" DEBUG_ALLOW_LARGE_IMAGE="$(DEBUG_ALLOW_LARGE_IMAGE)" CIX_RELEASE="$(CIX_RELEASE)" STMM="$(STMM)" STMM_SERVICES="$(STMM_SERVICES)" ENABLE_TF_A_FIXES="$(ENABLE_TF_A_FIXES)" $(if $(filter unofficial,$(strip $(STMM))),DSC="edk2-platforms/Platform/Radxa/Orion/O6/O6.dsc")
 
 define check_bootloader1
-$(PYTHON) scripts/validate_bootloader1.py --worktree "$$wt" --phase "$(1)" --build-target "$(2)" --artefact-mode "$(3)" --cix-release "$(4)" --board "$(FIRMWARE_BOARD)" --firmware-target "$(FIRMWARE_TARGET)"
+$(PYTHON) scripts/build/validate_bootloader1.py --worktree "$$wt" --phase "$(1)" --build-target "$(2)" --artefact-mode "$(3)" --cix-release "$(4)" --board "$(FIRMWARE_BOARD)" --firmware-target "$(FIRMWARE_TARGET)"
 endef
 
 define check_firmware_chain
@@ -594,7 +594,7 @@ BUILDBOX_RUNNER ?= scripts/run_in_buildbox.sh
 define install_locked_payload
 	force_arg=""; \
 	if [ "$(FORCE)" = "1" ]; then force_arg="--force"; fi; \
-	DEBUG="$(DEBUG)" INSTALL_SOURCE="$(INSTALL_SOURCE)" FORCE="$(FORCE)" V="$(V)" $(PYTHON) scripts/install_release_payload.py \
+	DEBUG="$(DEBUG)" INSTALL_SOURCE="$(INSTALL_SOURCE)" FORCE="$(FORCE)" V="$(V)" $(PYTHON) scripts/build/install_release_payload.py \
 		--worktree "$$wt" \
 		--install-root "$(INSTALL_ROOT)" \
 		$$force_arg \
@@ -606,10 +606,10 @@ define run_release_make
 	printf '[build] Resolving source target for %s\n' "$(or $(2),$(1))" >&2; \
 	if [ "$(FIRST_OUTPUT_PROBE)" = "1" ]; then exit 0; fi; \
 	release_label="$(RELEASE)"; \
-	if [ -z "$$release_label" ]; then release_label="$$(DEBUG="$(DEBUG)" $(PYTHON) scripts/help_cache.py --print-default-release 2>/dev/null || printf '%s' '<default source target>')"; fi; \
+	if [ -z "$$release_label" ]; then release_label="$$(DEBUG="$(DEBUG)" $(PYTHON) scripts/build/help_cache.py --print-default-release 2>/dev/null || printf '%s' '<default source target>')"; fi; \
 	printf '[build] Preparing release worktree: %s\n' "$$release_label" >&2; \
-	$(BUILD_VARIABLE_ENV) $(PYTHON) scripts/validate_build_variables.py --target "$(or $(2),$(1))"; \
-	wt="$$(DEBUG="$(DEBUG)" RELEASE="$(RELEASE)" V="$(V)" $(PYTHON) scripts/render_release_branch.py --ensure-worktree --print-worktree --v "$(V)")"; \
+	$(BUILD_VARIABLE_ENV) $(PYTHON) scripts/build/validate_build_variables.py --target "$(or $(2),$(1))"; \
+	wt="$$(DEBUG="$(DEBUG)" RELEASE="$(RELEASE)" V="$(V)" $(PYTHON) scripts/build/render_release_branch.py --ensure-worktree --print-worktree --v "$(V)")"; \
 	EDK2_CIX_FIRMWARE_ROOT="$$wt" $(BUILDBOX_RUNNER) --check-workspace; \
 	scripts/with_repo_lock.sh --workspace="$$wt" $(MAKE) --no-print-directory __locked-release-make \
 	        LOCKED_WORKTREE="$$wt" LOCKED_RELEASE_LABEL="$$release_label" LOCKED_BUILD_TARGET="$(1)" LOCKED_INSTALL="$(2)"
@@ -624,14 +624,14 @@ __locked-release-make:
 	ci_render_commit=; \
 	if [ "$(CI_FIRMWARE_EVIDENCE)" = 1 ]; then \
 		ci_render_commit="$$(git -C "$$wt" rev-parse --verify HEAD)"; \
-		$(PYTHON) scripts/render_release_branch.py --check-ci-worktree "$$wt"; \
+		$(PYTHON) scripts/build/render_release_branch.py --check-ci-worktree "$$wt"; \
 		for prior in "$$wt/src/Build/$(FIRMWARE_BOARD)/$(FIRMWARE_TARGET)_"*/cix_flash_all.bin; do \
 			test ! -e "$$prior" || { echo "CI firmware requires a fresh build output: $$prior" >&2; exit 1; }; \
 		done; \
 	fi; \
 	$(call check_bootloader1,inputs,$(LOCKED_BUILD_TARGET),$(or $(ARTEFACT_MODE),custom),$(CIX_RELEASE)); \
 	$(call check_firmware_chain,inputs,$(LOCKED_BUILD_TARGET),$(or $(ARTEFACT_MODE),custom),$(CIX_RELEASE)); \
-	signing_cert_arg="$$(DEBUG="$(DEBUG)" SIGNING_CERT_SOURCE_DIR="$(SIGNING_CERT_SOURCE_DIR)" V="$(V)" $(PYTHON) scripts/prepare_release_worktree.py --worktree "$$wt" --print-make-arg --v "$(V)")"; \
+	signing_cert_arg="$$(DEBUG="$(DEBUG)" SIGNING_CERT_SOURCE_DIR="$(SIGNING_CERT_SOURCE_DIR)" V="$(V)" $(PYTHON) scripts/build/prepare_release_worktree.py --worktree "$$wt" --print-make-arg --v "$(V)")"; \
 	cache_root="$(FIRMWARE_CACHE_ROOT)"; \
 	mkdir -p "$$cache_root"; \
 	cache_root="$$(cd "$$cache_root" && pwd -P)"; \
@@ -642,6 +642,7 @@ __locked-release-make:
 	if [ "$(SFH)" = source ]; then \
 		sfh_dir="$$(mktemp -d "$$cache_root/sfh.XXXXXXXX")"; \
 		trap 'rm -rf -- "$$sfh_dir"' EXIT; \
+		$(PYTHON) scripts/build/stage_sfh.py "$$sfh_dir/source"; \
 		sfh_build_dir="/hostcache/$${sfh_dir##*/}"; \
 		EDK2_CIX_FIRMWARE_ROOT="$$wt" EDK2_CIX_HOST_TMPDIR="$$buildbox_root" \
 		EDK2_CIX_HOST_OUTPUT_ROOT="$$cache_root" EDK2_CIX_BUILD_LOCK_ROOT="$$buildbox_root/locks" \
@@ -649,8 +650,8 @@ __locked-release-make:
 		EDK2_CIX_BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" EDK2_CIX_BUILDBOX_IMAGE_OVERRIDE="$(BUILDBOX_IMAGE)" \
 		EDK2_CIX_FIRMWARE_DISTRO="$(or $(FIRMWARE_DISTRO),trixie)" EDK2_CIX_SOURCE_SFH=1 \
 		EDK2_CIX_BUILDBOX_IMAGE="$(if $(BUILDBOX_IMAGE),$(BUILDBOX_IMAGE),mcr.microsoft.com/devcontainers/base:$(or $(FIRMWARE_DISTRO),trixie))" \
-		$(BUILDBOX_RUNNER) $(MAKE) --no-print-directory -C /build-infra/firmware/sfh O="$$sfh_build_dir"; \
-		$(PYTHON) scripts/validate_sfh.py --payload "$$sfh_dir/sfh_fw.bin" >/dev/null; \
+		$(BUILDBOX_RUNNER) $(MAKE) --no-print-directory -C "$$sfh_build_dir/source" O="$$sfh_build_dir"; \
+		$(PYTHON) scripts/build/validate_sfh.py --payload "$$sfh_dir/sfh_fw.bin" >/dev/null; \
 		sfh_sha="$$(sha256sum "$$sfh_dir/sfh_fw.bin" | cut -d' ' -f1)"; \
 		sfh_make_args="SFH_PAYLOAD=$$sfh_build_dir/sfh_fw.bin SFH_PAYLOAD_SHA256=$$sfh_sha"; \
 	fi; \
@@ -677,7 +678,7 @@ __locked-release-make:
 	$(call check_firmware_chain,outputs,$(LOCKED_BUILD_TARGET),$(or $(ARTEFACT_MODE),custom),$(CIX_RELEASE)); \
 	fixes_suffix=; \
 	case "$$(printf '%s' "$(strip $(ENABLE_FIRMWARE_FIXES))" | tr '[:upper:]' '[:lower:]')" in 1|true|yes|on) fixes_suffix=+fixes;; esac; \
-	DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/mirror_build_outputs.py \
+	DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/build/mirror_build_outputs.py \
 		--repo-root "$(CURDIR)" \
 		--worktree "$$wt" \
 		--dist-root "$(BUILD_DIST_ROOT)" \
@@ -694,7 +695,7 @@ __locked-release-make:
 		set -- "$$wt/src/Build/$(FIRMWARE_BOARD)/$(FIRMWARE_TARGET)_"*/cix_flash_all.bin; \
 		[ "$$#" = 1 ] && [ -f "$$1" ] || { echo '[emulator] Expected one full SPI image' >&2; exit 2; }; \
 		digest="$$(sha256sum "$$1" | cut -d' ' -f1)"; \
-		$(PYTHON) scripts/qualify_firmware_emulator.py --cache "$$cache_root/sky1emu" \
+		$(PYTHON) scripts/ci/qualify_firmware_emulator.py --cache "$$cache_root/sky1emu" \
 		    --image "$$1" --sha256 "$$digest" --profile "$(EMULATOR_AFTER_BUILD)"; \
 	fi; \
 	$(if $(filter install,$(LOCKED_INSTALL)),$(install_locked_payload),:)
@@ -736,7 +737,7 @@ deterministic-replay rolling-bookworm-replay:
 	replay_build_date="$(REPLAY_BUILD_DATE)"; \
 	replay_version="$(REPLAY_VERSION)"; \
 	mkdir -p "$$buildbox_root" "$$cache_root/replay/downloads"; \
-	wt="$$(EDK2_CIX_WORKTREE_NAMESPACE="$$namespace" DEBUG="$(DEBUG)" RELEASE="$(REPLAY_SOURCE_TARGET)" V="$(V)" $(PYTHON) scripts/render_release_branch.py --ensure-worktree --print-worktree --v "$(V)")"; \
+	wt="$$(EDK2_CIX_WORKTREE_NAMESPACE="$$namespace" DEBUG="$(DEBUG)" RELEASE="$(REPLAY_SOURCE_TARGET)" V="$(V)" $(PYTHON) scripts/build/render_release_branch.py --ensure-worktree --print-worktree --v "$(V)")"; \
 	if [ -n "$(REPLAY_WORKTREE_FILE)" ]; then printf '%s\n' "$$wt" >"$(REPLAY_WORKTREE_FILE)"; fi; \
 	if [ "$(REPLAY_CHECK_BASELINES)" = 1 ]; then $(PYTHON) "$$wt/scripts/test_offline_audit_baselines.py"; fi; \
 	$(call check_bootloader1,inputs,deterministic-replay,upstream,) $(if $(strip $(REPLAY_BL1_REPORT)),--report "$(REPLAY_BL1_REPORT)"); \
@@ -745,7 +746,7 @@ deterministic-replay rolling-bookworm-replay:
 	elif [ "$(REPLAY_DOWNLOAD)" != "0" ]; then \
 		release_json="$$cache_root/replay/release-$$replay_version.json"; \
 		printf '[replay] Resolving release %s from %s\n' "$$replay_version" "$(REPLAY_UPSTREAM_REPOSITORY)" >&2; \
-		$(PYTHON) scripts/resolve_release_asset.py \
+		$(PYTHON) scripts/build/resolve_release_asset.py \
 			--github-repository "$(REPLAY_UPSTREAM_REPOSITORY)" \
 			--tag "$$replay_version" \
 			>"$$release_json"; \
@@ -777,7 +778,7 @@ deterministic-replay rolling-bookworm-replay:
 		REPLAY_BUILD_OPTIONS="$$replay_build_options" REPLAY_BUILD_DATE="$$replay_build_date"; \
 	$(call check_bootloader1,outputs,deterministic-replay,upstream,) $(if $(strip $(REPLAY_BL1_REPORT)),--report "$(REPLAY_BL1_REPORT)"); \
 	if [ "$@" = rolling-bookworm-replay ]; then exit 0; fi; \
-	DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/mirror_build_outputs.py \
+	DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/build/mirror_build_outputs.py \
 		--repo-root "$(CURDIR)" \
 		--worktree "$$wt" \
 		--dist-root "$(BUILD_DIST_ROOT)" \
@@ -808,7 +809,7 @@ __locked-replay:
 		  printf 'board=%s\nversion=%s\n' "$(FIRMWARE_BOARD)" "$(REPLAY_VERSION)"; \
 		  if [ -f "$(REPLAY_INPUT)" ]; then shasum -a 256 "$(REPLAY_INPUT)"; fi; \
 		} >"$$provenance"; \
-		if image="$$(EDK2_CIX_BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" scripts/ensure_replay_buildbox_image.sh --rolling-provenance "$$provenance")"; then :; else \
+		if image="$$(EDK2_CIX_BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" scripts/ci/ensure_replay_buildbox_image.sh --rolling-provenance "$$provenance")"; then :; else \
 			result=$$?; printf 'image_preparation_exit=%s\n' "$$result" >>"$$provenance"; exit "$$result"; \
 		fi; \
 		iasl_release="$$(sed -n 's/^iasl_release=//p' "$$provenance")"; \
@@ -818,12 +819,12 @@ __locked-replay:
 		fi; \
 		resolved_target="$(LOCKED_WORKTREE)/src/Build/$(FIRMWARE_BOARD)/$(FIRMWARE_TARGET)_GCC5"; \
 		replay_root="$$report_root/replay"; \
-		$(PYTHON) scripts/record_rolling_replay_comparison.py before --report-dir "$$report_root" --rebuilt "$$resolved_target"; \
+		$(PYTHON) scripts/ci/record_rolling_replay_comparison.py before --report-dir "$$report_root" --rebuilt "$$resolved_target"; \
 		export EDK2_CIX_IASL_RELEASE="$$iasl_release" EDK2_CIX_BUILDBOX_NAME=; \
 		export EDK2_CIX_REPLAY_BUILDBOX_IMAGE="$$image" EDK2_CIX_REPLAY_BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" EDK2_CIX_REPLAY_DEP_PROFILE=firmware; \
 		set -- -o prepare-replay-buildbox-image "DETERMINISTIC_REPLAY_IMAGE=$$image" DETERMINISTIC_REPLAY_DEP_PROFILE=firmware CCACHE_DISABLE=1; \
 	elif [ "$$distro" = bookworm ]; then \
-		image="$$(EDK2_CIX_VERBOSE="$(V)" EDK2_CIX_BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" scripts/ensure_replay_buildbox_image.sh)"; \
+		image="$$(EDK2_CIX_VERBOSE="$(V)" EDK2_CIX_BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" scripts/ci/ensure_replay_buildbox_image.sh)"; \
 		set -- -o prepare-replay-buildbox-image "DETERMINISTIC_REPLAY_IMAGE=$$image"; \
 	else \
 		set --; \
@@ -850,7 +851,7 @@ __locked-replay:
 		REPLAY_BUILD_DATE="$(REPLAY_BUILD_DATE)" || result=$$?; \
 	if [ -n "$$provenance" ]; then \
 		printf 'replay_exit=%s\n' "$$result" >>"$$provenance"; \
-		$(PYTHON) scripts/record_rolling_replay_comparison.py after --report-dir "$$report_root" --rebuilt "$$resolved_target" || \
+		$(PYTHON) scripts/ci/record_rolling_replay_comparison.py after --report-dir "$$report_root" --rebuilt "$$resolved_target" || \
 			if [ "$$result" = 0 ]; then result=2; fi; \
 	fi; \
 	exit "$$result"
@@ -866,20 +867,20 @@ targz:
 
 clean:
 	$(call PROGRESS_PROBE,[clean] Removing stale filesystem cache entries)
-	@DEBUG="$(DEBUG)" FORCE="$(FORCE)" V="$(V)" $(PYTHON) scripts/clean_cache.py --mode stale --force "$(FORCE)" --v "$(V)"
+	@DEBUG="$(DEBUG)" FORCE="$(FORCE)" V="$(V)" $(PYTHON) scripts/build/clean_cache.py --mode stale --force "$(FORCE)" --v "$(V)"
 
 realclean:
 	$(call PROGRESS_PROBE,[clean] Removing all filesystem cache entries)
-	@DEBUG="$(DEBUG)" FORCE="$(FORCE)" V="$(V)" $(PYTHON) scripts/clean_cache.py --mode all --force "$(FORCE)" --v "$(V)"
+	@DEBUG="$(DEBUG)" FORCE="$(FORCE)" V="$(V)" $(PYTHON) scripts/build/clean_cache.py --mode all --force "$(FORCE)" --v "$(V)"
 
 prune:
 	$(call PROGRESS_PROBE,[prune] Checking generated source/cache refs)
-	@DEBUG="$(DEBUG)" DELETE="$(DELETE)" V="$(V)" $(PYTHON) scripts/prune_cache_refs.py --delete "$(DELETE)" --v "$(V)"
+	@DEBUG="$(DEBUG)" DELETE="$(DELETE)" V="$(V)" $(PYTHON) scripts/integration/prune_cache_refs.py --delete "$(DELETE)" --v "$(V)"
 
 create-minimised-clone:
-	@if [ -z "$(DIR)" ]; then $(PYTHON) scripts/create_minimised_clone.py --help; printf '%s\n' 'missing required variable: DIR' >&2; exit 2; fi
+	@if [ -z "$(DIR)" ]; then $(PYTHON) scripts/integration/create_minimised_clone.py --help; printf '%s\n' 'missing required variable: DIR' >&2; exit 2; fi
 	$(call PROGRESS_PROBE,[repo] Creating minimised clone in $(DIR))
-	@DEBUG="$(DEBUG)" DIR="$(DIR)" REPACK="$(REPACK)" V="$(V)" $(PYTHON) scripts/create_minimised_clone.py --dir "$(DIR)" --repack "$(REPACK)" --v "$(V)"
+	@DEBUG="$(DEBUG)" DIR="$(DIR)" REPACK="$(REPACK)" V="$(V)" $(PYTHON) scripts/integration/create_minimised_clone.py --dir "$(DIR)" --repack "$(REPACK)" --v "$(V)"
 
 buildbox-firmware-build:
 	$(call run_release_make,buildbox-firmware-build)
@@ -898,173 +899,173 @@ docs-workflow-local:
 render-release-branch:
 	@if [ -z "$(RELEASE)" ]; then $(MAKE) --no-print-directory render-release-branch-help; printf '%s\n' 'missing required variable: RELEASE' >&2; exit 2; fi
 	$(call PROGRESS_PROBE,[render] Resolving source target: $(RELEASE))
-	@DEBUG="$(DEBUG)" RELEASE="$(RELEASE)" PERSIST="$(PERSIST)" REBUILD="$(REBUILD)" FORCE="$(FORCE)" V="$(V)" $(PYTHON) scripts/render_release_branch.py --require-release --persist "$(PERSIST)" --rebuild "$(REBUILD)" --force "$(FORCE)" --v "$(V)"
+	@DEBUG="$(DEBUG)" RELEASE="$(RELEASE)" PERSIST="$(PERSIST)" REBUILD="$(REBUILD)" FORCE="$(FORCE)" V="$(V)" $(PYTHON) scripts/build/render_release_branch.py --require-release --persist "$(PERSIST)" --rebuild "$(REBUILD)" --force "$(FORCE)" --v "$(V)"
 
 verify-release-branch:
 	@if [ -z "$(RELEASE)" ]; then $(MAKE) --no-print-directory verify-release-branch-help; printf '%s\n' 'missing required variable: RELEASE' >&2; exit 2; fi
 	$(call PROGRESS_PROBE,[verify] Checking release branch: $(RELEASE))
-	@DEBUG="$(DEBUG)" RELEASE="$(RELEASE)" WORKTREE="$(WORKTREE)" V="$(V)" $(PYTHON) scripts/verify_release_branch.py --v "$(V)"
+	@DEBUG="$(DEBUG)" RELEASE="$(RELEASE)" WORKTREE="$(WORKTREE)" V="$(V)" $(PYTHON) scripts/integration/verify_release_branch.py --v "$(V)"
 
 verify-build-matrix:
 	$(call PROGRESS_PROBE,[verify] Checking build matrix)
-	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/verify_build_matrix.py --v "$(V)"
+	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/ci/verify_build_matrix.py --v "$(V)"
 
 verify-manifest-integrity:
 	$(call PROGRESS_PROBE,[verify] Checking manifest integrity)
-	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/verify_manifest_integrity.py --v "$(V)"
+	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/ci/verify_manifest_integrity.py --v "$(V)"
 
 verify-source-policy:
 	$(call PROGRESS_PROBE,[verify] Checking source policy)
-	@DEBUG="$(DEBUG)" REF="$(REF)" V="$(V)" $(PYTHON) scripts/verify_source_policy.py --ref "$(REF)" --v "$(V)"
+	@DEBUG="$(DEBUG)" REF="$(REF)" V="$(V)" $(PYTHON) scripts/ci/verify_source_policy.py --ref "$(REF)" --v "$(V)"
 
 verify-source-lifecycle:
 	$(call PROGRESS_PROBE,[verify] Checking source lifecycle)
-	@DEBUG="$(DEBUG)" FROM_REF="$(FROM_REF)" TARGET_REF="$(TARGET_REF)" SOURCE_LIFECYCLE_NORMALISE="$(SOURCE_LIFECYCLE_NORMALISE)" V="$(V)" $(PYTHON) scripts/verify_source_lifecycle.py --from-ref "$(FROM_REF)" --target-ref "$(TARGET_REF)" --normalise-mode "$(SOURCE_LIFECYCLE_NORMALISE)" --v "$(V)"
+	@DEBUG="$(DEBUG)" FROM_REF="$(FROM_REF)" TARGET_REF="$(TARGET_REF)" SOURCE_LIFECYCLE_NORMALISE="$(SOURCE_LIFECYCLE_NORMALISE)" V="$(V)" $(PYTHON) scripts/ci/verify_source_lifecycle.py --from-ref "$(FROM_REF)" --target-ref "$(TARGET_REF)" --normalise-mode "$(SOURCE_LIFECYCLE_NORMALISE)" --v "$(V)"
 
 check-ref-integrity:
 	$(call PROGRESS_PROBE,[check] Checking ref integrity)
-	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/check_ref_integrity.py --v "$(V)"
+	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/ci/check_ref_integrity.py --v "$(V)"
 
 verify-minimised-clone:
 	$(call PROGRESS_PROBE,[verify] Checking minimised clone reconstruction)
-	@DEBUG="$(DEBUG)" DIR="$(DIR)" KEEP="$(KEEP)" REPACK="$(REPACK)" V="$(V)" $(PYTHON) scripts/verify_minimised_clone.py --dir "$(DIR)" --keep "$(KEEP)" --repack "$(REPACK)" --v "$(V)"
+	@DEBUG="$(DEBUG)" DIR="$(DIR)" KEEP="$(KEEP)" REPACK="$(REPACK)" V="$(V)" $(PYTHON) scripts/ci/verify_minimised_clone.py --dir "$(DIR)" --keep "$(KEEP)" --repack "$(REPACK)" --v "$(V)"
 
 extract-vendor-delta:
 	$(call PROGRESS_PROBE,[delta] Extracting vendor delta)
-	@DEBUG="$(DEBUG)" VENDOR="$(VENDOR)" BASE_REF="$(BASE_REF)" VENDOR_REF="$(VENDOR_REF)" OUTPUT="$(OUTPUT)" PATCH_OUTPUT="$(PATCH_OUTPUT)" TARGET_REF="$(TARGET_REF)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/extract_vendor_delta.py --v "$(V)"
+	@DEBUG="$(DEBUG)" VENDOR="$(VENDOR)" BASE_REF="$(BASE_REF)" VENDOR_REF="$(VENDOR_REF)" OUTPUT="$(OUTPUT)" PATCH_OUTPUT="$(PATCH_OUTPUT)" TARGET_REF="$(TARGET_REF)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/integration/extract_vendor_delta.py --v "$(V)"
 
 uplift-edk2-release: FORCE = 1
 uplift-edk2-release:
 	@if [ -z "$(EDK2_BASE)" ]; then $(MAKE) --no-print-directory uplift-edk2-release-help; printf '%s\n' 'missing required variable: EDK2_BASE' >&2; exit 2; fi
 	$(call PROGRESS_PROBE,[uplift] Starting EDK2 release uplift)
-	@DEBUG="$(DEBUG)" EDK2_BASE="$(EDK2_BASE)" FROM_EDK2_BASE="$(FROM_EDK2_BASE)" RADXA_RELEASE="$(RADXA_RELEASE)" LINE="$(LINE)" CIX_RELEASE="$(CIX_RELEASE)" EDK2_REF="$(EDK2_REF)" EDK2_PLATFORMS_REF="$(EDK2_PLATFORMS_REF)" EDK2_NON_OSI_REF="$(EDK2_NON_OSI_REF)" COMPATIBILITY_REF="$(COMPATIBILITY_REF)" RADXA_REF="$(RADXA_REF)" UNOFFICIAL_REF="$(UNOFFICIAL_REF)" RESUME_RADXA_RELEASE="$(RESUME_RADXA_RELEASE)" UNOFFICIAL_REF_STAGE="$(or $(UNOFFICIAL_REF_STAGE),auto)" UPDATE_CURRENT="$(UPDATE_CURRENT)" UPDATE_POLICY="$(UPDATE_POLICY)" PROMOTE_EXISTING="$(PROMOTE_EXISTING)" FROM_REF="$(FROM_REF)" RELEASE="$(RELEASE)" SKIP_RENDER="$(SKIP_RENDER)" VERIFY="$(VERIFY)" WRITE="$(WRITE)" FORCE="$(FORCE)" ALLOW_REPLACE="$(ALLOW_REPLACE)" V="$(V)" $(PYTHON) scripts/uplift_edk2_release.py --v "$(V)"
+	@DEBUG="$(DEBUG)" EDK2_BASE="$(EDK2_BASE)" FROM_EDK2_BASE="$(FROM_EDK2_BASE)" RADXA_RELEASE="$(RADXA_RELEASE)" LINE="$(LINE)" CIX_RELEASE="$(CIX_RELEASE)" EDK2_REF="$(EDK2_REF)" EDK2_PLATFORMS_REF="$(EDK2_PLATFORMS_REF)" EDK2_NON_OSI_REF="$(EDK2_NON_OSI_REF)" COMPATIBILITY_REF="$(COMPATIBILITY_REF)" RADXA_REF="$(RADXA_REF)" UNOFFICIAL_REF="$(UNOFFICIAL_REF)" RESUME_RADXA_RELEASE="$(RESUME_RADXA_RELEASE)" UNOFFICIAL_REF_STAGE="$(or $(UNOFFICIAL_REF_STAGE),auto)" UPDATE_CURRENT="$(UPDATE_CURRENT)" UPDATE_POLICY="$(UPDATE_POLICY)" PROMOTE_EXISTING="$(PROMOTE_EXISTING)" FROM_REF="$(FROM_REF)" RELEASE="$(RELEASE)" SKIP_RENDER="$(SKIP_RENDER)" VERIFY="$(VERIFY)" WRITE="$(WRITE)" FORCE="$(FORCE)" ALLOW_REPLACE="$(ALLOW_REPLACE)" V="$(V)" $(PYTHON) scripts/integration/uplift_edk2_release.py --v "$(V)"
 
 uplift-radxa-release:
 	@if [ -z "$(FROM_RELEASE)" ] || [ -z "$(TO_RELEASE)" ]; then $(MAKE) --no-print-directory uplift-radxa-release-help; printf '%s\n' 'missing required variable(s): FROM_RELEASE TO_RELEASE' >&2; exit 2; fi
 	$(call PROGRESS_PROBE,[uplift] Starting Radxa release uplift)
-	@DEBUG="$(DEBUG)" FROM_RELEASE="$(FROM_RELEASE)" TO_RELEASE="$(TO_RELEASE)" LINE="$(LINE)" EDK2_BASE="$(EDK2_BASE)" CIX_RELEASE="$(CIX_RELEASE)" FROM_UNOFFICIAL_REF="$(FROM_UNOFFICIAL_REF)" PORT_REF="$(PORT_REF)" UNOFFICIAL_REF="$(UNOFFICIAL_REF)" UNOFFICIAL_REF_STAGE="$(UNOFFICIAL_REF_STAGE)" MAKE_DEFAULT="$(MAKE_DEFAULT)" CHECKPOINT_ONLY="$(CHECKPOINT_ONLY)" SKIP_RENDER="$(SKIP_RENDER)" VERIFY="$(VERIFY)" WRITE="$(WRITE)" ALLOW_REPLACE="$(ALLOW_REPLACE)" V="$(V)" $(PYTHON) scripts/uplift_radxa_release.py --v "$(V)"
+	@DEBUG="$(DEBUG)" FROM_RELEASE="$(FROM_RELEASE)" TO_RELEASE="$(TO_RELEASE)" LINE="$(LINE)" EDK2_BASE="$(EDK2_BASE)" CIX_RELEASE="$(CIX_RELEASE)" FROM_UNOFFICIAL_REF="$(FROM_UNOFFICIAL_REF)" PORT_REF="$(PORT_REF)" UNOFFICIAL_REF="$(UNOFFICIAL_REF)" UNOFFICIAL_REF_STAGE="$(UNOFFICIAL_REF_STAGE)" MAKE_DEFAULT="$(MAKE_DEFAULT)" CHECKPOINT_ONLY="$(CHECKPOINT_ONLY)" SKIP_RENDER="$(SKIP_RENDER)" VERIFY="$(VERIFY)" WRITE="$(WRITE)" ALLOW_REPLACE="$(ALLOW_REPLACE)" V="$(V)" $(PYTHON) scripts/integration/uplift_radxa_release.py --v "$(V)"
 
 select-unofficial-line:
 	@if [ -z "$(LINE)" ]; then $(MAKE) --no-print-directory select-unofficial-line-help; printf '%s\n' 'missing required variable: LINE' >&2; exit 2; fi
 	$(call PROGRESS_PROBE,[select] Selecting unofficial default line)
-	@DEBUG="$(DEBUG)" LINE="$(LINE)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/select_unofficial_line.py --v "$(V)"
+	@DEBUG="$(DEBUG)" LINE="$(LINE)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/integration/select_unofficial_line.py --v "$(V)"
 
 integrate-source-release:
 	$(call PROGRESS_PROBE,[integrate] Starting source integration)
-	@DEBUG="$(DEBUG)" TYPE="$(TYPE)" COMPONENT="$(COMPONENT)" VENDOR="$(VENDOR)" RELEASE="$(RELEASE)" EDK2_BASE="$(EDK2_BASE)" FROM_EDK2_BASE="$(FROM_EDK2_BASE)" REF="$(REF)" RADXA_SOURCE="$(RADXA_SOURCE)" WRITE="$(WRITE)" ALLOW_REPLACE="$(ALLOW_REPLACE)" MATERIALISE="$(or $(MATERIALISE),1)" V="$(V)" $(PYTHON) scripts/integrate_source_release.py --v "$(V)"
+	@DEBUG="$(DEBUG)" TYPE="$(TYPE)" COMPONENT="$(COMPONENT)" VENDOR="$(VENDOR)" RELEASE="$(RELEASE)" EDK2_BASE="$(EDK2_BASE)" FROM_EDK2_BASE="$(FROM_EDK2_BASE)" REF="$(REF)" RADXA_SOURCE="$(RADXA_SOURCE)" WRITE="$(WRITE)" ALLOW_REPLACE="$(ALLOW_REPLACE)" MATERIALISE="$(or $(MATERIALISE),1)" V="$(V)" $(PYTHON) scripts/integration/integrate_source_release.py --v "$(V)"
 
 import-unofficial-commits:
 	$(call PROGRESS_PROBE,[import-unofficial] Starting unofficial import)
 	@if [ -n "$(PROPAGATE_CHECKPOINTS)" ]; then printf '%s\n' 'PROPAGATE_CHECKPOINTS was renamed to PROPAGATE_RELEASE_BRANCHES; use PROPAGATE_RELEASE_BRANCHES=all.' >&2; exit 2; fi
-	@DEBUG="$(DEBUG)" FROM_REF="$(FROM_REF)" BASE_REF="$(BASE_REF)" SOURCE_UNOFFICIAL_REF="$(SOURCE_UNOFFICIAL_REF)" PROPAGATE_RELEASE_BRANCHES="$(PROPAGATE_RELEASE_BRANCHES)" UPDATE_RELEASE_TAGS="$(UPDATE_RELEASE_TAGS)" SOURCE_LIFECYCLE_NORMALISE="$(SOURCE_LIFECYCLE_NORMALISE)" ALLOW_SOURCE_REF_FROM="$(ALLOW_SOURCE_REF_FROM)" CONTINUE="$(CONTINUE)" ABORT="$(ABORT)" OP_ID="$(OP_ID)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/import_unofficial_commits.py --v "$(V)"
+	@DEBUG="$(DEBUG)" FROM_REF="$(FROM_REF)" BASE_REF="$(BASE_REF)" SOURCE_UNOFFICIAL_REF="$(SOURCE_UNOFFICIAL_REF)" PROPAGATE_RELEASE_BRANCHES="$(PROPAGATE_RELEASE_BRANCHES)" UPDATE_RELEASE_TAGS="$(UPDATE_RELEASE_TAGS)" SOURCE_LIFECYCLE_NORMALISE="$(SOURCE_LIFECYCLE_NORMALISE)" ALLOW_SOURCE_REF_FROM="$(ALLOW_SOURCE_REF_FROM)" CONTINUE="$(CONTINUE)" ABORT="$(ABORT)" OP_ID="$(OP_ID)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/integration/import_unofficial_commits.py --v "$(V)"
 
 import-changes:
 	$(if $(filter 1 true yes on,$(ABORT) $(ABORT_ALL)),,$(call PROGRESS_PROBE,[import-changes] Starting change import))
 	@if [ -n "$(PROPAGATE_CHECKPOINTS)" ]; then printf '%s\n' 'PROPAGATE_CHECKPOINTS was renamed to PROPAGATE_RELEASE_BRANCHES; use PROPAGATE_RELEASE_BRANCHES=all.' >&2; exit 2; fi
-	@DEBUG="$(DEBUG)" FROM_REF="$(FROM_REF)" BASE_REF="$(BASE_REF)" SOURCE_UNOFFICIAL_REF="$(SOURCE_UNOFFICIAL_REF)" PROPAGATE_RELEASE_BRANCHES="$(PROPAGATE_RELEASE_BRANCHES)" UPDATE_RELEASE_TAGS="$(UPDATE_RELEASE_TAGS)" COMMIT_MESSAGE="$(COMMIT_MESSAGE)" COMMIT_MESSAGE_FILE="$(COMMIT_MESSAGE_FILE)" SIGNOFF="$(SIGNOFF)" SOURCE_LIFECYCLE_NORMALISE="$(SOURCE_LIFECYCLE_NORMALISE)" CONTINUE="$(CONTINUE)" ABORT="$(ABORT)" ABORT_ALL="$(ABORT_ALL)" OP_ID="$(OP_ID)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/import_changes.py --v "$(V)"
+	@DEBUG="$(DEBUG)" FROM_REF="$(FROM_REF)" BASE_REF="$(BASE_REF)" SOURCE_UNOFFICIAL_REF="$(SOURCE_UNOFFICIAL_REF)" PROPAGATE_RELEASE_BRANCHES="$(PROPAGATE_RELEASE_BRANCHES)" UPDATE_RELEASE_TAGS="$(UPDATE_RELEASE_TAGS)" COMMIT_MESSAGE="$(COMMIT_MESSAGE)" COMMIT_MESSAGE_FILE="$(COMMIT_MESSAGE_FILE)" SIGNOFF="$(SIGNOFF)" SOURCE_LIFECYCLE_NORMALISE="$(SOURCE_LIFECYCLE_NORMALISE)" CONTINUE="$(CONTINUE)" ABORT="$(ABORT)" ABORT_ALL="$(ABORT_ALL)" OP_ID="$(OP_ID)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/integration/import_changes.py --v "$(V)"
 
 inspect-import-conflicts:
 	$(call PROGRESS_PROBE,[inspect] Inspecting import conflicts)
-	@DEBUG="$(DEBUG)" OP_ID="$(OP_ID)" IMPORT_TOOL="$(IMPORT_TOOL)" SCRATCH="$(SCRATCH)" REPORT="$(REPORT)" V="$(V)" $(PYTHON) scripts/inspect_import_conflicts.py
+	@DEBUG="$(DEBUG)" OP_ID="$(OP_ID)" IMPORT_TOOL="$(IMPORT_TOOL)" SCRATCH="$(SCRATCH)" REPORT="$(REPORT)" V="$(V)" $(PYTHON) scripts/integration/inspect_import_conflicts.py
 
 resolve-conflicts:
 	$(call PROGRESS_PROBE,[resolve] Starting conflict resolver)
-	@DEBUG="$(DEBUG)" OP_ID="$(OP_ID)" IMPORT_TOOL="$(IMPORT_TOOL)" SCRATCH="$(SCRATCH)" CONFLICT_PATHS="$(CONFLICT_PATHS)" CONFLICT_EDITOR="$(CONFLICT_EDITOR)" PRESERVE_SYMLINKS="$(PRESERVE_SYMLINKS)" ALLOW_CONFLICT_MARKERS="$(ALLOW_CONFLICT_MARKERS)" V="$(V)" $(PYTHON) scripts/resolve_import_conflicts.py --v "$(V)"
+	@DEBUG="$(DEBUG)" OP_ID="$(OP_ID)" IMPORT_TOOL="$(IMPORT_TOOL)" SCRATCH="$(SCRATCH)" CONFLICT_PATHS="$(CONFLICT_PATHS)" CONFLICT_EDITOR="$(CONFLICT_EDITOR)" PRESERVE_SYMLINKS="$(PRESERVE_SYMLINKS)" ALLOW_CONFLICT_MARKERS="$(ALLOW_CONFLICT_MARKERS)" V="$(V)" $(PYTHON) scripts/integration/resolve_import_conflicts.py --v "$(V)"
 
 propagate-release-branches:
 	$(call PROGRESS_PROBE,[propagate] Propagating the selected Unofficial line tip to retained legacy EDK2 branches)
-	@DEBUG="$(DEBUG)" FROM_REF="$(FROM_REF)" BASE_REF="$(BASE_REF)" SOURCE_UNOFFICIAL_REF="$(SOURCE_UNOFFICIAL_REF)" PROPAGATE_RELEASE_BRANCHES="all" UPDATE_RELEASE_TAGS="0" SOURCE_LIFECYCLE_NORMALISE="$(SOURCE_LIFECYCLE_NORMALISE)" ALLOW_SOURCE_REF_FROM="1" CONTINUE="$(CONTINUE)" ABORT="$(ABORT)" OP_ID="$(OP_ID)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/import_unofficial_commits.py --v "$(V)"
+	@DEBUG="$(DEBUG)" FROM_REF="$(FROM_REF)" BASE_REF="$(BASE_REF)" SOURCE_UNOFFICIAL_REF="$(SOURCE_UNOFFICIAL_REF)" PROPAGATE_RELEASE_BRANCHES="all" UPDATE_RELEASE_TAGS="0" SOURCE_LIFECYCLE_NORMALISE="$(SOURCE_LIFECYCLE_NORMALISE)" ALLOW_SOURCE_REF_FROM="1" CONTINUE="$(CONTINUE)" ABORT="$(ABORT)" OP_ID="$(OP_ID)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/integration/import_unofficial_commits.py --v "$(V)"
 
 promote-unofficial-compatibility:
 	@if [ -z "$(EDK2_BASE)" ] || [ -z "$(FROM_EDK2_BASE)" ]; then $(MAKE) --no-print-directory promote-unofficial-compatibility-help; printf '%s\n' 'missing required variable(s): EDK2_BASE FROM_EDK2_BASE' >&2; exit 2; fi
 	$(call PROGRESS_PROBE,[promote] Promoting retained EDK2 compatibility source to $(EDK2_BASE))
-	@DEBUG="$(DEBUG)" EDK2_BASE="$(EDK2_BASE)" FROM_EDK2_BASE="$(FROM_EDK2_BASE)" FROM_REF="$(FROM_REF)" RESOLVED_REF="$(or $(RESOLVED_REF),$(REF))" ALLOW_REPLACE="$(ALLOW_REPLACE)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/promote_unofficial_compatibility.py --v "$(V)"
+	@DEBUG="$(DEBUG)" EDK2_BASE="$(EDK2_BASE)" FROM_EDK2_BASE="$(FROM_EDK2_BASE)" FROM_REF="$(FROM_REF)" RESOLVED_REF="$(or $(RESOLVED_REF),$(REF))" ALLOW_REPLACE="$(ALLOW_REPLACE)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/integration/promote_unofficial_compatibility.py --v "$(V)"
 
 promote-unofficial-release:
 	@if [ -z "$(EDK2_BASE)" ] || { [ -z "$(FROM_EDK2_BASE)" ] && [ "$(PROMOTE_EXISTING)" != 1 ]; }; then $(MAKE) --no-print-directory promote-unofficial-release-help; printf '%s\n' 'missing required variable(s): EDK2_BASE FROM_EDK2_BASE' >&2; exit 2; fi
 	$(call PROGRESS_PROBE,[promote] Promoting unofficial source to $(EDK2_BASE))
-	@DEBUG="$(DEBUG)" EDK2_BASE="$(EDK2_BASE)" FROM_EDK2_BASE="$(FROM_EDK2_BASE)" RADXA_RELEASE="$(RADXA_RELEASE)" LINE="$(LINE)" CIX_RELEASE="$(CIX_RELEASE)" FROM_REF="$(FROM_REF)" RESOLVED_REF="$(or $(RESOLVED_REF),$(REF))" RESOLVED_REF_STAGE="$(RESOLVED_REF_STAGE)" UPDATE_CURRENT="$(or $(UPDATE_CURRENT),1)" UPDATE_POLICY="$(or $(UPDATE_POLICY),1)" PROMOTE_EXISTING="$(PROMOTE_EXISTING)" ALLOW_REPLACE="$(ALLOW_REPLACE)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/promote_unofficial_release.py --v "$(V)"
+	@DEBUG="$(DEBUG)" EDK2_BASE="$(EDK2_BASE)" FROM_EDK2_BASE="$(FROM_EDK2_BASE)" RADXA_RELEASE="$(RADXA_RELEASE)" LINE="$(LINE)" CIX_RELEASE="$(CIX_RELEASE)" FROM_REF="$(FROM_REF)" RESOLVED_REF="$(or $(RESOLVED_REF),$(REF))" RESOLVED_REF_STAGE="$(RESOLVED_REF_STAGE)" UPDATE_CURRENT="$(or $(UPDATE_CURRENT),1)" UPDATE_POLICY="$(or $(UPDATE_POLICY),1)" PROMOTE_EXISTING="$(PROMOTE_EXISTING)" ALLOW_REPLACE="$(ALLOW_REPLACE)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/integration/promote_unofficial_release.py --v "$(V)"
 
 update-release-tags:
 	$(call PROGRESS_PROBE,[tags] Checking unofficial release tags)
-	@DEBUG="$(DEBUG)" TARGET_REF="$(TARGET_REF)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/update_release_tags.py --v "$(V)"
+	@DEBUG="$(DEBUG)" TARGET_REF="$(TARGET_REF)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/integration/update_release_tags.py --v "$(V)"
 
 check-identity-integrity:
 	$(call PROGRESS_PROBE,[check] Checking identity integrity)
-	@DEBUG="$(DEBUG)" SCAN_COMMITS="0" SCAN_SOURCE_REFS="0" V="$(V)" $(PYTHON) scripts/check_identity_integrity.py --v "$(V)"
+	@DEBUG="$(DEBUG)" SCAN_COMMITS="0" SCAN_SOURCE_REFS="0" V="$(V)" $(PYTHON) scripts/ci/check_identity_integrity.py --v "$(V)"
 
 verify-identity-integrity:
 	$(call PROGRESS_PROBE,[verify] Checking identity integrity)
-	@DEBUG="$(DEBUG)" SCAN_COMMITS="1" SCAN_SOURCE_REFS="1" V="$(V)" $(PYTHON) scripts/check_identity_integrity.py --v "$(V)"
+	@DEBUG="$(DEBUG)" SCAN_COMMITS="1" SCAN_SOURCE_REFS="1" V="$(V)" $(PYTHON) scripts/ci/check_identity_integrity.py --v "$(V)"
 
 check-vendor-workflow-drift:
 	$(call PROGRESS_PROBE,[check] Checking vendor workflow drift)
-	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/check_vendor_workflow_drift.py --v "$(V)"
+	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/ci/check_vendor_workflow_drift.py --v "$(V)"
 
 refresh-vendor-workflow-baseline:
 	$(call PROGRESS_PROBE,[metadata] Refreshing reviewed vendor workflow baseline)
-	@DEBUG="$(DEBUG)" REVIEWED="$(REVIEWED)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/check_vendor_workflow_drift.py --refresh 1 --reviewed "$(REVIEWED)" --write "$(WRITE)" --v "$(V)"
+	@DEBUG="$(DEBUG)" REVIEWED="$(REVIEWED)" WRITE="$(WRITE)" V="$(V)" $(PYTHON) scripts/ci/check_vendor_workflow_drift.py --refresh 1 --reviewed "$(REVIEWED)" --write "$(WRITE)" --v "$(V)"
 
 check-upstream-versions:
 	$(call PROGRESS_PROBE,[check] Checking upstream versions)
-	@DEBUG="$(DEBUG)" UPSTREAM_VERSION_MODE="$(UPSTREAM_VERSION_MODE)" UPSTREAM_VERSION_ONLY="$(UPSTREAM_VERSION_ONLY)" UPSTREAM_VERSION_FORMAT="$(UPSTREAM_VERSION_FORMAT)" UPSTREAM_VERSION_SNAPSHOT="$(UPSTREAM_VERSION_SNAPSHOT)" V="$(V)" $(PYTHON) scripts/check_upstream_versions.py --v "$(V)"
+	@DEBUG="$(DEBUG)" UPSTREAM_VERSION_MODE="$(UPSTREAM_VERSION_MODE)" UPSTREAM_VERSION_ONLY="$(UPSTREAM_VERSION_ONLY)" UPSTREAM_VERSION_FORMAT="$(UPSTREAM_VERSION_FORMAT)" UPSTREAM_VERSION_SNAPSHOT="$(UPSTREAM_VERSION_SNAPSHOT)" V="$(V)" $(PYTHON) scripts/ci/check_upstream_versions.py --v "$(V)"
 
 publish-source-update:
 	$(call PROGRESS_PROBE,[publish] Validating atomic build/source ref update)
-	@DEBUG="$(DEBUG)" SOURCE_REFS="$(SOURCE_REFS)" REMOTE="$(REMOTE)" WRITE="$(WRITE)" FORCE="$(FORCE)" V="$(V)" $(PYTHON) scripts/publish_source_update.py --v "$(V)"
+	@DEBUG="$(DEBUG)" SOURCE_REFS="$(SOURCE_REFS)" REMOTE="$(REMOTE)" WRITE="$(WRITE)" FORCE="$(FORCE)" V="$(V)" $(PYTHON) scripts/integration/publish_source_update.py --v "$(V)"
 
 check-source-metadata:
 	$(call PROGRESS_PROBE,[check] Checking source metadata refresh state)
-	@DEBUG="$(DEBUG)" CHECK="1" WRITE="0" RENDER_GENERATED="$(RENDER_GENERATED)" UPDATE_RELEASE_TAGS="$(UPDATE_RELEASE_TAGS)" V="$(V)" $(PYTHON) scripts/refresh_source_metadata.py --check 1 --write 0 --render-generated "$(RENDER_GENERATED)" --update-release-tags "$(UPDATE_RELEASE_TAGS)" --v "$(V)"
+	@DEBUG="$(DEBUG)" CHECK="1" WRITE="0" RENDER_GENERATED="$(RENDER_GENERATED)" UPDATE_RELEASE_TAGS="$(UPDATE_RELEASE_TAGS)" V="$(V)" $(PYTHON) scripts/integration/refresh_source_metadata.py --check 1 --write 0 --render-generated "$(RENDER_GENERATED)" --update-release-tags "$(UPDATE_RELEASE_TAGS)" --v "$(V)"
 
 check-remote-source-coherence:
 	$(call PROGRESS_PROBE,[check] Comparing published source refs with build metadata)
-	@DEBUG="$(DEBUG)" REMOTE="$(REMOTE)" $(PYTHON) scripts/check_remote_source_coherence.py --remote "$(REMOTE)"
+	@DEBUG="$(DEBUG)" REMOTE="$(REMOTE)" $(PYTHON) scripts/ci/check_remote_source_coherence.py --remote "$(REMOTE)"
 
 prepare-ci-source-refs:
 	$(call PROGRESS_PROBE,[ci] Preparing exact runner-local source refs already present in the object database)
-	@DEBUG="$(DEBUG)" WRITE="$(WRITE)" $(PYTHON) scripts/check_remote_source_coherence.py --prepare-local --write "$(WRITE)"
+	@DEBUG="$(DEBUG)" WRITE="$(WRITE)" $(PYTHON) scripts/ci/check_remote_source_coherence.py --prepare-local --write "$(WRITE)"
 
 refresh-source-metadata:
 	$(call PROGRESS_PROBE,[metadata] Refreshing source metadata)
-	@DEBUG="$(DEBUG)" WRITE="$(WRITE)" RENDER_GENERATED="$(RENDER_GENERATED)" UPDATE_RELEASE_TAGS="$(UPDATE_RELEASE_TAGS)" V="$(V)" $(PYTHON) scripts/refresh_source_metadata.py --write "$(WRITE)" --render-generated "$(RENDER_GENERATED)" --update-release-tags "$(UPDATE_RELEASE_TAGS)" --v "$(V)"
+	@DEBUG="$(DEBUG)" WRITE="$(WRITE)" RENDER_GENERATED="$(RENDER_GENERATED)" UPDATE_RELEASE_TAGS="$(UPDATE_RELEASE_TAGS)" V="$(V)" $(PYTHON) scripts/integration/refresh_source_metadata.py --write "$(WRITE)" --render-generated "$(RENDER_GENERATED)" --update-release-tags "$(UPDATE_RELEASE_TAGS)" --v "$(V)"
 
 check-help-cache:
 	$(call PROGRESS_PROBE,[check] Checking help cache)
-	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/help_cache.py --verify --v "$(V)"
+	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/build/help_cache.py --verify --v "$(V)"
 
 check-first-output-latency:
 	$(call PROGRESS_PROBE,[check] Checking first-output latency)
-	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/check_first_output_latency.py --v "$(V)"
+	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/ci/check_first_output_latency.py --v "$(V)"
 
 refresh-help-cache:
 	$(call PROGRESS_PROBE,[cache] Refreshing help cache)
-	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/help_cache.py --refresh --v "$(V)"
+	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/build/help_cache.py --refresh --v "$(V)"
 
 ref-report:
 	$(call PROGRESS_PROBE,[report] Generating ref report)
-	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/ref_report.py --v "$(V)"
+	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/integration/ref_report.py --v "$(V)"
 
 cleanup-report:
 	$(call PROGRESS_PROBE,[report] Generating cleanup report)
-	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/ref_report.py --cleanup --v "$(V)"
+	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/integration/ref_report.py --cleanup --v "$(V)"
 
 test:
 	$(call PROGRESS_PROBE,[quality] Starting tests)
-	@DEBUG="$(DEBUG)" V="$(V)" QUALITY_IMAGE="$(QUALITY_IMAGE)" scripts/run_quality_container.sh test
+	@DEBUG="$(DEBUG)" V="$(V)" QUALITY_IMAGE="$(QUALITY_IMAGE)" scripts/ci/run_quality_container.sh test
 
 test-firmware-emulator:
 	$(call PROGRESS_PROBE,[emulator] Running the pinned Sky1 emulator self-tests)
-	@$(PYTHON) scripts/qualify_firmware_emulator.py --cache "$(FIRMWARE_CACHE_ROOT)/sky1emu"
+	@$(PYTHON) scripts/ci/qualify_firmware_emulator.py --cache "$(FIRMWARE_CACHE_ROOT)/sky1emu"
 
 qualify-firmware-emulator:
 	$(call PROGRESS_PROBE,[emulator] Checking the selected existing SPI image)
-	@$(PYTHON) scripts/qualify_firmware_emulator.py --cache "$(FIRMWARE_CACHE_ROOT)/sky1emu" --image "$(EMULATOR_IMAGE)" --sha256 "$(EMULATOR_IMAGE_SHA256)" --profile "$(or $(EMULATOR_PROFILE),standard)"
+	@$(PYTHON) scripts/ci/qualify_firmware_emulator.py --cache "$(FIRMWARE_CACHE_ROOT)/sky1emu" --image "$(EMULATOR_IMAGE)" --sha256 "$(EMULATOR_IMAGE_SHA256)" --profile "$(or $(EMULATOR_PROFILE),standard)"
 
 build-stmm-component:
 	$(call PROGRESS_PROBE,[stmm] Building the selected shared component)
 	@test -n "$(STMM_COMPONENT_OUTPUT)" || { echo 'Set STMM_COMPONENT_OUTPUT to a new offline output directory' >&2; exit 2; }
-	@$(PYTHON) scripts/build_stmm_qualification.py --edk2 202611 \
+	@$(PYTHON) scripts/ci/build_stmm_qualification.py --edk2 202611 \
 		--services "$(or $(STMM_COMPONENT_SERVICES),vendor)" \
 		--radxa-release "$(or $(STMM_COMPONENT_VENDOR_RELEASE),1.2.4)" \
 		--image "$(or $(STMM_COMPONENT_IMAGE),edk2-cix-stmm-qualification)" \
@@ -1072,124 +1073,124 @@ build-stmm-component:
 
 test-local:
 	$(call PROGRESS_PROBE,[quality] Starting local tests)
-	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/quality_checks.py test
+	@DEBUG="$(DEBUG)" V="$(V)" $(PYTHON) scripts/ci/quality_checks.py test
 
 lint:
 	$(call PROGRESS_PROBE,[quality] Starting lint checks)
-	@DEBUG="$(DEBUG)" V="$(V)" QUALITY_IMAGE="$(QUALITY_IMAGE)" scripts/run_quality_container.sh lint
+	@DEBUG="$(DEBUG)" V="$(V)" QUALITY_IMAGE="$(QUALITY_IMAGE)" scripts/ci/run_quality_container.sh lint
 
 gha-act-list:
 	$(call PROGRESS_PROBE,[gha] Listing local GitHub Actions jobs)
-	@ACT_WORKFLOW="$(ACT_WORKFLOW)" ACT_EVENT="$(ACT_EVENT)" ACT_JOB="$(ACT_JOB)" ACT_MATRIX="$(ACT_MATRIX)" ACT_SECRET_FILE="$(ACT_SECRET_FILE)" ACT_EXTRA_ARGS="$(ACT_EXTRA_ARGS)" ACT_CONCURRENT_JOBS="$(ACT_CONCURRENT_JOBS)" ACT_CONTAINER_ARCH="$(ACT_CONTAINER_ARCH)" ACT_RUNNER_IMAGE="$(ACT_RUNNER_IMAGE)" ACT_ALLOW_REMOTE_REF_DRIFT="$(ACT_ALLOW_REMOTE_REF_DRIFT)" scripts/run_github_actions_with_act.sh list
+	@ACT_WORKFLOW="$(ACT_WORKFLOW)" ACT_EVENT="$(ACT_EVENT)" ACT_JOB="$(ACT_JOB)" ACT_MATRIX="$(ACT_MATRIX)" ACT_SECRET_FILE="$(ACT_SECRET_FILE)" ACT_EXTRA_ARGS="$(ACT_EXTRA_ARGS)" ACT_CONCURRENT_JOBS="$(ACT_CONCURRENT_JOBS)" ACT_CONTAINER_ARCH="$(ACT_CONTAINER_ARCH)" ACT_RUNNER_IMAGE="$(ACT_RUNNER_IMAGE)" ACT_ALLOW_REMOTE_REF_DRIFT="$(ACT_ALLOW_REMOTE_REF_DRIFT)" scripts/ci/run_github_actions_with_act.sh list
 
 gha-act-dry-run:
 	@if [ -z "$(ACT_WORKFLOW)" ]; then printf '%s\n' 'missing required variable: ACT_WORKFLOW=.github/workflows/<file>.yaml' >&2; exit 2; fi
 	$(call PROGRESS_PROBE,[gha] Dry-running local GitHub Actions workflow: $(ACT_WORKFLOW))
-	@ACT_WORKFLOW="$(ACT_WORKFLOW)" ACT_EVENT="$(ACT_EVENT)" ACT_JOB="$(ACT_JOB)" ACT_MATRIX="$(ACT_MATRIX)" ACT_SECRET_FILE="$(ACT_SECRET_FILE)" ACT_EXTRA_ARGS="$(ACT_EXTRA_ARGS)" ACT_CONCURRENT_JOBS="$(ACT_CONCURRENT_JOBS)" ACT_CONTAINER_ARCH="$(ACT_CONTAINER_ARCH)" ACT_RUNNER_IMAGE="$(ACT_RUNNER_IMAGE)" ACT_ALLOW_REMOTE_REF_DRIFT="$(ACT_ALLOW_REMOTE_REF_DRIFT)" scripts/run_github_actions_with_act.sh dry-run
+	@ACT_WORKFLOW="$(ACT_WORKFLOW)" ACT_EVENT="$(ACT_EVENT)" ACT_JOB="$(ACT_JOB)" ACT_MATRIX="$(ACT_MATRIX)" ACT_SECRET_FILE="$(ACT_SECRET_FILE)" ACT_EXTRA_ARGS="$(ACT_EXTRA_ARGS)" ACT_CONCURRENT_JOBS="$(ACT_CONCURRENT_JOBS)" ACT_CONTAINER_ARCH="$(ACT_CONTAINER_ARCH)" ACT_RUNNER_IMAGE="$(ACT_RUNNER_IMAGE)" ACT_ALLOW_REMOTE_REF_DRIFT="$(ACT_ALLOW_REMOTE_REF_DRIFT)" scripts/ci/run_github_actions_with_act.sh dry-run
 
 gha-act-run:
 	@if [ -z "$(ACT_WORKFLOW)" ]; then printf '%s\n' 'missing required variable: ACT_WORKFLOW=.github/workflows/<file>.yaml' >&2; exit 2; fi
 	$(call PROGRESS_PROBE,[gha] Running local GitHub Actions workflow: $(ACT_WORKFLOW))
-	@ACT_WORKFLOW="$(ACT_WORKFLOW)" ACT_EVENT="$(ACT_EVENT)" ACT_JOB="$(ACT_JOB)" ACT_MATRIX="$(ACT_MATRIX)" ACT_SECRET_FILE="$(ACT_SECRET_FILE)" ACT_EXTRA_ARGS="$(ACT_EXTRA_ARGS)" ACT_CONCURRENT_JOBS="$(ACT_CONCURRENT_JOBS)" ACT_CONTAINER_ARCH="$(ACT_CONTAINER_ARCH)" ACT_RUNNER_IMAGE="$(ACT_RUNNER_IMAGE)" ACT_ALLOW_REMOTE_REF_DRIFT="$(ACT_ALLOW_REMOTE_REF_DRIFT)" scripts/run_github_actions_with_act.sh run
+	@ACT_WORKFLOW="$(ACT_WORKFLOW)" ACT_EVENT="$(ACT_EVENT)" ACT_JOB="$(ACT_JOB)" ACT_MATRIX="$(ACT_MATRIX)" ACT_SECRET_FILE="$(ACT_SECRET_FILE)" ACT_EXTRA_ARGS="$(ACT_EXTRA_ARGS)" ACT_CONCURRENT_JOBS="$(ACT_CONCURRENT_JOBS)" ACT_CONTAINER_ARCH="$(ACT_CONTAINER_ARCH)" ACT_RUNNER_IMAGE="$(ACT_RUNNER_IMAGE)" ACT_ALLOW_REMOTE_REF_DRIFT="$(ACT_ALLOW_REMOTE_REF_DRIFT)" scripts/ci/run_github_actions_with_act.sh run
 
 render-release-branch-help:
-	@$(PYTHON) scripts/render_release_branch.py --help
+	@$(PYTHON) scripts/build/render_release_branch.py --help
 
 verify-release-branch-help:
-	@$(PYTHON) scripts/verify_release_branch.py --help
+	@$(PYTHON) scripts/integration/verify_release_branch.py --help
 
 verify-build-matrix-help:
-	@$(PYTHON) scripts/verify_build_matrix.py --help
+	@$(PYTHON) scripts/ci/verify_build_matrix.py --help
 
 verify-source-policy-help:
-	@$(PYTHON) scripts/verify_source_policy.py --help
+	@$(PYTHON) scripts/ci/verify_source_policy.py --help
 
 verify-source-lifecycle-help:
-	@$(PYTHON) scripts/verify_source_lifecycle.py --help
+	@$(PYTHON) scripts/ci/verify_source_lifecycle.py --help
 
 extract-vendor-delta-help:
-	@$(PYTHON) scripts/extract_vendor_delta.py --help
+	@$(PYTHON) scripts/integration/extract_vendor_delta.py --help
 
 uplift-edk2-release-help:
-	@$(PYTHON) scripts/uplift_edk2_release.py --help
+	@$(PYTHON) scripts/integration/uplift_edk2_release.py --help
 
 uplift-radxa-release-help:
-	@$(PYTHON) scripts/uplift_radxa_release.py --help
+	@$(PYTHON) scripts/integration/uplift_radxa_release.py --help
 
 select-unofficial-line-help:
-	@$(PYTHON) scripts/select_unofficial_line.py --help
+	@$(PYTHON) scripts/integration/select_unofficial_line.py --help
 
 integrate-source-release-help:
-	@$(PYTHON) scripts/integrate_source_release.py --help
+	@$(PYTHON) scripts/integration/integrate_source_release.py --help
 
 import-unofficial-commits-help:
-	@$(PYTHON) scripts/import_unofficial_commits.py --help
+	@$(PYTHON) scripts/integration/import_unofficial_commits.py --help
 
 import-changes-help:
-	@$(PYTHON) scripts/import_changes.py --help
+	@$(PYTHON) scripts/integration/import_changes.py --help
 
 inspect-import-conflicts-help:
-	@$(PYTHON) scripts/inspect_import_conflicts.py --help
+	@$(PYTHON) scripts/integration/inspect_import_conflicts.py --help
 
 resolve-conflicts-help:
-	@$(PYTHON) scripts/resolve_import_conflicts.py --help
+	@$(PYTHON) scripts/integration/resolve_import_conflicts.py --help
 
 promote-unofficial-compatibility-help:
-	@$(PYTHON) scripts/promote_unofficial_compatibility.py --help
+	@$(PYTHON) scripts/integration/promote_unofficial_compatibility.py --help
 
 promote-unofficial-release-help:
-	@$(PYTHON) scripts/promote_unofficial_release.py --help
+	@$(PYTHON) scripts/integration/promote_unofficial_release.py --help
 
 update-release-tags-help:
-	@$(PYTHON) scripts/update_release_tags.py --help
+	@$(PYTHON) scripts/integration/update_release_tags.py --help
 
 check-ref-integrity-help:
-	@$(PYTHON) scripts/check_ref_integrity.py --help
+	@$(PYTHON) scripts/ci/check_ref_integrity.py --help
 
 check-identity-integrity-help:
-	@$(PYTHON) scripts/check_identity_integrity.py --help
+	@$(PYTHON) scripts/ci/check_identity_integrity.py --help
 
 verify-identity-integrity-help:
-	@$(PYTHON) scripts/check_identity_integrity.py --help
+	@$(PYTHON) scripts/ci/check_identity_integrity.py --help
 
 check-vendor-workflow-drift-help:
-	@$(PYTHON) scripts/check_vendor_workflow_drift.py --help
+	@$(PYTHON) scripts/ci/check_vendor_workflow_drift.py --help
 
 check-upstream-versions-help:
-	@$(PYTHON) scripts/check_upstream_versions.py --help
+	@$(PYTHON) scripts/ci/check_upstream_versions.py --help
 
 publish-source-update-help:
-	@$(PYTHON) scripts/publish_source_update.py --help
+	@$(PYTHON) scripts/integration/publish_source_update.py --help
 
 check-remote-source-coherence-help:
-	@$(PYTHON) scripts/check_remote_source_coherence.py --help
+	@$(PYTHON) scripts/ci/check_remote_source_coherence.py --help
 
 check-source-metadata-help:
-	@$(PYTHON) scripts/refresh_source_metadata.py --help
+	@$(PYTHON) scripts/integration/refresh_source_metadata.py --help
 
 refresh-source-metadata-help:
-	@$(PYTHON) scripts/refresh_source_metadata.py --help
+	@$(PYTHON) scripts/integration/refresh_source_metadata.py --help
 
 create-minimised-clone-help:
-	@$(PYTHON) scripts/create_minimised_clone.py --help
+	@$(PYTHON) scripts/integration/create_minimised_clone.py --help
 
 verify-minimised-clone-help:
-	@$(PYTHON) scripts/verify_minimised_clone.py --help
+	@$(PYTHON) scripts/ci/verify_minimised_clone.py --help
 
 prune-help:
-	@$(PYTHON) scripts/prune_cache_refs.py --help
+	@$(PYTHON) scripts/integration/prune_cache_refs.py --help
 
 refresh-help-cache-help:
-	@$(PYTHON) scripts/help_cache.py --help
+	@$(PYTHON) scripts/build/help_cache.py --help
 
 check-help-cache-help:
-	@$(PYTHON) scripts/help_cache.py --help
+	@$(PYTHON) scripts/build/help_cache.py --help
 
 check-first-output-latency-help:
-	@$(PYTHON) scripts/check_first_output_latency.py --help
+	@$(PYTHON) scripts/ci/check_first_output_latency.py --help
 
 ref-report-help:
-	@$(PYTHON) scripts/ref_report.py --help
+	@$(PYTHON) scripts/integration/ref_report.py --help
 
 cleanup-report-help:
-	@$(PYTHON) scripts/ref_report.py --help
+	@$(PYTHON) scripts/integration/ref_report.py --help

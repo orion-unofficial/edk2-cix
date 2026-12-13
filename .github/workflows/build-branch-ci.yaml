@@ -42,7 +42,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           HEAD_SHA: ${{ github.sha }}
         shell: bash
-        run: python3 scripts/classify_firmware_ci.py "${BASE_SHA}" "${HEAD_SHA}" "${EVENT_NAME}" >>"${GITHUB_OUTPUT}"
+        run: python3 scripts/ci/classify_firmware_ci.py "${BASE_SHA}" "${HEAD_SHA}" "${EVENT_NAME}" >>"${GITHUB_OUTPUT}"
 
   source-coherence:
     name: Published source-ref coherence
@@ -126,7 +126,7 @@ jobs:
         id: bl1_signatures
         if: ${{ always() }}
         run: >-
-          python3 scripts/qualify_bootloader1_signatures.py --download --allow-unavailable
+          python3 scripts/ci/qualify_bootloader1_signatures.py --download --allow-unavailable
           --report .cache/edk2-cix/qualification/bootloader1-signatures.json
 
       - name: Upload BL1 signature qualification report
@@ -198,7 +198,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          releases="$(python3 scripts/firmware_ci_matrix.py --stock)"
+          releases="$(python3 scripts/ci/firmware_ci_matrix.py --stock)"
           echo "releases=${releases}" >>"${GITHUB_OUTPUT}"
 
   upstream-replay:

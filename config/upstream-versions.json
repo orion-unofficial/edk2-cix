@@ -319,7 +319,7 @@
       "id": "nektos-act",
       "local": {
         "label_template": "v{version}",
-        "path": "scripts/ensure_act.sh",
+        "path": "scripts/ci/ensure_act.sh",
         "pattern": "^act_version=\"\\$\\{EDK2_CIX_ACT_VERSION:-(?P<version>\\d+\\.\\d+\\.\\d+)\\}\"$",
         "type": "file-regex"
       },
@@ -433,7 +433,7 @@
       "id": "ghcr-catthehacker-ubuntu",
       "local": {
         "label_template": "{repository}:{version}",
-        "path": "scripts/run_github_actions_with_act.sh",
+        "path": "scripts/ci/run_github_actions_with_act.sh",
         "pattern": "default_runner_image=\"\\$\\{ACT_RUNNER_IMAGE:-\\$\\{EDK2_CIX_ACT_RUNNER_IMAGE:-(?P<repository>ghcr\\.io/catthehacker/ubuntu):(?P<version>act-24\\.04-\\d{8})\\}\\}\"",
         "type": "file-regex"
       },

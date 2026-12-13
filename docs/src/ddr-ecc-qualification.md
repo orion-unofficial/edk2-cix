@@ -7,7 +7,7 @@ Setup and CDOB are optional. Supply the raw `PlatformSetupVar` data bytes
 without the variable export envelope and the exact 24-byte CDOB record.
 
 ```sh
-python3 scripts/inspect_ddr_config.py --flash stock-or-captured-spi.bin \
+python3 scripts/diagnostics/inspect_ddr_config.py --flash stock-or-captured-spi.bin \
   --setup-var setup-payload.bin --setup-layout radxa-1.3 \
   --cdob cdob-record.bin --capacity-gib 32 > ddr-inspection.json
 ```

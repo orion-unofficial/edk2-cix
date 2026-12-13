@@ -56,6 +56,7 @@
       "O6"
     ],
     "retained_custom_radxa_release": "1.2.4",
+    "replay_only_radxa_releases": ["1.2.0-1"],
     "stock_radxa_releases": [
       "1.2.1",
       "1.2.2",

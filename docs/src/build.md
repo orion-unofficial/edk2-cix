@@ -15,11 +15,10 @@ make help-source-targets
 
 ## Build One Firmware Image
 
-The default behavior is a byte-identical rebuild of the latest published Radxa
-firmware. The release comes from
+A targetless invocation rebuilds the stock Radxa release selected by
 `firmware_profile_policy.profiles.upstream.replay_version` in
-`config/policies.json`. A targetless invocation uses its EDK2 202208 source and compares the rebuilt
-payload with the release package:
+`config/policies.json`. It uses the release's original EDK2 202208 source
+and compares the rebuilt payload byte-for-byte with the published package.
 
 ```bash
 make
@@ -36,11 +35,14 @@ make PROFILE=latest ENABLE_FIRMWARE_FIXES=true
 
 The `latest` stack follows `unofficial_source_policy.lines[default_line]` in
 `config/policies.json`, retaining the matching vendor-signed BL1, BL31 and OP-TEE.
-Run `make help` to display the selected EDK2 and Radxa releases. Curated CIX V1.2
-component
-sources remain available for development, but their OEM-signed trusted FIP is
-not authorised by the vendor trust root and cannot be packaged as qualified
-flash firmware. See [certificate-chain validation](firmware-chain-validation.md).
+Run `make help` to display the selected EDK2 and Radxa releases.
+
+For supported custom O6 builds, [trusted firmware options](build-variables.md#vendor-trusted-firmware)
+let you select source-built BL31 and OP-TEE with vendor or shared StandaloneMM.
+The [sensor fusion hub](build-variables.md#sensor-fusion-hub-selection) has a
+separate experimental source option that requires vendor trusted firmware.
+Vendor components remain the default. Passing [certificate-chain validation](firmware-chain-validation.md)
+does not establish that an image boots on hardware.
 
 For a lower-level source build, choose the board and target explicitly:
 
@@ -76,9 +78,17 @@ make build \
 
 Stock upstream support covers the releases listed in
 `firmware_qualification_policy.stock_radxa_releases` on their original EDK2
-202208 base. Each uses its own `source/vendor/radxa/<version>/edk2-stable202208` input. The replay workflow
-rebuilds and byte-compares each listed release for both O6 and O6N. Select an
-older stock release explicitly, for example:
+202208 base. Each uses its own `source/vendor/radxa/<version>/edk2-stable202208`
+input and the shared `source/unofficial/edk2-stable202208` replay tools and
+validation profiles. The workflow also tests packages listed in
+`replay_only_radxa_releases` on both boards.
+
+Radxa 1.2.0-1 is a replay-only target pending a successful full byte comparison.
+Its O6 package uses PM configuration 3.1. The matching board sources generate
+3.0, so this one replay uses the digest-checked 3.1 binary from the vendor tree.
+O6N still regenerates its PM configuration. This adds no custom firmware target.
+
+Select the desired release and board explicitly.
 
 ```bash
 make deterministic-replay REPLAY_VERSION=1.2.4 FIRMWARE_BOARD=O6
@@ -91,15 +101,12 @@ On 202208 these apply our changes directly to the named Radxa release. The newer
 uplift that release. The `/unofficial` source suffix does not itself enable
 optional fixes: select `ENABLE_FIRMWARE_FIXES=true` for those.
 
-Qualification retains the 202208 and Radxa 1.2.4 baselines and follows the
-intentionally selected current EDK2/Radxa stack in `unofficial_source_policy`.
-It includes both fixes and experimental-menu states: 16 O6 builds and 16 O6N
-builds, alongside stock replays for every listed release and board. Only O6 is
-currently available for testing on hardware. Retained historical targets outside these families do not
-inherit the ongoing CI qualification claim. The separate
-[O6 release qualification](release-qualification.md) records the completed
-historical build matrix, exact tested sources, and subsequent source corrections.
-See [Maintenance and CI](maintenance-and-ci.md).
+The primary CI matrix keeps EDK2 202208 and Radxa 1.2.4 as baselines.
+For each primary pair it builds every combination of fixes and experimental
+menus on O6, and the fixes-on, menus-off configuration on O6N. Stock replay
+runs separately on both boards. Other historical targets remain available
+with their own [validation limits](release-qualification.md). See
+[Maintenance and CI](maintenance-and-ci.md) for the full policy.
 
 ### Stage or package an image
 
@@ -204,6 +211,35 @@ LZMA library declaration while retaining the decompressor constructor.
 Upstream mode retains its targeted warning exceptions. The ASL compiler's final warning count does not
 describe warnings emitted earlier while building the host tools.
 
+## Sky1 emulator checks
+
+Local checks are optional. Install Rust and Cargo and run the pinned
+emulator's self-tests with `make test-firmware-emulator`. The first run
+retrieves the source pinned in `config/firmware-emulator.json`. Cargo
+builds it offline.
+
+To check an existing O6 full SPI image with vendor trusted firmware, use
+the SHA-256 from its verified build or distribution receipt. To check a new
+image, enable the post-build check on a single O6 build.
+
+```bash
+make qualify-firmware-emulator \
+  EMULATOR_IMAGE=/path/to/cix_flash_all.bin \
+  EMULATOR_IMAGE_SHA256="$verified_sha256"
+
+make build FIRMWARE_BOARD=O6 EMULATOR_AFTER_BUILD=standard
+```
+
+The standard profile runs BL2 from the approved BL1 payload to BL31 entry.
+The extended profile continues to the modelled EL1 handoff at BL32. Select
+`EMULATOR_PROFILE=extended` for an existing image or
+`EMULATOR_AFTER_BUILD=extended` for a new build. The O6 1.2.4 control reaches
+an unmodelled register on the extended path.
+
+Both checks require the expected stop and a fault-free return audit.
+They execute only EL3. They cannot verify linked OP-TEE and StandaloneMM
+services, hardware boot, fused policy or flash recovery.
+
 ## Install A Built Payload
 
 `make install` builds and stages one selected payload, checks that the install
@@ -222,8 +258,8 @@ Set `INSTALL_ROOT=/boot` or another mount point if your system does not use
 
 `PROFILE=upstream|latest` controls a targetless `make`:
 
-- `upstream` is the default and performs exact replay of the latest published
-  Radxa release
+- `upstream` is the default and performs exact replay of the Radxa release
+  selected by policy
 - `latest` selects the latest maintained source target, uses the custom-capable
   build path, and leaves `ENABLE_FIRMWARE_FIXES=false`
 
@@ -269,9 +305,13 @@ make deterministic-replay \
 `REPLAY_INPUT` may also point at an extracted release directory or directly at
 `cix_flash_all.bin`. For a raw `cix_flash_all.bin`, also provide
 `REPLAY_BUILD_OPTIONS=/path/to/BuildOptions` when available, or
-`REPLAY_BUILD_DATE=<iso8601>` when it is not. Set `REPLAY_DOWNLOAD=0` with no
-`REPLAY_INPUT` when you intentionally want the rendered firmware target to
-reuse an existing `.cache` replay input directory.
+`REPLAY_BUILD_DATE=<iso8601>` when it is not.
+
+For pinned replay, `REPLAY_DOWNLOAD=0` without `REPLAY_INPUT` reuses available
+cached inputs or the recorded release inputs. The strict hash checks still
+apply. A direct byte comparison needs the published reference payload. Supply
+it explicitly or allow the download for a fresh comparison. Rolling Bookworm
+always requires an explicit input or a download.
 
 This target deliberately uses the release-specific Radxa source on the EDK2
 202208 baseline even when the default build target has moved on. It overlays
@@ -280,11 +320,12 @@ source targets can still use `ARTEFACT_MODE=upstream` for closest-to-upstream
 diagnostics, but they are not byte-identical replays of the original published
 vendor images.
 
-The retained replay corpus covers Radxa `1.2.1` through `1.2.4`, `1.3.0`, `1.3.1`,
-`1.3.2`, and `1.3.3` for both boards. Each release records its package hash, build timestamp,
-certificate hashes, and strict validation profile. Identical certificate bytes
-are recognized by SHA-256 instead of being treated as different merely because
-they occur in different release directories.
+Each supported board and release has a package hash, build timestamp,
+certificate hashes and a strict validation profile. Check
+the `stock_radxa_releases` and `replay_only_radxa_releases` lists under
+`firmware_qualification_policy` in `config/policies.json` for coverage. A source ref alone does not establish that a published image
+can be reproduced. The vendor tag's prerelease label has no bearing on
+replay eligibility.
 
 ## Repository Maintenance
 

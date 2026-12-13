@@ -7,9 +7,10 @@ reboots and hardware stress require separate authorization.
 
 ## What the sources establish
 
-The 202608/1.3.2 Unofficial target uses the maintained `source/unofficial/1.3/current`
-source, with Radxa release metadata and selected component pins. Resolve and
-record its immutable commit/tree before comparing results.
+The 202608/1.3.2 comparison uses the versioned checkpoint
+`source/unofficial/1.3.2/edk2-stable202608`. Resolve the exact commit,
+tree and component pins for each comparison. The active 1.3 line moves
+independently of this checkpoint.
 `CommonDefines.h` enables PCIe SMMU only when the firmware-fixes compiler define
 is present. `Iort.aslc` then maps segment 0 RIDs `0x0000..0xffff` identically to
 SMMUv3 at `0x0b010000`; its SMMU-to-ITS mapping is also an identity range.
@@ -17,10 +18,10 @@ The IORT ID-count field is a count **minus one**, not a SID mask.
 With fixes disabled the PCI root maps directly to ITS for MSI; that is not
 PCIe DMA translation. The root advertises `ATS_SUPPORTED` in both variants.
 
-The runtime SMMU setting also matters. In
+Account for the [PCIe Setup control](#setup-control) on experimental
+builds and for the global SMMU setting on Radxa 1.3. In
 `Platform/CIX/Sky1/Drivers/AcpiSocDxe/AcpiSocDxe.c`,
-`ConfigureIortForSmmu()` retains the generated IORT when SMMU is enabled.
-When disabled it replaces that table with the separately generated `SIOR`
+the globally disabled path replaces the IORT with the generated `SIOR`
 table, renamed to IORT with a recalculated checksum. Consequently, neither a
 firmware version string nor a build option proves the effective OS mapping.
 Kernel ACPI table overrides must also be accounted for.
@@ -111,9 +112,9 @@ PCI configuration, access MMIO, bind drivers or change boot settings. Capture
 before and after each phase; keep UART logging during any approved stress run.
 
 ```sh
-sudo python3 scripts/diagnose_pcie_smmu.py --collect > before.json
-sudo drgn -k scripts/pcie_smmu_kernel_state.py > kernel-state.json
-sudo python3 scripts/diagnose_pcie_smmu.py --collect \
+sudo python3 scripts/diagnostics/diagnose_pcie_smmu.py --collect > before.json
+sudo drgn -k scripts/diagnostics/pcie_smmu_kernel_state.py > kernel-state.json
+sudo python3 scripts/diagnostics/diagnose_pcie_smmu.py --collect \
     --kernel-state kernel-state.json > joined.json
 ```
 
@@ -131,7 +132,7 @@ must remain unknown; a calculated SID is not a measured wire SID.
 For saved inputs, without accessing the target:
 
 ```sh
-python3 scripts/diagnose_pcie_smmu.py --iort IORT.dat \
+python3 scripts/diagnostics/diagnose_pcie_smmu.py --iort IORT.dat \
     --events dmesg.txt --bdf 0000:92:00.0 --bdf 0000:93:00.0
 python3 -m unittest discover -s scripts -p test_diagnose_pcie_smmu.py
 ```
@@ -221,7 +222,7 @@ Do not change lockdown, capabilities, sysctls or boot parameters to force access
 After separate approval, first run this non-invasive admission probe:
 
 ```sh
-sudo drgn -k scripts/pcie_smmu_kernel_state.py --probe
+sudo drgn -k scripts/diagnostics/pcie_smmu_kernel_state.py --probe
 ```
 
 It checks the kernel release/architecture and required debug types, without

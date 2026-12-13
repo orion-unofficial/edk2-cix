@@ -73,7 +73,7 @@ jobs:
           fetch-depth: 0
       - name: Require the exact dispatch harness
         if: ${{ github.event_name == 'workflow_dispatch' }}
-        run: bash scripts/check_qualification_harness.sh
+        run: bash scripts/ci/check_qualification_harness.sh
       - name: Fetch required source refs
         run: |
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
@@ -115,11 +115,11 @@ jobs:
           if [[ -n "${BUILD_KEYS}" ]]; then
             args+=(--build-keys "${BUILD_KEYS}")
           fi
-          builds="$(python3 scripts/firmware_ci_matrix.py "${args[@]}")"
+          builds="$(python3 scripts/ci/firmware_ci_matrix.py "${args[@]}")"
           controls="$(PYTHONPATH=scripts python3 - <<'PY'
           import json
           import os
-          from firmware_ci_matrix import ROOT, qualification_releases
+          from ci.firmware_ci_matrix import ROOT, qualification_releases
           releases, _ = qualification_releases(json.loads((ROOT / 'config/policies.json').read_text()))
           shard = os.environ['EDK2_SHARD']
           print(json.dumps([track for track, release in (('baseline', releases[0]), ('latest', releases[-1]))
@@ -139,7 +139,7 @@ jobs:
           if [[ "${SECURE_WORLD_SOURCE_SERVICES}" == true ]]; then
             secure_args+=(--secure-world-source-services)
           fi
-          secure_world="$(python3 scripts/firmware_ci_matrix.py "${secure_args[@]}")"
+          secure_world="$(python3 scripts/ci/firmware_ci_matrix.py "${secure_args[@]}")"
           echo "secure_world=${secure_world}" >>"${GITHUB_OUTPUT}"
 
   staged-source-quality:
@@ -160,7 +160,7 @@ jobs:
           fetch-depth: 0
       - name: Require the exact dispatch harness
         if: ${{ github.event_name == 'workflow_dispatch' }}
-        run: bash scripts/check_qualification_harness.sh
+        run: bash scripts/ci/check_qualification_harness.sh
       - name: Fetch required source refs
         run: |
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
@@ -189,7 +189,7 @@ jobs:
       - name: Check vendor signatures against pinned inputs
         if: ${{ !cancelled() }}
         run: >-
-          python3 scripts/qualify_bootloader1_signatures.py --download
+          python3 scripts/ci/qualify_bootloader1_signatures.py --download
           --report .cache/edk2-cix/qualification/bootloader1-signatures.json
       - name: Preserve the signature result
         if: ${{ !cancelled() }}
@@ -225,7 +225,7 @@ jobs:
           fetch-depth: 0
       - name: Require the exact dispatch harness
         if: ${{ github.event_name == 'workflow_dispatch' }}
-        run: bash scripts/check_qualification_harness.sh
+        run: bash scripts/ci/check_qualification_harness.sh
       - name: Fetch required source refs
         run: |
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
@@ -266,11 +266,11 @@ jobs:
             DEBUG_VERBOSE=false CIX_RELEASE=unofficial STMM="${STMM}" STMM_SERVICES="${STMM_SERVICES}" \
             CI_FIRMWARE_EVIDENCE=1
           worktree="$(
-            python3 scripts/render_release_branch.py --release "${RELEASE}" --ensure-worktree --print-worktree
+            python3 scripts/build/render_release_branch.py --release "${RELEASE}" --ensure-worktree --print-worktree
           )"
           scratch="$(mktemp -d "${RUNNER_TEMP}/signed-stmm.XXXXXXXX")"
           trap 'rm -rf -- "$scratch"' EXIT
-          python3 scripts/check_stmm_signed_binding.py --release "${RELEASE}" --worktree "$worktree" \
+          python3 scripts/ci/check_stmm_signed_binding.py --release "${RELEASE}" --worktree "$worktree" \
             --stmm "${STMM}" --services "${STMM_SERVICES}" --output "$scratch/evidence"
           tar -C "$scratch/evidence" -cf - binding.json cix_flash_all.bin dedicated.fd |
             openssl cms -encrypt -aes-256-gcm -binary -outform DER \
@@ -285,9 +285,9 @@ jobs:
         run: |
           set -euo pipefail
           worktree="$(
-            python3 scripts/render_release_branch.py --release "${RELEASE}" --print-worktree --ensure-worktree
+            python3 scripts/build/render_release_branch.py --release "${RELEASE}" --print-worktree --ensure-worktree
           )"
-          python3 scripts/test_optee_component.py --source "$worktree/src/cix-v1.2/tee-unofficial" \
+          python3 scripts/tests/test_optee_component.py --source "$worktree/src/cix-v1.2/tee-unofficial" \
             --tfa-source "$worktree/src/cix-v1.2/tf-a-unofficial"
       - name: Upload encrypted signed-image evidence
         if: ${{ env.ACT != 'true' }}
@@ -321,7 +321,7 @@ jobs:
       - name: Check the selected staging harness and inputs
         run: |
           set -euo pipefail
-          bash scripts/check_qualification_harness.sh
+          bash scripts/ci/check_qualification_harness.sh
           [[ "${GITHUB_REF_NAME}" == "qualification/orion-160-${GITHUB_SHA}/harness" ]]
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
@@ -342,10 +342,10 @@ jobs:
             FIRMWARE_NETWORK="$NET" RTL8126_UNDI="$UNDI" X86_OPROM_EMULATOR="$X86" DEBUG_VERBOSE=false CIX_RELEASE=
           selection=(--network "$NET" --rtl8126-undi "$UNDI" --x86-oprom-emulator "$X86")
           mkdir -p "${RUNNER_TEMP}/preboot"
-          python3 scripts/validate_firmware_ci_artifact.py --output dist/build \
+          python3 scripts/ci/validate_firmware_ci_artifact.py --output dist/build \
             --release "$RELEASE" --board "$BOARD" --fixes true --experimental true "${selection[@]}" \
             | tee "${RUNNER_TEMP}/preboot/firmware.json"
-          python3 scripts/check_orion_network_inventory.py --output dist/build --board "$BOARD" \
+          python3 scripts/ci/check_orion_network_inventory.py --output dist/build --board "$BOARD" \
             --receipt "${RUNNER_TEMP}/preboot/firmware.json" "${selection[@]}" >"${RUNNER_TEMP}/preboot/inventory.json"
       - name: Retain only the selected image and module receipts
         uses: actions/upload-artifact@v7
@@ -373,7 +373,7 @@ jobs:
           fetch-depth: 0
       - name: Require the exact dispatch harness
         if: ${{ github.event_name == 'workflow_dispatch' }}
-        run: bash scripts/check_qualification_harness.sh
+        run: bash scripts/ci/check_qualification_harness.sh
       - name: Verify source refs and exercise the loaded FD ceiling
         shell: bash
         env:
@@ -396,7 +396,7 @@ jobs:
             FIRMWARE_BOARD=O6 FIRMWARE_TARGET=RELEASE FIRMWARE_DISTRO=trixie \
             ENABLE_FIRMWARE_FIXES=true ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
             ENABLE_CORE_ORDER=cix "${flags[@]}"
-          python3 scripts/validate_firmware_ci_artifact.py --output dist/build \
+          python3 scripts/ci/validate_firmware_ci_artifact.py --output dist/build \
             --release "$release" --board O6 --fixes true --experimental false "${verify[@]}" \
             | tee "${RUNNER_TEMP}/loader.json"
           jq -e '.bl33_fd_bytes > 0 and .bl33_fd_bytes <= 2097152' "${RUNNER_TEMP}/loader.json"
@@ -426,7 +426,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
       - name: Require the exact dispatch harness
-        run: bash scripts/check_qualification_harness.sh
+        run: bash scripts/ci/check_qualification_harness.sh
       - name: Fetch and verify required source refs
         shell: bash
         run: |
@@ -447,7 +447,7 @@ jobs:
             ENABLE_CORE_ORDER=cix DEBUG_VERBOSE=false CIX_RELEASE=
           rustup toolchain install 1.85.1 --profile minimal
           mkdir -p "${RUNNER_TEMP}/sfh-evidence"
-          RUSTUP_TOOLCHAIN=1.85.1 python3 scripts/qualify_sfh_build.py \
+          RUSTUP_TOOLCHAIN=1.85.1 python3 scripts/ci/qualify_sfh_build.py \
             --output dist/build --release "${RELEASE}" --selection "${SFH}" \
             --cache .cache/edk2-cix/firmware/sky1emu \
             | tee "${RUNNER_TEMP}/sfh-evidence/qualification.json"
@@ -481,7 +481,7 @@ jobs:
           fetch-depth: 0
       - name: Require the exact dispatch harness
         if: ${{ github.event_name == 'workflow_dispatch' }}
-        run: bash scripts/check_qualification_harness.sh
+        run: bash scripts/ci/check_qualification_harness.sh
       - name: Fetch required source refs
         run: |
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
@@ -517,10 +517,10 @@ jobs:
             DEBUG_VERBOSE=false \
             CIX_RELEASE= \
             2>&1 | tee .cache/edk2-cix/qualification/build.log
-          python3 scripts/validate_firmware_ci_artifact.py --output dist/build \
+          python3 scripts/ci/validate_firmware_ci_artifact.py --output dist/build \
             --release "${RELEASE}" --board "${FIRMWARE_BOARD}" --fixes "${ENABLE_FIRMWARE_FIXES}" \
             --experimental "${ENABLE_EXPERIMENTAL_UEFI_SETTINGS}" | tee .cache/edk2-cix/qualification/firmware.json
-          python3 scripts/check_orion_network_inventory.py --output dist/build --board "${FIRMWARE_BOARD}" \
+          python3 scripts/ci/check_orion_network_inventory.py --output dist/build --board "${FIRMWARE_BOARD}" \
             --receipt .cache/edk2-cix/qualification/firmware.json >.cache/edk2-cix/qualification/network-inventory.json
       - name: Emulate the primary O6 vendor-backed EL3 control
         if: >-
@@ -530,7 +530,7 @@ jobs:
         run: |
           set -euo pipefail
           rustup toolchain install 1.85.1 --profile minimal
-          RUSTUP_TOOLCHAIN=1.85.1 python3 scripts/qualify_firmware_emulator.py \
+          RUSTUP_TOOLCHAIN=1.85.1 python3 scripts/ci/qualify_firmware_emulator.py \
             --cache .cache/edk2-cix/firmware/sky1emu \
             --receipt .cache/edk2-cix/qualification/firmware.json --output dist/build \
             | tee .cache/edk2-cix/qualification/emulator.json
@@ -571,7 +571,7 @@ jobs:
           fetch-depth: 0
       - name: Require the exact dispatch harness
         if: ${{ github.event_name == 'workflow_dispatch' }}
-        run: bash scripts/check_qualification_harness.sh
+        run: bash scripts/ci/check_qualification_harness.sh
       - name: Fetch required source refs
         run: |
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
@@ -616,7 +616,7 @@ jobs:
             DEBUG_VERBOSE=false \
             CIX_RELEASE=1.2 \
             2>&1 | tee .cache/edk2-cix/qualification/cix-signed-1.2.4.log
-          python3 scripts/validate_firmware_ci_artifact.py --output dist/build \
+          python3 scripts/ci/validate_firmware_ci_artifact.py --output dist/build \
             --release "${release}" --board O6 --fixes true --experimental false --cix-signed \
             | tee .cache/edk2-cix/qualification/firmware.json
       - name: Upload CIX-signed 1.2.4 build evidence

@@ -1,14 +1,16 @@
 # Unattended custom release expansion
 
-`scripts/release_expansion.py` prepares custom source candidates and runs their
+`scripts/integration/release_expansion.py` prepares custom source candidates and runs their
 real public `make build` commands without an active agent. It never publishes
 refs, changes the calling checkout's refs, or changes upstream build behaviour.
 
-The default frozen plan covers all 18 recorded EDK2 releases from 202208 through
-202608 (including 202408.01), six Radxa releases (1.2.1–1.2.4, 1.3.0, 1.3.1),
-both boards, and both states of firmware fixes and experimental settings:
-**108 source pairs and 864 builds**. Logging uses `DEBUG_VERBOSE=false` and the targeted INIT/error mask
-`0x80000001`; verbose debug experiments are separate. O6 alone gives 432 builds.
+Each new plan freezes the EDK2 releases available at initialisation and
+the runner's selected Radxa releases. Its default Radxa list covers 1.2.1
+through 1.2.4, 1.3.0 and 1.3.1. This is a custom expansion batch with a
+different scope from [stock replay](build.md#replay-a-published-vendor-release).
+Each pair gets four combinations of fixes and experimental menus per selected
+board. Both boards are selected by default. Logging uses `DEBUG_VERBOSE=false`
+and the targeted INIT/error mask `0x80000001`.
 
 ## Start and monitor
 
@@ -22,7 +24,7 @@ Keep the computer awake for the run.
 ```bash
 batch_dir="$PWD/.worktrees/release-expansion-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$batch_dir"
-nohup python3 scripts/release_expansion.py run --state "$batch_dir" \
+nohup python3 scripts/integration/release_expansion.py run --state "$batch_dir" \
   > "$batch_dir/console.log" 2>&1 &
 echo "$!" > "$batch_dir/runner.pid"
 tail -f "$batch_dir/console.log"
@@ -45,7 +47,7 @@ recent tool output, pass/failure totals and log location. A separate terminal ca
 show the compact status, including all outstanding failures:
 
 ```bash
-python3 scripts/release_expansion.py status --state "$batch_dir"
+python3 scripts/integration/release_expansion.py status --state "$batch_dir"
 ```
 
 `prepare` performs only source construction, provenance checks, overlay lifecycle
@@ -121,12 +123,6 @@ Existing checkpoints needing an adaptation fail preflight and remain intact.
 To qualify this correction after a frozen batch fails, start a new batch with the
 affected EDK2/Radxa selections; retain the original receipts, plan and source refs.
 
-One reviewed O6 DSDT CPU-reference conflict is resolved during preparation when
-its 12 conflict groups, source inputs, stage and entire resulting file match
-recorded identities. The private batch journals the resolution commit and
-validates it again on resume. Any different DSDT input or other source conflict
-still stops that pair for review.
-
 Radxa 1.3 source preparation replays custom changes from the nearest valid
 checkpoint of the same Radxa version while keeping vendor-port selection
 independent. The batch runs the structural preflight before registering a
@@ -155,7 +151,7 @@ preflight also checks that custom O6 USB VBUS consumers retain matching MUX1
 PinGroup producers. The check can be run directly:
 
 ```bash
-python3 scripts/validate_radxa13_source.py --repo . \
+python3 scripts/integration/validate_radxa13_source.py --repo . \
   --revision source/unofficial/1.3.1/edk2-stable202208 \
   --edk2 202208 --radxa 1.3.1
 ```
@@ -165,7 +161,7 @@ before skipping them. Failed/interrupted work stays visible without being
 repeated automatically. After examining its logs or supplying a resolution:
 
 ```bash
-python3 scripts/release_expansion.py run --state "$batch_dir" --retry-failed
+python3 scripts/integration/release_expansion.py run --state "$batch_dir" --retry-failed
 ```
 
 Previous failed attempts are archived; a retry has a fresh output directory.
@@ -179,7 +175,7 @@ To review and retry one pair before a wider retry, keep the frozen batch plan
 and select just that pair:
 
 ```bash
-python3 scripts/release_expansion.py run --state "$batch_dir" \
+python3 scripts/integration/release_expansion.py run --state "$batch_dir" \
   --only-pair 202208/1.2.2 --retry-failed
 ```
 
@@ -198,8 +194,8 @@ After stopping the runner with Ctrl-C or SIGTERM, invoke the corrected script
 from the build-branch checkout:
 
 ```bash
-python3 scripts/release_expansion.py revalidate --state "$batch_dir"
-python3 scripts/release_expansion.py run --state "$batch_dir"
+python3 scripts/integration/release_expansion.py revalidate --state "$batch_dir"
+python3 scripts/integration/release_expansion.py run --state "$batch_dir"
 ```
 
 `revalidate` recovers only completed builds whose `make` returned zero and which
@@ -262,30 +258,11 @@ patch conflicts by reconstructing and mechanically regenerating the patch;
 never hand-edit patch hunks. Then rerun with `--retry-failed`. The batch does not
 guess conflict resolutions or need a person to babysit successful compiles.
 
-For the reviewed 202408.01/1.3.1 source conflict, `port_source_journal` can
-select a receipt from the private repository. The host helper
-`scripts/radxa13_source_conflicts.py` accepts only the recorded original source
-commits and normalized input trees, reproduces the complete conflict tree, and
-checks the resolution's exact parent, four changed files, output bytes, modes,
-and private resolution ref. Every untouched tree entry is bounded by that
-reproduction and changed-path check. Other pairs require a separate review.
-
-```json
-{
-  "202408.01/1.3.1": {
-    "port_source_journal": "<absolute-path-to-reviewed-source-resolution.json>",
-    "port_ref": "<matching-resolution-commit>"
-  }
-}
-```
-
-`port_ref` is optional when the journal is selected; if provided, it must resolve
-to the validated commit. Registration records the journal's actual 1.2.1 port
-and vendor delta inputs, even if the nearest automatic seed is a later Radxa
-release. The journal does not advance source refs or qualify a firmware build.
-Host regressions check both capsule INF variants and execute the resolved reset
-implementation with stubbed EC, GPIO and PSCI calls. Board behavior remains an
-explicit qualification step.
+Completed ports use their manifested checkpoints. New source or overlay
+conflicts stop for review. The checkpoint tests read the resolved files directly
+from the pinned source commits. They check the O6 CPU performance references,
+PCD makefile flags and escaping, mixed certificate and signature database
+provisioning, capsule linkage and reset fallback with host stubs.
 
 For a new qualification batch, `--build-jobs=N` records a compiler job count
 without changing source refs or packaging concurrency. For example, use
@@ -295,36 +272,6 @@ retains its existing settings, including serialization of recipes with clean
 and build goals. Existing frozen
 batches retain their recorded settings; changing the count requires a new
 state directory. The default leaves the source build's existing policy intact.
-
-For the separately reviewed 202305/1.3.0 and 202305/1.3.1 overlay conflicts,
-`unofficial_overlay_journal` selects a receipt with the exact 202302 source and
-vendor-port inputs and the 202305 destination port. The helper checks the
-complete preserved overlay handoff tree, its input-bound message and root
-parent, and the resolution's two changed files, whole-file bytes, modes, parent
-and private ref. This stage includes source assembly and overlay lifecycle
-processing, so its complete tree is pinned independently of a plain Git merge.
-Each pair has its own exact input commits and complete handoff tree. The
-1.3.0 acceptance is bound to its stopped worker's canonical destination port;
-the two journals cannot be interchanged even though the reviewed file inputs
-and output bytes match. Changed input commits or trees require a separate
-review.
-
-```json
-{
-  "202305/1.3.1": {
-    "unofficial_overlay_journal": "<absolute-path-to-reviewed-overlay-resolution.json>",
-    "unofficial_stage": "overlay"
-  }
-}
-```
-
-The optional `unofficial_ref` must match the validated resolution. This journal
-resumes only the overlay stage. It keeps the custom Windows makefile escaping
-and mixed X509/signature-database provisioning while adopting the upstream
-`CFLAGS` variable and `__func__` diagnostic identifier. Regressions reproduce
-both conflicts from exact three-way inputs, execute the resolved fetch helpers
-and reject unrelated tree changes. The journal does not advance canonical refs
-or qualify compilation or Secure Boot behavior on hardware.
 
 `unofficial_stage: final` accepts a fully reviewed tree only with exact identity
 bindings. Use the maintained checkpoint as the parent, including fixes already

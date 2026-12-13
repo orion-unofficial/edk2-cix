@@ -90,7 +90,6 @@ payload, signing-helper and communication-interface checks remain enforced.
 | Pinned component replacement, overlays and release metadata | Necessary deterministic assembly; preserve source identities and vendor bytes. |
 | Historical optional prerequisites, dependency packages and ASL flags | Explicit stock replay compatibility steps; retain their release plans and deterministic outputs. Reject ambiguous insertion anchors. |
 | `radxa_source_compatibility.py` | One-time EDK2 interface ports, gated by actual consumers/providers; keep reviewed ACPI/AML and library bindings. |
-| `radxa13_source_conflicts.py` | One-time resolution of exact reviewed conflicts and postimages; retain its input and output guards. |
 | `stmm_release_port.py` / `stmm_release_platform.py` | Historical qualification ports with exact preimages and output tests. Primary firmware builds use prepared component files instead. |
 | Historical StandaloneMM adapter | Repeated recipe/helper rewriting retained temporarily for supported unmigrated checkpoints. Next migration unit is one exact checkpoint and its effective recipe. |
 | Measured BL33/FDF sizing and release logging configuration | Required build configuration with measured output checks; retain these features. |
@@ -1133,10 +1132,9 @@ entry points live there with the implementation they exercise:
   candidate, and manual dispatch. Firmware-affecting candidates run source
   tests and lint, EDK2 202208 and the current maintained EDK2 against Radxa 1.2.4
   and the current maintained Radxa release through public `make build` for
-  O6 with fixes and experimental menus off/on (16 builds), ordinary fixes-enabled
-  O6N controls (four builds), the current-source
-  matrix, and exact stock Radxa 1.2.1, 1.2.2, 1.2.3, 1.2.4, 1.3.0, 1.3.1, 1.3.2 and 1.3.3
-  replays on both boards (16 builds). Changes confined to source-quality
+  O6 with all fixes and experimental menu combinations, plus fixes-enabled
+  O6N with experimental menus off. CI also runs the current-source matrix
+  and replays both the stock and replay-only release lists on both boards. Changes confined to source-quality
   diagnostics run source-ref coherence and the native quality gate without
   rebuilding firmware. The classifier compares the firmware jobs and workflow
   inputs with the base before treating a controller change as source-only.
@@ -1156,9 +1154,11 @@ entry points live there with the implementation they exercise:
   dispatched O6/O6N, fixes-off/on Trixie matrix.
 - `Deterministic replay` provides the reusable and manually dispatched O6/O6N
   replay of a selected stock Radxa release from its historical EDK2 `202208`
-  vendor base. Manual dispatch defaults to 1.3.3; the qualification caller
-  enumerates every `stock_radxa_releases` entry in the qualification policy.
-- `Upstream versions` is the only scheduled Actions workflow. It also runs when
+  vendor base. Manual dispatch follows the upstream profile by default.
+  Qualification combines `stock_radxa_releases` and `replay_only_radxa_releases`.
+  The weekly run compares rolling Bookworm with the pinned replay of the
+  default release on each board.
+- `Upstream versions` runs weekly and when
   relevant configuration or tooling changes.
 - `Build documentation` builds the mdBook site when its inputs change. Only a
   push to `build` deploys Pages; pull requests, merge-queue candidates,

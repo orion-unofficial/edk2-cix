@@ -9,26 +9,26 @@ implementation and are retained by minimised exports.
 
 `Firmware qualification` runs for every push to `build`, pull request targeting
 `build`, merge queue candidate, and manual dispatch. It classifies the complete
-candidate range. Documentation- and licensing-only changes stop after the
-classifier; unknown or firmware-affecting paths run all of these gates:
+candidate range. Documentation and licence changes alone stop after
+classification. Source-quality changes can run the source gate with ref
+coherence checks. Unknown or firmware-affecting changes run the full set.
 
-- source-model tests, lint, and minimised-clone reconstruction;
+- source-model tests, lint, minimised-clone reconstruction, BL1 signature
+  checks and [Sky1 emulator self-tests](build.md#sky1-emulator-checks)
 - overlay, symlink, and required build-fix checks across every retained
-  Unofficial checkpoint;
-- the primary custom targets selected by `firmware_qualification_policy`
-  and the maintained `unofficial_source_policy` line through public `make build`,
-  with fixes and experimental menus off/on in all combinations for O6
-  (16 builds), and the ordinary fixes-on, menus-off configuration for O6N
-  (four builds). These use RELEASE, Trixie and vendor trusted firmware;
-- additional O6 builds of the baseline and latest EDK2/Radxa 1.2.4 targets
-  with `CIX_RELEASE=1.2`, checking each packaged 8 MiB image and
-  certificate-chain report;
-- current-source Trixie builds for O6 and O6N, both with firmware fixes disabled
-  and enabled; the O6/fixes-on lane then builds a CIX V1.2 source-signed image
-  after its stock-payload image and verifies both certificates and BL1 identity;
-  and
-- exact replay of stock Radxa 1.2.1, 1.2.2, 1.2.3, 1.2.4, 1.3.0, 1.3.1, 1.3.2 and 1.3.3 on
-  EDK2 `202208` for O6 and O6N: **16 stock replay builds**.
+  Unofficial checkpoint
+- primary custom targets through public `make build` on Trixie, using RELEASE
+  and vendor trusted firmware. O6 covers all combinations of firmware fixes
+  and experimental menus. O6N uses fixes on and menus off
+- a packaged-image emulator check on a selected O6 control with image and
+  bootloader digests
+- additional O6 builds on the baseline and maintained EDK2 with Radxa 1.2.4
+  and `CIX_RELEASE=1.2`, checking each packaged image and certificate chain
+- current-source Trixie builds for O6 and O6N with fixes disabled and
+  enabled. The O6 fixes-on job also builds a CIX V1.2 source-signed image
+  and verifies certificates and BL1 identity
+- exact replay on both boards using the shared EDK2 202208 tools for
+  `stock_radxa_releases` and `replay_only_radxa_releases` in the qualification policy
 
 `firmware_qualification_policy` keeps EDK2 202208 and Radxa 1.2.4 as fixed custom
 baselines. The other custom axis values come from the deliberately selected
@@ -40,17 +40,9 @@ replay inputs while retaining earlier supported releases. Enumeration rejects a
 current custom Radxa version missing from stock coverage, or a stock target
 whose base is not its exact vendor ref.
 
-The stock workflow keeps the existing upstream build and byte-comparison path.
-Expanding its callers does not change vendor source bytes, warning policy,
-compiler options or packaging. All sixteen stock replay builds must pass CI before
-claiming that all stock replays have been requalified at a candidate commit.
-
-A future replay dependency image could move Debian Snapshot access out of
-ordinary firmware CI. Build the amd64 and arm64 images from the reviewed
-Bookworm base digest, snapshot timestamp and package manifests. Verify the
-installed package versions on each architecture and publish the images to GHCR
-with their input provenance. Pin the resulting image digest in replay CI and
-require the stock byte comparisons before adopting a new digest.
+To claim full stock coverage at a candidate commit, require a successful
+[pinned byte comparison](build.md#replay-a-published-vendor-release) for
+every listed board and release at that commit.
 
 On Mondays at 04:23 UTC, `Deterministic replay` compares rolling Bookworm
 against the pinned replay for the selected vendor release and both boards.
@@ -78,10 +70,9 @@ no concurrency group is also allowed to finish independently.
 push to `build`. Pull requests, merge-queue candidates, reusable calls, and
 local `act` runs build and archive the site without deploying it.
 
-The primary matrix uses EDK2 202208 and 202611 with Radxa 1.2.4 and 1.3.3.
-Historical source refs remain available. The broader matrix uses deterministic
-source checks and targeted builds at compatibility boundaries. O6N coverage
-here is build-only; either board requires a physical test for boot claims.
+Broader coverage uses deterministic source checks and targeted builds at
+compatibility boundaries. A claim that either board boots requires physical
+testing.
 Use the supported firmware workflow's explicit secure-world cases for
 signed-image binding and certificate-chain checks. These cases upload encrypted
 evidence for authorised retrieval.
@@ -161,29 +152,19 @@ changes source refs, render logic, manifests, or CI.
 
 ## Documentation and helper scripts
 
-`docs/src/` contains maintained user and maintainer guidance. Historical agent
-ledgers, one-off audit programs and local qualification evidence belong under
-ignored `.agent-work/session-<session-id>/`; execution checkouts and build state
-belong under `.worktrees/`. Preserve useful constraints in the maintained guides
-before archiving a ledger. Published docs must not depend on those local paths.
+Keep end-user instructions, build options, qualification limits and
+repeatable maintenance procedures in this book. Put shared script support
+directly in `scripts/`. Group tools by use in `scripts/build/`, `scripts/ci/`,
+`scripts/integration/` and `scripts/diagnostics/`. Put regression tests
+under `scripts/tests/`.
+Retain a historical helper only while a supported build, verification or
+integration operation still needs it. Git history preserves retired tooling.
 
-`scripts/` contains supported Make/CI entry points, standalone maintenance
-commands, imported Python modules, source-propagated build helpers and regression
-tests. Not every file needs its own Make target:
-
-- `make test` discovers `test_*.py` through `quality_checks.py`;
-  `test_support.py` provides shared test adapters.
-- `cix_release_cache.py` computes trusted-firmware cache keys and the Make
-  prerequisite stamp inside rendered builds. Its build-branch copy supports
-  cache and dependency regression tests.
-- `build_bl33.py`, `warn_debug_categories.py`, `prepare_release_logging.py` and
-  `check_release_debug.py` execute inside rendered firmware builds. Their
-  build-branch copies support tests and source-contract checks.
-- `qualify_bootloader1_signatures.py` and `qualify_source_trusted_firmware.py`
-  provide repeatable CI/maintainer qualification commands.
-- `release_expansion.py` is the supported standalone
-  [unattended batch command](release-expansion.md); its source-construction
-  module is not a separate end-user interface.
+Generate reproducible test inputs and reports during CI. Keep authoritative
+inputs pinned, and keep integration-only material with its source when
+possible. Preserve irreplaceable observations and failure evidence in
+durable storage before temporary workspaces or CI artifacts expire.
+A clean build must work without private files or retained caches.
 
 Repository-owned scripts, docs and new text use LF. Preserve exact imported
 vendor files, unchanged mirror symlinks and byte-sensitive replay fixtures.

@@ -60,7 +60,7 @@ published CIX OEM key; the Radxa UEFI signing path retains its existing OEM
 key and certificate chain. `ARTEFACT_MODE=upstream` is unchanged.
 
 CI compiles and checks both curated TF-A fix configurations using
-`scripts/qualify_source_trusted_firmware.py`; its report and test images stay
+`scripts/ci/qualify_source_trusted_firmware.py`; its report and test images stay
 under `build-cache/trusted-component-qualification/`. The normal
 `CIX_RELEASE=1.2` Make path must also pass the image guards before it can be
 published. A `/cix-1.2/` source lineage in `RELEASE` alone does not activate

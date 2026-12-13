@@ -26,7 +26,7 @@ overlay. Every referenced module sibling must therefore exist in the selected
 overlay, including secondary application INFs and C sources. Byte-identical
 companions should be symlinks to the matching imported files.
 
-`scripts/check_source_build_inputs.py` checks retained Unofficial refs,
+`scripts/ci/check_source_build_inputs.py` checks retained Unofficial refs,
 using each maintained checkpoint or active line selected by the source model.
 Manifest and lifecycle checks validate its identity and recorded provenance.
 Other retained refs remain in the audit,
@@ -35,7 +35,7 @@ literal DSC/FDF dependencies, package declarations, ASL headers, toolchain
 selection and retained build contracts. It does not fully evaluate EDK2
 conditionals or macro-generated paths; real compilation remains necessary.
 
-The PCI option-ROM blacklist regression (`python3 scripts/test_pci_option_rom.py`)
+The PCI option-ROM blacklist regression (`python3 -m unittest discover -s scripts -p test_pci_option_rom.py`)
 compiles the production enumeration function and blacklist with synthetic PCI
 topologies and a stub ROM loader. It checks opt-in per-function isolation and
 fixes-disabled vendor behaviour. The default input is the maintained Radxa 1.3.2 /
@@ -61,7 +61,7 @@ The Radxa 1.3 structural preflight rejects linker paths without the matching
 AArch64 LTO archive. Custom DEBUG and RELEASE overrides must use
 `BaseTools/Bin/GccLto` from EDK2 202408; older bases use
 `ArmPkg/Library/GccLto`. Keep this correction inside the custom-mode gate.
-`scripts/test_source_lto_flags.py` executes the retained Make recipe for both
+`scripts/tests/test_source_lto_flags.py` executes the retained Make recipe for both
 targets and firmware-fix states, and verifies that upstream mode adds no custom
 overrides. Its optional `SOURCE_LTO_CANDIDATES` JSON list and `SOURCE_TEST_REPO`
 variable allow maintainers to check unpublished candidate commits.
@@ -233,9 +233,9 @@ regressions exercise sequential builds and stale-output guards. The
 [CI policy](maintenance-and-ci.md) defines the required full build matrix;
 structural checks continue to cover every retained checkpoint.
 
-The primary custom matrix has 16 builds per board: baseline/current EDK2,
-Radxa 1.2.4/current, fixes off/on and menus off/on. Stock replay separately
-covers the six retained Radxa releases on both boards. These gates do not
+The primary custom matrix covers all fixes and menu combinations on O6
+and the ordinary fixes-enabled configuration on O6N. Stock replay separately
+covers each release selected by policy on both boards. These gates do not
 qualify every debug mask, distro, core order or host toolchain, and packaging
 does not prove boot behavior on hardware.
 

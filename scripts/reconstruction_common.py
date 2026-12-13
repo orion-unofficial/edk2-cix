@@ -1233,7 +1233,8 @@ def unofficial_component_steps(repo: Path, source_ref: str | None = None) -> lis
     if source_ref and not feature and b"tee-unofficial" not in show_file(repo, source_ref, "src/Makefile", check=False):
         return []
     records = [row for row in ref_manifest_records(repo, "refs-cix.json")
-               if row.get("type") == "unofficial-component" and row.get("ref") != FEATURE_REF]
+               if row.get("type") == "unofficial-component" and row.get("ref") != FEATURE_REF
+               and not row.get("build_only")]
     profile = secure_world_profile(repo, source_ref, records) if source_ref else []
     if profile:
         return [{"component": {"path": row["render_path"], "ref": row["ref"]}} for row in profile]
@@ -1362,8 +1363,6 @@ def synthesise_release_entry(repo: Path, branch: str) -> dict[str, Any]:
             vendor_dependency_compat_step(),
             vendor_asl_compat_step(),
         ]
-        if release == "202208" and radxa in {"1.3.2", "1.3.3"}:
-            render["steps"].append({"stock_replay_validation": radxa})
         entry["source_ref"] = radxa_ref
     elif stage == "vendor":
         radxa_ref = radxa_source_ref(repo, radxa, edk2_ref)

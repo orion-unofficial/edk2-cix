@@ -63,7 +63,7 @@ jobs:
           fetch-depth: 1
       - name: Require the exact dispatch harness
         if: ${{ github.event_name == 'workflow_dispatch' }}
-        run: bash scripts/check_qualification_harness.sh
+        run: bash scripts/ci/check_qualification_harness.sh
 
       - name: Resolve selected upstream release
         id: resolve
@@ -79,7 +79,7 @@ jobs:
           source_target="${REPLAY_SOURCE_TARGET:-edk2-202208/radxa-$replay_version}"
           echo "source_target=$source_target" >>"${GITHUB_OUTPUT}"
           release_json="${RUNNER_TEMP}/release.json"
-          python3 scripts/resolve_release_asset.py \
+          python3 scripts/build/resolve_release_asset.py \
             --github-repository "${UPSTREAM_REPOSITORY}" \
             --tag "${replay_version}" \
             >"${release_json}"
@@ -117,7 +117,7 @@ jobs:
           fetch-depth: 0
       - name: Require the exact dispatch harness
         if: ${{ github.event_name == 'workflow_dispatch' }}
-        run: bash scripts/check_qualification_harness.sh
+        run: bash scripts/ci/check_qualification_harness.sh
 
       - name: Fetch source refs required by the build branch
         shell: bash

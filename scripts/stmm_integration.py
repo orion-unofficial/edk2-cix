@@ -95,7 +95,7 @@ def selected(repo: Path, source_ref: str) -> bool:
     if not any(record.get('ref') == FEATURE_REF for record in ref_manifest_records(repo, 'refs-cix.json')):
         return False
     # VERSION in an old checkpoint can precede the release metadata overlay.
-    from validate_release_inputs import baseline_release
+    from build.validate_release_inputs import baseline_release
     from reconstruction_common import show_file
     recipe = show_file(repo, source_ref, 'src/Makefile', check=False)
     # Earlier 1.2.4 recipes lack the reviewed signing/staging contract.
@@ -291,7 +291,7 @@ def capability_problems(repo: Path, source_ref: str, *, stmm_ref: str = 'source/
     modern = show_file(repo, stmm_ref, 'MdeModulePkg/Include/Guid/SmmVariableCommon.h')
     if not variable_abi(normal) or variable_abi(normal) != variable_abi(modern):
         problems.append('normal-world variable message ABI differs from the modern StandaloneMM service')
-    from validate_release_inputs import baseline_release
+    from build.validate_release_inputs import baseline_release
     release = baseline_release(repo, source_ref)
     releases = compatibility(repo)['firmware_releases']
     if release == '1.3.3' and stmm_ref == 'source/unofficial/stmm/edk2-stable202611':

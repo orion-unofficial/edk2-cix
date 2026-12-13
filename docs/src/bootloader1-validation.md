@@ -93,17 +93,17 @@ From the build-branch checkout:
 
 ```bash
 # Native on x86-64 Linux; emulated container on other supported hosts.
-python3 scripts/qualify_bootloader1_signatures.py --download
+python3 scripts/ci/qualify_bootloader1_signatures.py --download
 
 # Explicitly use an amd64 container, including on an Arm host.
-python3 scripts/qualify_bootloader1_signatures.py --download --runner docker
+python3 scripts/ci/qualify_bootloader1_signatures.py --download --runner docker
 
 # Check a supplied file or extract and check BL1 inside a full flash image.
-python3 scripts/validate_bootloader1.py --image /path/to/bootloader1.img
-python3 scripts/validate_bootloader1.py --flash-image /path/to/cix_flash_all.bin
+python3 scripts/build/validate_bootloader1.py --image /path/to/bootloader1.img
+python3 scripts/build/validate_bootloader1.py --flash-image /path/to/cix_flash_all.bin
 
 # Audit retained source refs without executing the vendor tool.
-python3 scripts/validate_bootloader1.py --check-source-refs
+python3 scripts/build/validate_bootloader1.py --check-source-refs
 ```
 
 The explicit qualification command fails if the tool cannot run: its purpose

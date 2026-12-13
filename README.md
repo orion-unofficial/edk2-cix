@@ -7,7 +7,7 @@ model combines:
 - upstream bases such as EDK2, TF-A, and OP-TEE
 - Radxa firmware source layers
 - recorded CIX V1.2 BL1, TF-A, OP-TEE and published signing keys for optional
-  source-built trusted components in qualified custom O6 builds
+  source-built trusted components in supported custom O6 builds
 - unofficial project changes
 - generated materialised firmware worktrees that are ready to build
 
@@ -32,12 +32,11 @@ does not replace or reinterpret them.
 
 ## What does a bare `make` build?
 
-A targetless `make` uses the `upstream` profile. It rebuilds the latest
-published Radxa release from its exact EDK2 202208 source target and recorded
-replay data, then compares the rebuilt payload byte-for-byte with the published
-package. The default release follows
-`firmware_profile_policy.profiles.upstream.replay_version` in
-`config/policies.json`. Run `make help` to display its value for O6:
+A targetless `make` uses the `upstream` profile. It rebuilds the Radxa
+release selected by `firmware_profile_policy.profiles.upstream.replay_version`
+in `config/policies.json` from its exact EDK2 202208 source and recorded
+replay data, then compares the rebuilt payload byte-for-byte with the
+published package. Run `make help` to display its value for O6:
 
 ```bash
 make
@@ -97,6 +96,9 @@ Common variables are:
   unset on a lower-level build target to use the latest derived source target.
 - `ARTEFACT_MODE=custom|upstream` selects the build and artefact mode inside
   the chosen source tree. The default is `custom`.
+- `SFH=vendor` keeps the default sensor fusion hub. Experimental
+  [source SFH](docs/src/build-variables.md#sensor-fusion-hub-selection)
+  is available on selected O6 full-image builds.
 - `V=1` enables verbose script and delegated build output. The default, `V=0`,
   keeps output concise.
 
@@ -170,11 +172,12 @@ The comparison report records available rebuilt BL33 and flash image hashes
 even when a signing mismatch stops the build before packaging.
 The default profile and CI use the dated snapshot.
 
-The replay-capable EDK2 202208 source records timestamp, certificate, package,
-and validation-profile data for Radxa `1.2.1`, `1.2.2`, `1.2.3`, `1.2.4`,
-`1.3.0`, `1.3.1`, `1.3.2`, and `1.3.3` for both O6 and O6N. Reuse is content-addressed: the
-trusted-key certificate is shared across those releases because its SHA-256 is
-identical, while release- and board-specific certificate data remains distinct.
+The shared EDK2 202208 replay data includes timestamps, certificates, package
+digests and validation profiles for both boards. Identical certificates can
+be shared by SHA-256. Each board and release keeps its own input identities.
+See [replaying a published release](docs/src/build.md#replay-a-published-vendor-release)
+for offline use and [Sky1 emulator checks](docs/src/build.md#sky1-emulator-checks)
+for optional validation of an O6 full SPI image.
 
 ## How do I choose EDK2 and Radxa source versions?
 
@@ -190,7 +193,7 @@ The minimum maintained scope is:
 
 | Build mode | EDK2 | Radxa |
 | --- | --- | --- |
-| Stock upstream / exact replay | 202208 | 1.2.1, 1.2.2, 1.2.3, 1.2.4, 1.3.0, 1.3.1, 1.3.2, 1.3.3 |
+| Stock upstream / exact replay | 202208 | `stock_radxa_releases` and `replay_only_radxa_releases` under `firmware_qualification_policy` in [config/policies.json](config/policies.json) |
 | Custom `/unofficial` | Baseline and maintained EDK2 selections from policy | Retained baseline and maintained Radxa selections from policy |
 
 Each stock target uses the matching `source/vendor/radxa/<version>/edk2-stable202208`
@@ -235,7 +238,7 @@ its build target directly. This also avoids the renderer rejecting intentional
 edits to a cached tree:
 
 ```bash
-firmware_tree="$(python3 scripts/render_release_branch.py \
+firmware_tree="$(python3 scripts/build/render_release_branch.py \
   --release edk2-202611/radxa-1.3.3/unofficial --print-worktree)"
 EDK2_CIX_BUILD_INFRA_ROOT="$PWD" make -C "$firmware_tree" buildbox-firmware-build \
   ARTEFACT_MODE=custom FIRMWARE_BOARD=O6 FIRMWARE_TARGET=RELEASE \
@@ -249,13 +252,7 @@ That direct debugging build leaves firmware under
 also copies outputs beneath `dist/build/<release>/<profile>/<board>/`.
 The complete flash image is `cix_flash_all.bin`. Neither command flashes a device.
 
-## Repository maintenance
-
-For persistent materialised branches, source-model internals, firmware-source
-development, upstream integration and uplift, coordinated ref publication,
-CI, and maintainer validation, see [`MAINTENANCE.md`](MAINTENANCE.md).
-
-### Trusted firmware qualification
+## Trusted firmware qualification
 
 The build verifies BL1 provenance and the trusted/UEFI FIP certificate chains,
 payload digests, delegation and reference counters before publishing images.
@@ -270,3 +267,9 @@ applicability. Board acceptance and runtime behavior require a separate
 boot test.
 See [firmware chain validation](docs/src/firmware-chain-validation.md) for the
 scope of these checks and their limits.
+
+## Repository maintenance
+
+For persistent materialised branches, source-model internals, firmware-source
+development, upstream integration and uplift, coordinated ref publication,
+CI, and maintainer validation, see [`MAINTENANCE.md`](MAINTENANCE.md).

@@ -74,8 +74,8 @@ jobs:
           selected=()
           if [[ -n "${CASE_KEY}" ]]; then selected=(--case "${CASE_KEY}"); fi
           inputs=(--selection "${SELECTION}" --stage "${STAGE}" --board "${BOARD}" "${selected[@]}")
-          python3 scripts/stmm_ci.py applicability "${inputs[@]}" >"${RUNNER_TEMP}/stmm-applicability.json"
-          matrix="$(python3 scripts/stmm_ci.py matrix "${inputs[@]}")"
+          python3 scripts/ci/stmm_ci.py applicability "${inputs[@]}" >"${RUNNER_TEMP}/stmm-applicability.json"
+          matrix="$(python3 scripts/ci/stmm_ci.py matrix "${inputs[@]}")"
           echo "matrix=${matrix}" >>"${GITHUB_OUTPUT}"
       - name: Preserve board and stage applicability
         if: ${{ always() && steps.plan.outcome != 'skipped' }}
@@ -147,7 +147,7 @@ jobs:
           if [[ "${STAGE}" == native-compile ]] && jq -e '.compiler_image == null' config/stmm-ci.json >/dev/null; then
             compiler+=(--build-compiler)
           fi
-          python3 scripts/stmm_ci.py case --case "${CASE_KEY}" --selection "${SELECTION}" \
+          python3 scripts/ci/stmm_ci.py case --case "${CASE_KEY}" --selection "${SELECTION}" \
             --stage "${STAGE}" --board "${BOARD}" --output "${STMM_ROOT}/evidence" "${compiler[@]}"
       - name: Upload exact per-case inputs, results and diagnostics on failure too
         if: ${{ always() }}
@@ -215,7 +215,7 @@ jobs:
           mkdir -p "${root}"
           selected=()
           if [[ -n "${CASE_KEY}" ]]; then selected=(--case "${CASE_KEY}"); fi
-          python3 scripts/stmm_ci.py aggregate --selection "${SELECTION}" --stage "${STAGE}" --board "${BOARD}" \
+          python3 scripts/ci/stmm_ci.py aggregate --selection "${SELECTION}" --stage "${STAGE}" --board "${BOARD}" \
             --results "${root}/results" --output "${root}/aggregate.json" "${selected[@]}"
       - name: Preserve aggregate even when a gate fails
         if: ${{ always() }}

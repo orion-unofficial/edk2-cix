@@ -9,7 +9,6 @@
     bash-completion
     commitizen
     mdbook
-    mdbook-cmdrun
     mdbook-linkcheck2
     ncurses
     python3

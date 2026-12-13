@@ -64,7 +64,7 @@ jobs:
             release="$(python3 scripts/build_profiles.py --profile latest --field release)"
           fi
           worktree="$(
-            python3 scripts/render_release_branch.py \
+            python3 scripts/build/render_release_branch.py \
               --release "${release}" \
               --ensure-worktree \
               --print-worktree
@@ -145,7 +145,7 @@ jobs:
             release="$(python3 scripts/build_profiles.py --profile latest --field release)"
           fi
           worktree="$(
-            python3 scripts/render_release_branch.py \
+            python3 scripts/build/render_release_branch.py \
               --release "${release}" \
               --ensure-worktree \
               --print-worktree
@@ -172,7 +172,7 @@ jobs:
           set -euo pipefail
           validation_profile="current-${{ matrix.board }}-fixes-${{ matrix.firmware_fixes }}"
           validation_profile+="-experimental-${{ matrix.experimental }}"
-          python3 scripts/validate_bootloader1.py --worktree "${FIRMWARE_WORKTREE}" \
+          python3 scripts/build/validate_bootloader1.py --worktree "${FIRMWARE_WORKTREE}" \
             --phase inputs --board "${{ matrix.board }}" --cix-release "" \
             --report .cache/edk2-cix/qualification/bootloader1-validation.json
           python3 scripts/validate_firmware_chain.py --worktree "${FIRMWARE_WORKTREE}" \
@@ -197,7 +197,7 @@ jobs:
             FIPTOOL_DISTRO_STAMP="${FIRMWARE_CACHE}/buildbox-source/fiptool/.buildbox-distro" \
             FIRMWARE_VALIDATION_REPORT_ROOT="${FIRMWARE_CACHE}/build-validation" \
             FIRMWARE_VALIDATION_PROFILE="${validation_profile}-${FIRMWARE_DISTRO}"
-          python3 scripts/validate_bootloader1.py --worktree "${FIRMWARE_WORKTREE}" \
+          python3 scripts/build/validate_bootloader1.py --worktree "${FIRMWARE_WORKTREE}" \
             --phase outputs --build-target buildbox-firmware-stage \
             --board "${{ matrix.board }}" --cix-release "" \
             --report .cache/edk2-cix/qualification/bootloader1-validation.json
@@ -243,7 +243,7 @@ jobs:
             echo "Selected source checkpoint does not support CIX_RELEASE=1.2; skipping its optional qualification."
             exit 0
           fi
-          python3 scripts/qualify_source_trusted_firmware.py \
+          python3 scripts/ci/qualify_source_trusted_firmware.py \
             --worktree "${FIRMWARE_WORKTREE}" \
             --report .cache/edk2-cix/qualification/trusted-source-chain.json
 
@@ -269,7 +269,7 @@ jobs:
             CCACHE_WRAPPER_ROOT="/hosttmp/ccache-toolchain" \
             CIX_RELEASE_CACHE_ROOT="/hosttmp/cix-release" \
             FIPTOOL_DISTRO_STAMP="${FIRMWARE_CACHE}/buildbox-source/fiptool/.buildbox-distro"
-          python3 scripts/validate_bootloader1.py --worktree "${FIRMWARE_WORKTREE}" \
+          python3 scripts/build/validate_bootloader1.py --worktree "${FIRMWARE_WORKTREE}" \
             --phase outputs --build-target buildbox-firmware-build \
             --board O6 --cix-release 1.2 \
             --report .cache/edk2-cix/qualification/cix-source-bl1.json
