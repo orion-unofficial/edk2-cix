@@ -72,7 +72,10 @@ DefinitionBlock("DsdtTable.aml", "DSDT", 2, "CIXTEK", "SKY1EDK2", 1) {
     include("Dsdt-AcpiRam.asl")
     include("Dsdt-Tee.asl")
     include("Dsdt-Misc.asl")
+    // The SPI TPM is optional. Power to the header does not imply presence.
+#if !FixedPcdGetBool (PcdCustomFirmwareFixesEnable) || FixedPcdGetBool (PcdDTPMSupport)
     include("Dsdt-Dtpm.asl")
+#endif
     include("Dsdt-TrEE.asl")
     include("Dsdt-PEP.asl")
   }
