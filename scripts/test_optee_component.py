@@ -792,6 +792,12 @@ typedef unsigned TEE_Identity;
 #define TA_FLAG_MULTI_SESSION 2
 #define TA_FLAG_INSTANCE_KEEP_ALIVE 4
 #define MEM_AREA_RAM_NSEC 1
+#ifdef EMULATED_PAYLOAD
+#define CLIENT_SIZE 256
+void (*enter_payload)(uint64_t *regs, unsigned char *shared);
+#else
+#define CLIENT_SIZE 16
+#endif
 #define EMSG(...) ((void)0)
 #define DMSG(...) ((void)0)
 struct ts_ctx;
@@ -836,7 +842,7 @@ struct stmm_ctx {
     bool is_initializing;
     vaddr_t ns_comm_buf_addr;
     unsigned ns_comm_buf_size;
-    unsigned char shared[16];
+    unsigned char shared[CLIENT_SIZE];
 };
 #define to_ta_session(s) ((struct tee_ta_session *)(s))
 #define ts_to_ta_ctx(s) ((struct tee_ta_ctx *)(s))
@@ -852,7 +858,7 @@ static const struct ts_ops stmm_sp_ops;
 static struct ts_session *current;
 static unsigned loads, destroys, enters, translations;
 static bool transport_fault, busy;
-static unsigned char client[16];
+static unsigned char client[CLIENT_SIZE];
 static size_t client_size = sizeof(client);
 static void mutex_lock(int *m) { assert(m == &tee_ta_mutex && !(*m)++); }
 static void mutex_unlock(int *m) { assert(m == &tee_ta_mutex && (*m)-- == 1); }
@@ -942,6 +948,11 @@ static TEE_Result stmm_enter_user_mode(struct stmm_ctx *ctx)
     assert(ctx->regs.x[0] == __FFA_MSG_SEND_DIRECT_REQ && ctx->regs.x[1] == 0x20001);
     assert(ctx->regs.x[3] == ctx->ns_comm_buf_addr && ctx->regs.x[4] == client_size);
     assert(!memcmp(ctx->shared, client, client_size));
+#ifdef EMULATED_PAYLOAD
+    assert(enter_payload);
+    enter_payload(ctx->regs.x, ctx->shared);
+    return;
+#endif
     if (transport_fault) {
         memset(ctx->shared, 0xde, sizeof(ctx->shared));
 #ifdef RETAINED_CONTEXT
@@ -1132,7 +1143,7 @@ int main(void)
 '''
         self.compile_run(code, flags=self.session_flags())
 
-    def compile_run(self, code, sources=(), headers=None, flags=()):
+    def compile_run(self, code, sources=(), headers=None, flags=(), stdout=None):
         with tempfile.TemporaryDirectory(prefix='optee-component-') as directory:
             root = Path(directory)
             for name, content in (headers or {}).items():
@@ -1145,7 +1156,7 @@ int main(void)
             subprocess.run(['cc', '-std=gnu11', '-O2', '-Wall', '-Wextra', '-Werror',
                             '-fsanitize=undefined', '-I', str(root), *flags,
                             str(test), *map(str, sources), '-o', str(exe)], check=True)
-            subprocess.run([str(exe)], check=True)
+            return subprocess.run([str(exe)], check=True, stdout=stdout)
 
     def test_key_results_and_caller_length(self):
         code = r'''
@@ -1260,7 +1271,7 @@ int main(void) {
         self.compile_run(code)
         self.compile_run(code, flags=('-D__KERNEL__',))
 
-    def test_hob_bounds_and_cix_serialization(self):
+    def hob_fixture(self):
         original = (SOURCE / 'core/arch/arm/include/kernel/stmm_sp.h').read_text()
         begin = original.index('struct stmm_flash_nvram_storage_info {')
         flash = original[begin:original.index('\n};', begin) + 3]
@@ -1273,6 +1284,14 @@ int main(void) {
             'smccc.h': UTIL,
             'kernel/stmm_sp.h': '#pragma once\n#include <tee_api_types.h>\n#include <tee_api_defines.h>\n#include <types_ext.h>\n' + flash,
         }
+        return dict(headers=headers,
+                    sources=(SOURCE / 'core/lib/libefi/hob.c',
+                             SOURCE / 'core/arch/arm/kernel/stmm_hob.c'),
+                    flags=('-I', str(SOURCE / 'core/lib/libefi/include'),
+                           '-I', str(SOURCE / 'core/arch/arm/kernel'),
+                           '-I', str(SOURCE / 'core/arch/arm/include')))
+
+    def test_hob_bounds_and_cix_serialization(self):
         code = r'''
 #include <assert.h>
 #include <stdint.h>
@@ -1349,12 +1368,7 @@ int main(void) {
     return 0;
 }
 '''
-        self.compile_run(code, headers=headers,
-                         sources=(SOURCE / 'core/lib/libefi/hob.c',
-                                  SOURCE / 'core/arch/arm/kernel/stmm_hob.c'),
-                         flags=('-I', str(SOURCE / 'core/lib/libefi/include'),
-                                '-I', str(SOURCE / 'core/arch/arm/kernel'),
-                                '-I', str(SOURCE / 'core/arch/arm/include')))
+        self.compile_run(code, **self.hob_fixture())
 
     def test_known_legacy_images_reject_modern_boot_abi(self):
         spec = importlib.util.spec_from_file_location('stmm_hex', SOURCE / 'scripts/gen_stmm_hex.py')
