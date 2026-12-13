@@ -298,6 +298,30 @@ control ignore stored preferences. AArch64 drivers in mixed ROMs,
 existing device exclusions and image authentication remain in force.
 This is independent of the build-time network selections.
 
+### Wake from shutdown
+
+There is no qualified firmware Wake-on-LAN switch. The first target is
+Linux magic-packet wake on RJ45-1 of the O6 PCB revision 1.20, on both
+Radxa 1.2.4 and 1.3.3. Leave O6N and the second port unchanged. A future
+opt-in must default off and require On-Board LAN Power. Preboot networking
+and UNDI are independent.
+
+The EFI shutdown path asserts the port reset and drops LAN power before
+PSCI SYSTEM_OFF. Linux passes no port-specific arm indication. The direct
+PSCI path bypasses this GPIO sequence. Neither path proves that power,
+reset and link survive the platform power transition. The Linux Cadence
+GPIO suspend callback does not set up the shutdown route. On these BL31
+images, the wake mask for the S5 GPIO bank is replaced as a unit. Keep
+RTC and other wake sources intact when requesting GPI4.19.
+
+The offline tests check the shipping shutdown calls and model the required
+evidence. A PCI address or PME enable bit alone cannot identify an armed
+RJ45-1. Require a confirmed board and jack mapping, a same-shutdown
+magic-only handoff, verified active-low wake routing and independent
+measurements of LAN power, reset and wake through power-off. Verify a
+matching packet wakes the system and disabled controls retain ordinary
+shutdown. An SSH connection ends too early to establish these conditions.
+
 ## Sensor fusion hub selection
 
 `SFH=vendor` is the default and is required for exact vendor replay.
