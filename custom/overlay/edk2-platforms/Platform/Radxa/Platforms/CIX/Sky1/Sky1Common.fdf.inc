@@ -31,8 +31,14 @@
 !endif
 
 !if $(ARCH) == AARCH64
+!ifdef ORION_X86_OPROM_EMULATOR
+  !if "$(ORION_X86_OPROM_EMULATOR)" == "TRUE"
+    INF Emulator/X86EmulatorDxe/X86EmulatorDxe.inf
+  !endif
+!else
 !if $(PLATFORM_NAME) != O6N
   INF Emulator/X86EmulatorDxe/X86EmulatorDxe.inf
+!endif
 !endif
 !endif
 
