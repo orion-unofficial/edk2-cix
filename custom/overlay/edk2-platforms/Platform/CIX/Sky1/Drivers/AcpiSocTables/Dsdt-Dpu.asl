@@ -42,9 +42,11 @@
 #endif
 
 #ifdef ENABLE_FIRMWARE_FIXES
+// The Trilin adapter uses 32-bit registers at +0x300/+0x304, or +0x320 on DP2.
+#define DP_RCSU_SIZE(VendorSize) 0x400
 #define DP_PORT_INIT(RemoteDeviceReference0, RemotePipeline0, RemotePort0, RemoteEndPoint0, \
                       RemoteDeviceReference1, RemotePipeline1, RemotePort1, RemoteEndPoint1, \
-                      DpLaneNumber, DpMaxRate, AuxClockDivider, DpPhyRef, EdpPanelRef) \
+                      DpLaneNumber, DpMaxRate, AuxClockDivider, DpPhyRef, EdpPanelRef, DpPortId) \
  Name (_DSD, Package () { \
             ToUUID("daffd814-6eba-4d8c-8a91-bc9bbf4aa301"),\
             Package () { \
@@ -53,6 +55,7 @@
             /*  Package () { "cix,aux-clock-divider", AuxClockDivider }, */  \
                 Package () { "dp_phy", DpPhyRef }, \
                 Package () { "enabled_by_gop", 0 }, \
+                Package () { "cfg_adapter_port", DpPortId }, \
             },\
             ToUUID("dbb8e3e6-5886-4ba6-8795-1319f52a966b"),\
             Package () { \
@@ -97,7 +100,7 @@
 
 #define EDP_PORT_INIT(RemoteDeviceReference0, RemotePipeline0, RemotePort0, RemoteEndPoint0, \
                       RemoteDeviceReference1, RemotePipeline1, RemotePort1, RemoteEndPoint1, \
-                      DpLaneNumber, DpMaxRate, AuxClockDivider, DpPhyRef, EdpPanelRef) \
+                      DpLaneNumber, DpMaxRate, AuxClockDivider, DpPhyRef, EdpPanelRef, DpPortId) \
  Name (_DSD, Package () { \
             ToUUID("daffd814-6eba-4d8c-8a91-bc9bbf4aa301"),\
             Package () { \
@@ -107,6 +110,7 @@
                 Package () { "dp_phy", DpPhyRef }, \
                 Package () { "edp-panel", EdpPanelRef }, \
                 Package () { "enabled_by_gop", 0 }, \
+                Package () { "cfg_adapter_port", DpPortId }, \
             },\
             ToUUID("dbb8e3e6-5886-4ba6-8795-1319f52a966b"),\
             Package () { \
@@ -149,9 +153,10 @@
             }\
   })
 #else
+#define DP_RCSU_SIZE(VendorSize) VendorSize
 #define DP_PORT_INIT(RemoteDeviceReference0, RemotePipeline0, RemotePort0, RemoteEndPoint0, \
                       RemoteDeviceReference1, RemotePipeline1, RemotePort1, RemoteEndPoint1, \
-                      DpLaneNumber, DpMaxRate, AuxClockDivider, DpPhyRef, EdpPanelRef) \
+                      DpLaneNumber, DpMaxRate, AuxClockDivider, DpPhyRef, EdpPanelRef, DpPortId) \
  Name (_DSD, Package () { \
             ToUUID("daffd814-6eba-4d8c-8a91-bc9bbf4aa301"),\
             Package () { \
@@ -378,12 +383,12 @@ Device (DP00) {
     Memory32Fixed (ReadWrite, DP0_DP_CONTROLLER_BASE, DP0_CONTROLLER_SIZE, DP)
     Memory32Fixed (ReadWrite, DP0_DSC_CONTROLLER_BASE, DP0_CONTROLLER_SIZE, DSC)
     Memory32Fixed (ReadWrite, DP0_DP_PHY_CONTROLLER_BASE, DP0_PHY_CONTROLLER_SIZE, DPHY)
-    Memory32Fixed (ReadWrite, DP0_DP_RCSU_CONTROLLER_BASE, DP0_RCSU_CONTROLLER_SIZE)
+    Memory32Fixed (ReadWrite, DP0_DP_RCSU_CONTROLLER_BASE, DP_RCSU_SIZE(DP0_RCSU_CONTROLLER_SIZE))
     Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { DP_DP0_APB_INT_INTERRUPT_ID }
   })
 
   //DP_PORT_INIT(\_SB.DPU0, "pipeline@0", "port@0", "endpoint@0", 1, 162000, 200, \_SB.UCP0.UDPP, EMPTY_STR)
-  DP_PORT_INIT(\_SB.DPU0, "pipeline@0", "port@0", "endpoint@0", \_SB.DPU0, "pipeline@1", "port@1", "endpoint@1", 1, 540000, 200, \_SB.UCP0.UDPP, EMPTY_STR)
+  DP_PORT_INIT(\_SB.DPU0, "pipeline@0", "port@0", "endpoint@0", \_SB.DPU0, "pipeline@1", "port@1", "endpoint@1", 1, 540000, 200, \_SB.UCP0.UDPP, EMPTY_STR, 0)
 
   Name (CLKT, Package() {
     Package() {CLK_TREE_DPC0_VIDCLK0, "vid_clk0", \_SB.DP00},
@@ -412,12 +417,12 @@ Device (DP01) {
     Memory32Fixed (ReadWrite, DP1_DP_CONTROLLER_BASE, DP1_CONTROLLER_SIZE, DP)
     Memory32Fixed (ReadWrite, DP1_DSC_CONTROLLER_BASE, DP1_CONTROLLER_SIZE, DSC)
     Memory32Fixed (ReadWrite, DP1_DP_PHY_CONTROLLER_BASE, DP1_PHY_CONTROLLER_SIZE, DPHY)
-    Memory32Fixed (ReadWrite, DP1_DP_RCSU_CONTROLLER_BASE, DP1_RCSU_CONTROLLER_SIZE)
+    Memory32Fixed (ReadWrite, DP1_DP_RCSU_CONTROLLER_BASE, DP_RCSU_SIZE(DP1_RCSU_CONTROLLER_SIZE))
     Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { DP_DP1_APB_INT_INTERRUPT_ID }
   })
 
   //DP_PORT_INIT(\_SB.DPU1, "pipeline@0", "port@0", "endpoint@0", 1, 162000, 200, \_SB.UCP1.UDPP, EMPTY_STR)
-  DP_PORT_INIT(\_SB.DPU1, "pipeline@0", "port@0", "endpoint@0", \_SB.DPU1, "pipeline@1", "port@1", "endpoint@1", 1, 540000, 200, \_SB.UCP1.UDPP, EMPTY_STR)
+  DP_PORT_INIT(\_SB.DPU1, "pipeline@0", "port@0", "endpoint@0", \_SB.DPU1, "pipeline@1", "port@1", "endpoint@1", 1, 540000, 200, \_SB.UCP1.UDPP, EMPTY_STR, 1)
 
   Name (CLKT, Package() {
     Package() {CLK_TREE_DPC1_VIDCLK0, "vid_clk0", \_SB.DP01},
@@ -446,15 +451,15 @@ Device (DP02) {
     Memory32Fixed (ReadWrite, DP2_DP_CONTROLLER_BASE, DP2_CONTROLLER_SIZE, DP)
     Memory32Fixed (ReadWrite, DP2_DSC_CONTROLLER_BASE, DP2_CONTROLLER_SIZE, DSC)
     Memory32Fixed (ReadWrite, DP2_DP_PHY_CONTROLLER_BASE, DP2_CONTROLLER_SIZE, DPHY)
-    Memory32Fixed (ReadWrite, DP2_DP_RCSU_CONTROLLER_BASE, DP2_RCSU_CONTROLLER_SIZE)
+    Memory32Fixed (ReadWrite, DP2_DP_RCSU_CONTROLLER_BASE, DP_RCSU_SIZE(DP2_RCSU_CONTROLLER_SIZE))
     Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { DP_DP2_APB_INT_INTERRUPT_ID }
   })
 
   //DP_PORT_INIT(\_SB.DPU2, "pipeline@0", "port@0", "endpoint@0", 1, 540000, 200, EMPTY_STR, \_SB.EDP0)
 #ifdef ENABLE_FIRMWARE_FIXES
-  EDP_PORT_INIT(\_SB.DPU2, "pipeline@0", "port@0", "endpoint@0", \_SB.DPU2, "pipeline@1", "port@1", "endpoint@1", 1, 540000, 200, EMPTY_STR, \_SB.EDP0)
+  EDP_PORT_INIT(\_SB.DPU2, "pipeline@0", "port@0", "endpoint@0", \_SB.DPU2, "pipeline@1", "port@1", "endpoint@1", 1, 540000, 200, EMPTY_STR, \_SB.EDP0, 2)
 #else
-  DP_PORT_INIT(\_SB.DPU2, "pipeline@0", "port@0", "endpoint@0", \_SB.DPU2, "pipeline@1", "port@1", "endpoint@1", 1, 540000, 200, EMPTY_STR, \_SB.EDP0)
+  DP_PORT_INIT(\_SB.DPU2, "pipeline@0", "port@0", "endpoint@0", \_SB.DPU2, "pipeline@1", "port@1", "endpoint@1", 1, 540000, 200, EMPTY_STR, \_SB.EDP0, 2)
 #endif
 
   Name (CLKT, Package() {
@@ -486,12 +491,12 @@ Device (DP03) {
     Memory32Fixed (ReadWrite, DP3_DP_CONTROLLER_BASE, DP3_CONTROLLER_SIZE, DP)
     Memory32Fixed (ReadWrite, DP3_DSC_CONTROLLER_BASE, DP3_CONTROLLER_SIZE, DSC)
     Memory32Fixed (ReadWrite, DP3_DP_PHY_CONTROLLER_BASE, DP3_PHY_CONTROLLER_SIZE, DPHY)
-    Memory32Fixed (ReadWrite, DP3_DP_RCSU_CONTROLLER_BASE, DP3_RCSU_CONTROLLER_SIZE)
+    Memory32Fixed (ReadWrite, DP3_DP_RCSU_CONTROLLER_BASE, DP_RCSU_SIZE(DP3_RCSU_CONTROLLER_SIZE))
     Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { DP_DP3_APB_INT_INTERRUPT_ID }
   })
 
   //DP_PORT_INIT(\_SB.DPU3, "pipeline@0", "port@0", "endpoint@0", 1, 162000, 200, \_SB.UCP2.UDPP, EMPTY_STR)
-  DP_PORT_INIT(\_SB.DPU3, "pipeline@0", "port@0", "endpoint@0", \_SB.DPU3, "pipeline@1", "port@1", "endpoint@1", 1, 540000, 200, \_SB.UCP2.UDPP, EMPTY_STR)
+  DP_PORT_INIT(\_SB.DPU3, "pipeline@0", "port@0", "endpoint@0", \_SB.DPU3, "pipeline@1", "port@1", "endpoint@1", 1, 540000, 200, \_SB.UCP2.UDPP, EMPTY_STR, 3)
 
   Name (CLKT, Package() {
     Package() {CLK_TREE_DPC3_VIDCLK0, "vid_clk0", \_SB.DP03},
@@ -520,12 +525,12 @@ Device (DP04) {
     Memory32Fixed (ReadWrite, DP4_DP_CONTROLLER_BASE, DP4_CONTROLLER_SIZE, DP)
     Memory32Fixed (ReadWrite, DP4_DSC_CONTROLLER_BASE, DP4_CONTROLLER_SIZE, DSC)
     Memory32Fixed (ReadWrite, DP4_DP_PHY_CONTROLLER_BASE, DP4_PHY_CONTROLLER_SIZE, DPHY)
-    Memory32Fixed (ReadWrite, DP4_DP_RCSU_CONTROLLER_BASE, DP4_RCSU_CONTROLLER_SIZE)
+    Memory32Fixed (ReadWrite, DP4_DP_RCSU_CONTROLLER_BASE, DP_RCSU_SIZE(DP4_RCSU_CONTROLLER_SIZE))
     Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { DP_DP4_APB_INT_INTERRUPT_ID }
   })
 
   //DP_PORT_INIT(\_SB.DPU4, "pipeline@0", "port@0", "endpoint@0", 1, 162000, 200, \_SB.UCP3.UDPP, EMPTY_STR)
-  DP_PORT_INIT(\_SB.DPU4, "pipeline@0", "port@0", "endpoint@0", \_SB.DPU4, "pipeline@1", "port@1", "endpoint@1", 1, 540000, 200, \_SB.UCP3.UDPP, EMPTY_STR)
+  DP_PORT_INIT(\_SB.DPU4, "pipeline@0", "port@0", "endpoint@0", \_SB.DPU4, "pipeline@1", "port@1", "endpoint@1", 1, 540000, 200, \_SB.UCP3.UDPP, EMPTY_STR, 4)
 
   Name (CLKT, Package() {
     Package() {CLK_TREE_DPC4_VIDCLK0, "vid_clk0", \_SB.DP04},
