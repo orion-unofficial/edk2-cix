@@ -28,12 +28,20 @@
   MdePkg/MdePkg.dec
   MdeModulePkg/MdeModulePkg.dec
   DynamicTablesPkg/DynamicTablesPkg.dec
+  Silicon/CIX/Sky1/CixPkg.dec
 
 [LibraryClasses]
+  BaseMemoryLib
+  DxeServicesLib
+  MemoryAllocationLib
+  PcdLib
   PrintLib
   TableHelperLib
   UefiBootServicesTableLib
   UefiDriverEntryPoint
+
+[FixedPcd]
+  gCixTokenSpaceGuid.PcdCustomFirmwareFixesEnable
 
 [FeaturePcd]
   gEfiMdeModulePkgTokenSpaceGuid.PcdInstallAcpiSdtProtocol  ## CONSUMES
