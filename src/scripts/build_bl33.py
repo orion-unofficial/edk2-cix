@@ -11,7 +11,7 @@ import re
 import subprocess
 import sys
 
-from bl33_layout import limits
+from bl33_layout import CIX_2M_BL1, limits
 from debug_build_policy import fd_size
 
 OVERFLOW = re.compile(r"the required fv image size (0x[0-9a-f]+) exceeds the set fv image size (0x[0-9a-f]+)", re.I)
@@ -59,6 +59,9 @@ def build(command: list[str], fdf: Path, target: str, workspace: Path, maximum: 
     # DEBUG retains all DEBUG code, but its fixed 4MiB padding is not a minimum
     # requirement. Start at the ordinary RELEASE capacity and measure it too.
     size = fd_size(text, "RELEASE") if target == "DEBUG" else original_size
+    # The output loader can have a lower bound than the vendor FDF's
+    # padding. Rebuild the same modules in the bounded FV, never cut bytes.
+    size = min(size, maximum & ~0xFFF)
     root = workspace / "bl33-sizing"
     root.mkdir(parents=True, exist_ok=True)
     attempts = []
@@ -67,7 +70,7 @@ def build(command: list[str], fdf: Path, target: str, workspace: Path, maximum: 
     for attempt in range(1, 9):
         if size > maximum:
             raise ValueError(f"compressed BL33 needs an FD of at least 0x{size:x}; "
-                             f"the supported flash space is only 0x{maximum:x}, before FIP overhead")
+                             f"the selected loader, RAM and flash permit only 0x{maximum:x}, before FIP overhead")
         args = list(command)
         if size != original_size:
             generated = root / f"{fdf.stem}-{size:x}.fdf"
@@ -103,6 +106,7 @@ def main() -> None:
     parser.add_argument("--board", required=True)
     parser.add_argument("--target", choices=("DEBUG", "RELEASE"), required=True)
     parser.add_argument("--reference-dir", type=Path, required=True)
+    parser.add_argument("--cix-release", choices=("", "1.2", "unofficial"), default="")
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
@@ -115,6 +119,8 @@ def main() -> None:
         if fdf is None:
             raise ValueError("cannot resolve the selected board FDF")
         selected = reference(args.reference_dir, load_catalog())
+        if args.cix_release:
+            selected["output_bl1_sha256"] = CIX_2M_BL1
         sys.exit(build(command, fdf, args.target, Path(os.environ["WORKSPACE"]),
                        limits(selected)["maximum_fd_size"]))
     except (ChainError, OSError, ValueError) as exc:
