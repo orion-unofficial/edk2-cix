@@ -74,6 +74,10 @@ def blockers(evidence: ShutdownEvidence) -> tuple[str, ...]:
             and matches(e.gpio0, 0x24, wake, wake) and matches(e.gpio0, 0x28, wake, 0)
             and matches(e.gpio0, 0x2c, wake, 0)):
         missing.append("GPI4.19 active-low wake")
+    # Cadence IRQ_STATUS is independent of both the pin level and PCI PME_Status.
+    # A pending unmasked wake could immediately end S5. Never clear it here.
+    if not matches(e.gpio0, 0x20, wake, 0):
+        missing.append("no pending GPI4.19 wake")
     if e.pdc_route_verified is not True or e.preserves_other_wakes is not True:
         missing.append("S5 route preserving RTC and other existing wake sources")
     if e.s5_retention_verified is not True:

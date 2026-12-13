@@ -29,7 +29,7 @@ class EligibilityTests(unittest.TestCase):
         reset_type="EfiResetShutdown", handoff_verified=True, linux_magic_only_armed=True,
         jack_mapping_verified=True, lan_power_enabled=True,
         bdf="0000:01:00.0", pci_id="10ec:8126", pci_command=2, pmcsr=0x103,
-        gpio0={0: 0, 4: 0x80000, 8: 0x220, 12: 0x220, 16: 0x80000, 20: 0,
+        gpio0={0: 0, 4: 0x80000, 8: 0x220, 12: 0x220, 16: 0x80000, 20: 0, 32: 0,
                36: 0x80000, 40: 0, 44: 0},
         iomux={0x14: 0x24, 0x24: 0x44, 0xbc: 0x44},
         pdc_route_verified=True, preserves_other_wakes=True, s5_retention_verified=True)
@@ -54,6 +54,21 @@ class EligibilityTests(unittest.TestCase):
             for value in bad:
                 with self.subTest(key=key, value=value):
                     self.assertTrue(blockers(replace(self.sample, **{key: value})))
+
+    def test_idle_pin_and_clear_pme_do_not_establish_gpio_status(self):
+        for firmware in ("1.2.4", "1.3.3"):
+            sample = replace(self.sample, firmware=firmware)
+            bank = sample.gpio0.copy()
+            del bank[0x20]
+            for status in (None, False, -1, 1 << 32, 0xffffffff, 1 << 19, (1 << 19) | 1):
+                with self.subTest(firmware=firmware, status=status):
+                    observed = bank if status is None else bank | {0x20: status}
+                    self.assertEqual(blockers(replace(sample, gpio0=observed)),
+                                     ("no pending GPI4.19 wake",))
+            # Other sources retain their own policy and pending state.
+            observed = bank | {0x20: 1}
+            self.assertFalse(blockers(replace(sample, gpio0=observed)))
+            self.assertEqual(observed[0x20], 1)
 
     def test_pad_and_wake_state(self):
         for key, masks in (

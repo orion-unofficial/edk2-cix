@@ -322,7 +322,9 @@ PSCI path bypasses this GPIO sequence. Neither path proves that power,
 reset and link survive the platform power transition. The Linux Cadence
 GPIO suspend callback does not set up the shutdown route. On these BL31
 images, the wake mask for the S5 GPIO bank is replaced as a unit. Keep
-RTC and other wake sources intact when requesting GPI4.19.
+RTC and other wake sources intact when requesting GPI4.19. The wake input
+must be idle with no pending GPI4.19 interrupt in the same shutdown sample.
+An idle pin or clear PCI PME status alone cannot establish this.
 
 The offline tests check the shipping shutdown calls and model the required
 evidence. A PCI address or PME enable bit alone cannot identify an armed
