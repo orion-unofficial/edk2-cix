@@ -10,6 +10,14 @@ SOURCE_PATHS = {
     "config/upstream-versions.json",
     "scripts/ci/check_upstream_versions.py",
     "scripts/ci/classify_firmware_ci.py",
+    # Standalone host diagnostics and their native tests only. Do not
+    # exempt the directories: other tools and tests consume built images.
+    "scripts/diagnostics/diagnose_pcie_smmu.py",
+    "scripts/diagnostics/orion_efi_wol.py",
+    "scripts/tests/test_diagnose_pcie_smmu.py",
+    "scripts/tests/test_firmware_update_safety.py",
+    "scripts/tests/test_orion_efi_wol.py",
+    "scripts/tests/test_orion_pptt.py",
     "scripts/tests/test_check_upstream_versions.py",
     "scripts/tests/test_github_workflows.py",
     "scripts/tests/test_qualification_policy.py",
