@@ -17,6 +17,7 @@
 #include <Library/BaseLib.h>
 #include <Library/DebugLib.h>
 #include <Library/MemoryAllocationLib.h>
+#include <Library/PcdLib.h>
 #include <Library/BaseMemoryLib.h>
 #include <Protocol/AcpiTable.h>
 
@@ -80,9 +81,8 @@ GetValidProcTopoNodeNum (
   return ValidNodeCount;
 }
 
-#ifdef ENABLE_FIRMWARE_FIXES
 #define CIX_A520_MAX_CORE_ID              3U
-#define CIX_PPTT_PACKAGE_RESOURCE_COUNT   0U
+#define CIX_PPTT_PACKAGE_RESOURCE_COUNT   1U
 #define CIX_PPTT_PRIVATE_RESOURCE_COUNT   2U
 #define CIX_PPTT_CACHE_LINE_SIZE          64U
 #define CIX_PPTT_A520_L1_SIZE             SIZE_32KB
@@ -97,6 +97,7 @@ GetValidProcTopoNodeNum (
 #define CIX_PPTT_SHARED_L3_SIZE           (12U * SIZE_1MB)
 #define CIX_PPTT_SHARED_L3_SETS           16384U
 #define CIX_PPTT_SHARED_L3_ASSOCIATIVITY  12U
+#define CIX_PPTT_SHARED_L3_CACHE_ID       1U
 
 STATIC
 BOOLEAN
@@ -208,7 +209,6 @@ InitCacheNode (
   CacheNode->LineSize                    = CIX_PPTT_CACHE_LINE_SIZE;
   CacheNode->CacheId                     = 0;
 }
-#endif
 
 /**
   Construct the PPTT ACPI table.
@@ -298,20 +298,23 @@ BuildPpttTable (
   ProcTopologyStructCount = GetValidProcTopoNodeNum (CpuTopoInfo);
 
   // Calculate the size of the PPTT table
-#ifdef ENABLE_FIRMWARE_FIXES
-  {
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable)) {
     UINT32  ProcTopologyTableSize;
     UINT32  CacheStructCount;
+
+    if (ProcTopologyStructCount == 1) {
+      // An empty socket cannot provide a processor cache hierarchy.
+      return EFI_NOT_FOUND;
+    }
 
     ProcTopologyTableSize = GetProcTopologyTableSize (CpuTopoInfo);
     CacheStructCount      = GetCacheStructCount (CpuTopoInfo);
     TableSize             = ProcTopologyTableSize +
                             (CacheStructCount * sizeof (EFI_ACPI_6_4_PPTT_STRUCTURE_CACHE));
+  } else {
+    TableSize  = sizeof (EFI_ACPI_6_3_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_HEADER);
+    TableSize += ProcTopologyStructCount * sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR);
   }
-#else
-  TableSize  = sizeof (EFI_ACPI_6_3_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_HEADER);
-  TableSize += ProcTopologyStructCount*sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR);
-#endif
   DEBUG (
     (
      DEBUG_INFO,
@@ -373,26 +376,22 @@ BuildPpttTable (
 
   EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR_FLAGS  SocketFlags = {
     EFI_ACPI_6_3_PPTT_PACKAGE_PHYSICAL,
-#ifdef ENABLE_FIRMWARE_FIXES
-    EFI_ACPI_6_3_PPTT_PROCESSOR_ID_INVALID,
-#else
-    EFI_ACPI_6_3_PPTT_PROCESSOR_ID_VALID,
-#endif
+    FixedPcdGetBool (PcdCustomFirmwareFixesEnable) ?
+    EFI_ACPI_6_3_PPTT_PROCESSOR_ID_INVALID : EFI_ACPI_6_3_PPTT_PROCESSOR_ID_VALID,
     EFI_ACPI_6_3_PPTT_PROCESSOR_IS_NOT_THREAD,
     EFI_ACPI_6_3_PPTT_NODE_IS_NOT_LEAF,
-    EFI_ACPI_6_3_PPTT_IMPLEMENTATION_NOT_IDENTICAL
+    EFI_ACPI_6_3_PPTT_IMPLEMENTATION_NOT_IDENTICAL,
+    0 // Reserved
   };
 
   EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR_FLAGS  ClusterFlags = {
     EFI_ACPI_6_3_PPTT_PACKAGE_NOT_PHYSICAL,
-#ifdef ENABLE_FIRMWARE_FIXES
-    EFI_ACPI_6_3_PPTT_PROCESSOR_ID_INVALID,
-#else
-    EFI_ACPI_6_3_PPTT_PROCESSOR_ID_VALID,
-#endif
+    FixedPcdGetBool (PcdCustomFirmwareFixesEnable) ?
+    EFI_ACPI_6_3_PPTT_PROCESSOR_ID_INVALID : EFI_ACPI_6_3_PPTT_PROCESSOR_ID_VALID,
     EFI_ACPI_6_3_PPTT_PROCESSOR_IS_NOT_THREAD,
     EFI_ACPI_6_3_PPTT_NODE_IS_NOT_LEAF,
-    EFI_ACPI_6_3_PPTT_IMPLEMENTATION_IDENTICAL
+    EFI_ACPI_6_3_PPTT_IMPLEMENTATION_IDENTICAL,
+    0 // Reserved
   };
 
   EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR_FLAGS  CoreFlags = {
@@ -400,11 +399,11 @@ BuildPpttTable (
     EFI_ACPI_6_3_PPTT_PROCESSOR_ID_VALID,
     EFI_ACPI_6_3_PPTT_PROCESSOR_IS_NOT_THREAD,
     EFI_ACPI_6_3_PPTT_NODE_IS_LEAF,
-    EFI_ACPI_6_3_PPTT_IMPLEMENTATION_IDENTICAL
+    EFI_ACPI_6_3_PPTT_IMPLEMENTATION_IDENTICAL,
+    0 // Reserved
   };
 
-#ifdef ENABLE_FIRMWARE_FIXES
-  {
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable)) {
     UINT32                                    ProcTopologyTableSize;
     UINT32                                    ProcOffset;
     UINT32                                    CoreOffset;
@@ -470,7 +469,12 @@ BuildPpttTable (
 
     ASSERT (ProcOffset == ProcTopologyTableSize);
 
-    L3Offset = ProcTopologyTableSize;
+    // The DSU cache belongs to the package. Private chains stop at their
+    // owner: L1 on Cortex-A520, L2 on Cortex-A720.
+    L3Offset            = ProcTopologyTableSize;
+    PrivateResources    = (UINT32 *)((UINT8 *)Pptt + SocketOffset + sizeof (Socket));
+    PrivateResources[0] = L3Offset;
+
     CacheNode = (EFI_ACPI_6_4_PPTT_STRUCTURE_CACHE *)((UINT8 *)Pptt + L3Offset);
     InitCacheNode (
       CacheNode,
@@ -481,6 +485,8 @@ BuildPpttTable (
       EFI_ACPI_6_4_CACHE_ATTRIBUTES_ALLOCATION_READ_WRITE,
       EFI_ACPI_6_4_CACHE_ATTRIBUTES_CACHE_TYPE_UNIFIED
       );
+    CacheNode->Flags.CacheIdValid = EFI_ACPI_6_4_PPTT_CACHE_ID_VALID;
+    CacheNode->CacheId            = CIX_PPTT_SHARED_L3_CACHE_ID;
 
     ProcOffset = SocketOffset + sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR) +
                  (CIX_PPTT_PACKAGE_RESOURCE_COUNT * sizeof (UINT32));
@@ -493,8 +499,7 @@ BuildPpttTable (
         continue;
       }
 
-      CurrentClusterOffset = ProcOffset;
-      ProcOffset          += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR);
+      ProcOffset += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR);
 
       for (CoreIndex = 0; CoreIndex < ClusterTopo->CoreNumber; CoreIndex++) {
         CpuCore = &ClusterTopo->Core[CoreIndex];
@@ -513,7 +518,7 @@ BuildPpttTable (
           L1DOffset = (UINT32)(UINTN)(New - (UINT8 *)Pptt);
           InitCacheNode (
             (EFI_ACPI_6_4_PPTT_STRUCTURE_CACHE *)New,
-            L3Offset,
+            0,
             CIX_PPTT_A520_L1_SIZE,
             CIX_PPTT_A520_L1_SETS,
             CIX_PPTT_A520_L1_ASSOCIATIVITY,
@@ -525,7 +530,7 @@ BuildPpttTable (
           L1IOffset = (UINT32)(UINTN)(New - (UINT8 *)Pptt);
           InitCacheNode (
             (EFI_ACPI_6_4_PPTT_STRUCTURE_CACHE *)New,
-            L3Offset,
+            0,
             CIX_PPTT_A520_L1_SIZE,
             CIX_PPTT_A520_L1_SETS,
             CIX_PPTT_A520_L1_ASSOCIATIVITY,
@@ -537,7 +542,7 @@ BuildPpttTable (
           L2Offset = (UINT32)(UINTN)(New - (UINT8 *)Pptt);
           InitCacheNode (
             (EFI_ACPI_6_4_PPTT_STRUCTURE_CACHE *)New,
-            L3Offset,
+            0,
             CIX_PPTT_A720_L2_SIZE,
             CIX_PPTT_A720_L2_SETS,
             CIX_PPTT_A720_L2_ASSOCIATIVITY,
@@ -577,58 +582,57 @@ BuildPpttTable (
     }
 
     ASSERT ((UINT32)(UINTN)(New - (UINT8 *)Pptt) == TableSize);
-  }
-#else
-  UINT32  ClusterOffset;
+  } else {
+    UINT32  ClusterOffset;
 
-  // Add the Socket PPTT structure
-  EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR  Socket = ACPI_PROCESSOR_HIERARCHY_NODE_STRUCTURE_INIT (
-                                                    SocketFlags,
-                                                    0,
-                                                    0,
-                                                    0
-                                                    );
+    // Add the Socket PPTT structure
+    EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR  Socket = ACPI_PROCESSOR_HIERARCHY_NODE_STRUCTURE_INIT (
+                                                      SocketFlags,
+                                                      0,
+                                                      0,
+                                                      0
+                                                      );
 
-  CopyMem (New, &Socket, sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR));
-  New          += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR);
-  SocketOffset  = sizeof (EFI_ACPI_DESCRIPTION_HEADER);
-  ClusterOffset = SocketOffset;
-  for (ClusterIndex = 0; ClusterIndex < CpuTopoInfo->ClusterNumber; ClusterIndex++) {
-    ClusterTopo    = &CpuTopoInfo->ClusterTopo[ClusterIndex];
-    ValidCoreCount = GetClusterValidCoreNum (ClusterTopo);
-    if (ValidCoreCount == 0) {
-      continue;
-    }
-
-    // Add the Cluster PPTT structure
-    EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR  Cluster = ACPI_PROCESSOR_HIERARCHY_NODE_STRUCTURE_INIT (
-                                                       ClusterFlags,
-                                                       SocketOffset,
-                                                       ClusterTopo->Uid,
-                                                       0
-                                                       );
-    CopyMem (New, &Cluster, sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR));
-    New           += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR);
-    ClusterOffset += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR);
-    for (CoreIndex = 0; CoreIndex < ClusterTopo->CoreNumber; CoreIndex++) {
-      CpuCore = &ClusterTopo->Core[CoreIndex];
-      if (!CpuCore->Enable) {
+    CopyMem (New, &Socket, sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR));
+    New          += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR);
+    SocketOffset  = sizeof (EFI_ACPI_DESCRIPTION_HEADER);
+    ClusterOffset = SocketOffset;
+    for (ClusterIndex = 0; ClusterIndex < CpuTopoInfo->ClusterNumber; ClusterIndex++) {
+      ClusterTopo    = &CpuTopoInfo->ClusterTopo[ClusterIndex];
+      ValidCoreCount = GetClusterValidCoreNum (ClusterTopo);
+      if (ValidCoreCount == 0) {
         continue;
       }
 
-      EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR  Core = ACPI_PROCESSOR_HIERARCHY_NODE_STRUCTURE_INIT (
-                                                      CoreFlags,
-                                                      ClusterOffset,
-                                                      CpuCore->Uid,
-                                                      0
-                                                      );
-      CopyMem (New, &Core, sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR));
-      New += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR);
-    }
+      // Add the Cluster PPTT structure
+      EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR  Cluster = ACPI_PROCESSOR_HIERARCHY_NODE_STRUCTURE_INIT (
+                                                         ClusterFlags,
+                                                         SocketOffset,
+                                                         ClusterTopo->Uid,
+                                                         0
+                                                         );
+      CopyMem (New, &Cluster, sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR));
+      New           += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR);
+      ClusterOffset += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR);
+      for (CoreIndex = 0; CoreIndex < ClusterTopo->CoreNumber; CoreIndex++) {
+        CpuCore = &ClusterTopo->Core[CoreIndex];
+        if (!CpuCore->Enable) {
+          continue;
+        }
 
-    ClusterOffset += ValidCoreCount*sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR);
+        EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR  Core = ACPI_PROCESSOR_HIERARCHY_NODE_STRUCTURE_INIT (
+                                                        CoreFlags,
+                                                        ClusterOffset,
+                                                        CpuCore->Uid,
+                                                        0
+                                                        );
+        CopyMem (New, &Core, sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR));
+        New += sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR);
+      }
+
+      ClusterOffset += ValidCoreCount*sizeof (EFI_ACPI_6_3_PPTT_STRUCTURE_PROCESSOR);
+    }
   }
-#endif
 
   return Status;
 
@@ -696,17 +700,13 @@ ACPI_TABLE_GENERATOR  PpttGenerator = {
   // ACPI Table Signature
   EFI_ACPI_6_3_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_STRUCTURE_SIGNATURE,
   // ACPI Table Revision supported by this Generator
-#ifdef ENABLE_FIRMWARE_FIXES
-  EFI_ACPI_6_4_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_REVISION,
-#else
+  FixedPcdGetBool (PcdCustomFirmwareFixesEnable) ?
+  EFI_ACPI_6_4_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_REVISION :
   EFI_ACPI_6_3_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_REVISION,
-#endif
   // Minimum supported ACPI Table Revision
-#ifdef ENABLE_FIRMWARE_FIXES
-  EFI_ACPI_6_4_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_REVISION,
-#else
+  FixedPcdGetBool (PcdCustomFirmwareFixesEnable) ?
+  EFI_ACPI_6_4_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_REVISION :
   EFI_ACPI_6_3_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_REVISION,
-#endif
   // Creator ID
   EFI_ACPI_CREATOR_ID,
   // Creator Revision
