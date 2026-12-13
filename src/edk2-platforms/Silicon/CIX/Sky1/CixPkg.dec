@@ -452,6 +452,7 @@
   gCixTokenSpaceGuid.PcdAcpiI2s9Enable|FALSE|BOOLEAN|0x0000A011
   gCixTokenSpaceGuid.PcdAcpiHdaEnable|TRUE|BOOLEAN|0x0000A012
   gCixTokenSpaceGuid.PcdCustomFirmwareFixesEnable|FALSE|BOOLEAN|0x0000A013
+  gCixTokenSpaceGuid.PcdOrionX86OpRomSetupEnable|FALSE|BOOLEAN|0x0000A014
 
 [PcdsFixedAtBuild, PcdsPatchableInModule, PcdsDynamic, PcdsDynamicEx]
 
