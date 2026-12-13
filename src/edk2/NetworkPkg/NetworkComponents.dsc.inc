@@ -41,7 +41,9 @@
   !endif
 
   NetworkPkg/TcpDxe/TcpDxe.inf
+!ifndef ORION_OMIT_NETWORK_BOOT
   NetworkPkg/UefiPxeBcDxe/UefiPxeBcDxe.inf
+!endif
 
   !if $(NETWORK_TLS_ENABLE) == TRUE
     NetworkPkg/TlsDxe/TlsDxe.inf
