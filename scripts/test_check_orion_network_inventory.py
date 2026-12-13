@@ -124,6 +124,25 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(inv.ReconstructionError, "requires"):
             inv.check(empty, "O6", "off", "on", "off")
 
+    def test_pooled_ping_command(self):
+        for literal in ("Single stepping", "Cascade vector mapping"):
+            data = bytearray(executable(bytes(32) + (literal + "\0").encode("utf-16le")))
+            # Synthetic PE with raw section at 256 and RVA 0x1000.
+            struct.pack_into("<I", data, 212, 0x1000)
+            struct.pack_into("<I", data, 236, 0x60000020)
+            target = len(data) - 256 - 10
+            struct.pack_into("<III", data, 256, 0x90000000, 0xd503201f, 0x91000000 | (32 << 10))
+            off = profile(False, False, False)
+            off["Shell"] = module("Shell", payload=[bytes(data)])
+            inv.check(flash(off.values()), "O6", "off", "off", "on")
+            # Same text, but the first argument now points at the ping suffix.
+            struct.pack_into("<I", data, 264, 0x91000000 | (target << 10))
+            off["Shell"] = module("Shell", payload=[bytes(data)])
+            with self.assertRaisesRegex(inv.ReconstructionError, "Shell"):
+                inv.check(flash(off.values()), "O6", "off", "off", "on")
+            struct.pack_into("<I", data, 256, 0x10000000 | ((target & 3) << 29) | ((target >> 2) << 5))
+            self.assertTrue(inv.shell_ping_marker(data))
+
     def test_residual_and_missing_modules(self):
         for network, candidates, extra in (
             ("off", profile(False, False, False), ["SnpDxe", "RtkUndiDxe", "Realtek", "GmacSnpDxe",

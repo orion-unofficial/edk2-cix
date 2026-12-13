@@ -114,6 +114,18 @@ class GitHubWorkflowTests(unittest.TestCase):
             self.assertEqual(build_job.count("CI_FIRMWARE_EVIDENCE=1"), 1)
         self.assertEqual(workflow.count("dist/**/firmware-build-source.json"), 2)
 
+    def test_preboot_scope_is_staged_with_native_checks(self):
+        workflow = (REPO_ROOT / ".github/workflows/supported-firmware.yaml").read_text()
+        guard = workflow.split('if [[ "${PREBOOT_QUALIFICATION}" == true ]]; then', 1)[1].split('\n          fi', 1)[0]
+        self.assertIn('qualification/orion-160-${GITHUB_SHA}/harness', guard)
+        self.assertIn('test -z "${EDK2_SHARD}${BUILD_KEYS}${SECURE_WORLD_CASES}${SECURE_WORLD_RECEIVER}"', guard)
+        for flag in ('SOURCE_QUALITY_ONLY', 'LOADER_QUALIFICATION', 'SFH_QUALIFICATION'):
+            self.assertIn('${' + flag + '}" != true', guard)
+        self.assertEqual(workflow.count('!inputs.preboot_qualification'), 2)
+        native = workflow.split('\n  staged-source-quality:\n', 1)[1].split('\n  source-built-stmm:', 1)[0]
+        self.assertNotIn('preboot_qualification', native)
+        self.assertIn('run: make test', native)
+
     def test_loader_qualification_is_staged_and_receipt_only(self):
         workflow = (REPO_ROOT / ".github/workflows/supported-firmware.yaml").read_text()
         job = workflow.split("\n  qualify-loader:\n", 1)[1].split("\n  qualify-sfh:\n", 1)[0]

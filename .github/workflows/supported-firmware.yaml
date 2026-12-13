@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
       preboot_qualification:
-        description: Verify packaged networking and Option ROM driver selections on staged inputs
+        description: Run the staged preboot selection matrix and source checks only
         required: false
         type: boolean
         default: false
@@ -86,6 +86,8 @@ jobs:
         id: matrix
         env:
           SOURCE_QUALITY_ONLY: ${{ inputs.source_quality_only }}
+          PREBOOT_QUALIFICATION: ${{ inputs.preboot_qualification }}
+          LOADER_QUALIFICATION: ${{ inputs.loader_qualification }}
           SFH_QUALIFICATION: ${{ inputs.sfh_qualification }}
           EDK2_SHARD: ${{ inputs.edk2_release }}
           BUILD_KEYS: ${{ inputs.build_keys }}
@@ -98,6 +100,12 @@ jobs:
           set -euo pipefail
           if [[ "${SOURCE_QUALITY_ONLY}" == true || "${SFH_QUALIFICATION}" == true ]]; then
             [[ "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]
+            test -z "${EDK2_SHARD}${BUILD_KEYS}${SECURE_WORLD_CASES}${SECURE_WORLD_RECEIVER}"
+          fi
+          if [[ "${PREBOOT_QUALIFICATION}" == true ]]; then
+            [[ "${GITHUB_REF_NAME}" == "qualification/orion-160-${GITHUB_SHA}/harness" ]]
+            [[ "${SOURCE_QUALITY_ONLY}" != true && "${LOADER_QUALIFICATION}" != true ]]
+            [[ "${SFH_QUALIFICATION}" != true ]]
             test -z "${EDK2_SHARD}${BUILD_KEYS}${SECURE_WORLD_CASES}${SECURE_WORLD_RECEIVER}"
           fi
           args=()
@@ -456,7 +464,9 @@ jobs:
       ${{ matrix.release }} / ${{ matrix.board }} /
       fixes ${{ matrix.firmware_fixes }} / settings ${{ matrix.experimental }}
     needs: matrix
-    if: ${{ !inputs.source_quality_only && !inputs.sfh_qualification && needs.matrix.outputs.secure_world == '[]' }}
+    if: >-
+      ${{ !inputs.source_quality_only && !inputs.sfh_qualification && !inputs.preboot_qualification &&
+          needs.matrix.outputs.secure_world == '[]' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     strategy:
@@ -543,7 +553,8 @@ jobs:
   cix-signed-1-2-4:
     needs: matrix
     if: >-
-      ${{ !inputs.source_quality_only && !inputs.sfh_qualification && needs.matrix.outputs.secure_world == '[]' &&
+      ${{ !inputs.source_quality_only && !inputs.sfh_qualification && !inputs.preboot_qualification &&
+          needs.matrix.outputs.secure_world == '[]' &&
           needs.matrix.outputs.controls != '[]' }}
     name: CIX-signed ${{ matrix.track }} EDK2 / Radxa 1.2.4 / O6
     runs-on: ubuntu-latest

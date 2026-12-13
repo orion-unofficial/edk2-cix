@@ -203,6 +203,61 @@ def arm64_executable(pe: bytes, name: str) -> None:
         require(start + size <= len(pe), f"{name}: incomplete PE section")
 
 
+def shell_ping_marker(pe: bytes) -> bool:
+    """Distinguish the command argument from pooled suffixes in the shipped AArch64 Shell."""
+    ping = "ping\0".encode("utf-16le")
+    literals = [s.encode("utf-16le") for s in ("Single stepping\0", "Cascade vector mapping\0")]
+    pooled = set()
+    offset = pe.find(ping)
+    while offset >= 0:
+        end = offset + len(ping)
+        if not any(end >= len(s) and pe[end - len(s):end] == s for s in literals):
+            return True
+        pooled.add(offset)
+        offset = pe.find(ping, end)
+    if not pooled:
+        return False
+
+    # GCC merges L"ping" into the PCI or MADT description. In the two
+    # maintained GCC builds the constructor addresses that suffix as its
+    # first argument (x0). Use section RVAs, not offsets into the raw file.
+    header = struct.unpack_from("<I", pe, 60)[0]
+    count = struct.unpack_from("<H", pe, header + 6)[0]
+    table = header + 24 + struct.unpack_from("<H", pe, header + 20)[0]
+    targets = set()
+    code = []
+    for index in range(count):
+        pos = table + 40 * index
+        rva, size, raw = struct.unpack_from("<III", pe, pos + 12)
+        targets.update(rva + f - raw for f in pooled if raw <= f and f + len(ping) <= raw + size)
+        if struct.unpack_from("<I", pe, pos + 36)[0] & 0x20000000:
+            code.append((rva, raw, size))
+    require(code and len(targets) == len(pooled), "unmapped Shell command string or code")
+    pages = {addr & ~4095 for addr in targets}
+    for rva, raw, size in code:
+        for pc in range(raw, raw + size - 3, 4):
+            op = struct.unpack_from("<I", pe, pc)[0]
+            if op & 0x1f000000 != 0x10000000:  # ADR or ADRP
+                continue
+            imm = ((op >> 29) & 3) | (((op >> 5) & 0x7ffff) << 2)
+            if imm & (1 << 20):
+                imm -= 1 << 21
+            address = rva + pc - raw
+            if not op & 0x80000000:
+                if op & 31 == 0 and address + imm in targets:
+                    return True
+                continue
+            page = (address & ~4095) + (imm << 12)
+            if page not in pages:
+                continue
+            for nxt in range(pc + 4, min(pc + 20, raw + size - 3), 4):
+                add = struct.unpack_from("<I", pe, nxt)[0]
+                if (add & 0xffc003ff == 0x91000000 | ((op & 31) << 5)
+                        and page + ((add >> 10) & 4095) in targets):
+                    return True
+    return False
+
+
 def inventory(fv: bytes, stack: bool) -> dict:
     modules = {}
     seen = set()
@@ -243,8 +298,9 @@ def inventory(fv: bytes, stack: bool) -> dict:
         require((name == "RtkUndiDxe") == (hashes == [UNDI]), f"{name}: unexpected UNDI identity")
         if name == "Shell":
             markers = [SHELL_NETWORK1, *[(s + "\0").encode("utf-16le")
-                                         for s in ("network1", "ifconfig", "ping")]]
-            require(all((marker in pe[0]) == stack for marker in markers) and SHELL_NETWORK2 not in pe[0],
+                                         for s in ("network1", "ifconfig")]]
+            require(all((marker in pe[0]) == stack for marker in markers)
+                    and shell_ping_marker(pe[0]) == stack and SHELL_NETWORK2 not in pe[0],
                     "unexpected Shell network HII or command registration markers")
         modules[name] = {"guid": guid, "pe_sha256": hashes, "depex_sha256": depex}
     return modules
