@@ -8,7 +8,11 @@
 
 **/
 
+#include <Pi/PiFirmwareFile.h>
+#include <Library/BaseMemoryLib.h>
 #include <Library/DebugLib.h>
+#include <Library/DxeServicesLib.h>
+#include <Library/MemoryAllocationLib.h>
 #include <Library/PcdLib.h>
 #include <Library/UefiBootServicesTableLib.h>
 #include <Protocol/AcpiSystemDescriptionTable.h>
@@ -32,6 +36,74 @@ GET_OBJECT_LIST (
   EStdObjAcpiTableList,
   CM_STD_OBJ_ACPI_TABLE_INFO
   )
+
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+// AcpiMpamTables.inf is a separate freeform file, outside the SoC table set.
+STATIC CONST EFI_GUID  mSky1MpamFile = {
+  0x427a981e, 0xc9da, 0x4e89, { 0xa1, 0x83, 0xc7, 0x3f, 0x16, 0xee, 0xb2, 0xf3 }
+};
+
+// DEN0065 revision 2, one MMIO MSC and one processor-cache resource.
+// This fixed layout also covers EDK2 releases predating IndustryStandard/Mpam.h.
+#pragma pack(1)
+typedef struct {
+  EFI_ACPI_DESCRIPTION_HEADER    Header;
+  UINT16                         MscLength;
+  UINT8                          InterfaceType;
+  UINT8                          Reserved;
+  UINT32                         MscId;
+  UINT64                         BaseAddress;
+  UINT32                         MmioSize;
+  UINT8                          InterruptsAndLinkedDevice[48];
+  UINT32                         NumResources;
+  UINT32                         ResourceId;
+  UINT8                          RisIndex;
+  UINT16                         ResourceReserved;
+  UINT8                          LocatorType;
+  UINT64                         CacheReference;
+  UINT32                         LocatorReserved;
+  UINT32                         NumFunctionalDependencies;
+} SKY1_DSU_MPAM;
+#pragma pack()
+
+STATIC
+EFI_STATUS
+InstallSky1Mpam (
+  IN EFI_ACPI_TABLE_PROTOCOL  *AcpiTableProtocol
+  )
+{
+  EFI_STATUS     Status;
+  SKY1_DSU_MPAM  *Table;
+  UINTN          Size;
+  UINTN          Key;
+
+  Status = GetSectionFromFv (&mSky1MpamFile, EFI_SECTION_RAW, 0, (VOID **)&Table, &Size);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  // GenFw may pad the section. Only install the declared DSU-120 table.
+  Status = EFI_COMPROMISED_DATA;
+  if ((Size >= sizeof (*Table)) &&
+      (Table->Header.Signature == SIGNATURE_32 ('M', 'P', 'A', 'M')) &&
+      (Table->Header.Revision == 2) && (Table->Header.Length == sizeof (*Table)) &&
+      (Table->MscLength == sizeof (*Table) - sizeof (Table->Header)) &&
+      (Table->InterfaceType == 0) && (Table->Reserved == 0) && (Table->MscId == 1) &&
+      (Table->BaseAddress == 0x0F010000ULL) && (Table->MmioSize == 0x10000) &&
+      IsZeroBuffer (Table->InterruptsAndLinkedDevice, sizeof (Table->InterruptsAndLinkedDevice)) &&
+      (Table->NumResources == 1) && (Table->ResourceId == 1) && (Table->RisIndex == 0) &&
+      (Table->ResourceReserved == 0) && (Table->LocatorType == 0) &&
+      (Table->CacheReference == 1) && (Table->LocatorReserved == 0) &&
+      (Table->NumFunctionalDependencies == 0))
+  {
+    Status = AcpiTableProtocol->InstallAcpiTable (AcpiTableProtocol, Table, Table->Header.Length, &Key);
+  }
+
+  FreePool (Table);
+  return Status;
+}
+
+#endif
 
 /** A helper function to build and install a single ACPI table.
 
@@ -126,9 +198,24 @@ BuildAndInstallSingleAcpiTable (
     )
     );
 
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+  // Publish the cache locator only after its revision-3 PPTT was installed.
+  if (AcpiTableInfo->TableGeneratorId == CREATE_STD_ACPI_TABLE_GEN_ID (EStdAcpiTableIdPptt)) {
+    if ((AcpiTable->Signature != EFI_ACPI_6_4_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_STRUCTURE_SIGNATURE) ||
+        (AcpiTable->Revision != EFI_ACPI_6_4_PROCESSOR_PROPERTIES_TOPOLOGY_TABLE_REVISION))
+    {
+      Status = EFI_UNSUPPORTED;
+    } else {
+      Status = InstallSky1Mpam (AcpiTableProtocol);
+    }
+
+    DEBUG ((DEBUG_INFO, "PPTT: DSU MPAM installation: %r\n", Status));
+  }
+#endif
+
 exit_handler:
   // Free any resources allocated for generating the tables.
-  if (Generator->FreeTableResources != NULL) {
+  if ((AcpiTable != NULL) && (Generator->FreeTableResources != NULL)) {
     Status1 = Generator->FreeTableResources (
                            Generator,
                            AcpiTableInfo,
