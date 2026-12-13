@@ -88,7 +88,7 @@ class Radxa13FdfTests(unittest.TestCase):
             self.assertIn("Source-Fdf-Input: " + before, message)
             self.assertIn("Source-Fdf-Source-Blob: " + source.entries[SOURCE_FDF].oid, message)
 
-    def test_real_literal_vendor_and_port_layouts_produce_same_era_bodies(self):
+    def test_real_literal_vendor_and_port_layouts_preserve_body_except_undi_gate(self):
         for edk2, ref in (
             ("202208", "source/vendor/radxa/1.3.1/edk2-stable202208"),
             ("202608", "source/port/radxa/1.3.1/edk2-stable202608"),
@@ -97,7 +97,11 @@ class Radxa13FdfTests(unittest.TestCase):
                 tree = GitTree(ROOT, resolve_ref(ROOT, ref))
                 source = tree.blob(SOURCE_FDF)
                 self.assertNotIn(b"[Defines]", source)
-                self.assertEqual(expected_fdf(self.sources[(edk2, "1.3.1")]), canonical_fdf(source))
+                literal = canonical_fdf(source)
+                undi = b"  INF Platform/Radxa/Drivers/RTL8126/RtkUndiDxe.inf\n"
+                self.assertEqual(literal.count(undi), 1)
+                guarded = b"!if $(ORION_INCLUDE_RTL8126_UNDI) == TRUE\n" + undi + b"!endif\n"
+                self.assertEqual(expected_fdf(self.sources[(edk2, "1.3.1")]), literal.replace(undi, guarded))
 
     def test_132_requires_both_canonical_board_layouts(self):
         old = self.sources[("202608", "1.3.1")]

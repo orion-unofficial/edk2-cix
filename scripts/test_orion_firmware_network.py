@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import unittest
 
 
 NETWORK_BOOT = ("UefiPxeBcDxe.inf", "HttpBootDxe.inf")
@@ -162,6 +163,47 @@ def verify(tools, baseline, candidate, layer):
                       failure="RTL8126 UNDI requires firmware networking")
             num_cases += 1
     return num_cases
+
+
+class FirmwareNetworkTests(unittest.TestCase):
+    """Check the real driver gate and profile acceptance rules in routine CI."""
+
+    def test_board_driver_condition(self):
+        from reconstruction_common import show_file
+
+        root = Path(__file__).resolve().parents[1]
+        for board in ("O6", "O6N"):
+            base = f"src/edk2-platforms/Platform/Radxa/Orion/{board}/{board}"
+            for version in ("1.2.4", "1.3.3"):
+                for edk2 in ("202208", "202611"):
+                    ref = f"source/unofficial/{version}/edk2-stable{edk2}"
+                    with self.subTest(ref=ref, board=board):
+                        dsc = show_file(root, ref, base + ".dsc").decode().splitlines()
+                        fdf = show_file(root, ref, base + ".fdf").decode().splitlines()
+                        self.assertEqual(dsc.count("  DEFINE ORION_INCLUDE_RTL8126_UNDI = TRUE"), 1)
+                        self.assertEqual(sum(line.strip() == "DEFINE ORION_INCLUDE_RTL8126_UNDI = FALSE"
+                                             for line in dsc), 2)
+                        index, = [n for n, line in enumerate(fdf) if UNDI in line]
+                        self.assertEqual(fdf[index - 1:index + 2], [
+                            "!if $(ORION_INCLUDE_RTL8126_UNDI) == TRUE",
+                            "  INF Platform/Radxa/Drivers/RTL8126/RtkUndiDxe.inf",
+                            "!endif",
+                        ])
+
+    def test_profile_rejects_leaked_network_and_removed_local_modules(self):
+        px, http = ["NetworkPkg/" + name for name in NETWORK_BOOT]
+        net = "NetworkPkg/SnpDxe.inf"
+        stack = [SHELL, net, px, http]
+        baseline = dict(dsc=stack, fdf=stack + [UNDI, EMULATOR], shell_libraries=[NETWORK_SHELL],
+                        pcds={"PcdAllowHttpConnections": "1"})
+        pcds = {key: "0" for key in ("PcdIPv4PXESupport", "PcdIPv6PXESupport",
+                                     "PcdIPv4HttpSupport", "PcdIPv6HttpSupport")}
+        local = dict(dsc=[SHELL], fdf=[SHELL], shell_libraries=[], pcds=pcds)
+        verify_profile(local, baseline, "OFF", "AUTO", "FALSE", False)
+        for field, value in (("fdf", []), ("fdf", [SHELL, UNDI]), ("dsc", [SHELL, net]),
+                             ("shell_libraries", [NETWORK_SHELL]), ("pcds", {})):
+            with self.subTest(field=field, value=value), self.assertRaises(AssertionError):
+                verify_profile({**local, field: value}, baseline, "OFF", "AUTO", "FALSE", False)
 
 
 def main():
