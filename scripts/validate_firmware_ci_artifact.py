@@ -221,6 +221,10 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     require(match is not None, f"expected a canonical Unofficial release target, got {release!r}")
     require(board in {"O6", "O6N"}, f"unsupported board: {board}")
     version = expected_version(match[2], fixes, experimental, cix_signed)
+    if diagnostic:
+        require((board, fixes, experimental, cix_signed, source_sfh) == ("O6", True, False, False, False),
+                "the error-only diagnostic requires the O6 vendor loader and ordinary fixes")
+        version += "+verbose+mask80000000"
     output = output.resolve()
     image = evidence_path(output, FULL_IMAGE)
     options = evidence_path(output, "BuildOptions")
