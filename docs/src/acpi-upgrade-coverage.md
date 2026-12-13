@@ -70,7 +70,7 @@ against its native tables.
 | SCMI mailbox | Separate mailbox/shared-memory windows, 32-bit SHM access, power-unit attributes, CPU-domain lookup methods and the DVFS provider's one-cell binding. |
 | SCMI bus performance | CI-700 and multimedia-fabric consumers refer to the legacy DVFS provider at domains 10 and 11. Linux checks their supported OPPs. |
 | USB and Type-C | Fixes-enabled firmware retains the Setup-driven generic/vendor USB model and port/role visibility. Only the six verified Sky1 Cadence PNP0D10 xHCI nodes opt in to the stream-context quirk. The kernel full profile adds the equivalent property via its dedicated SSDT. |
-| PPTT | The configured fixes PCD selects the cache-ID-capable table revision; it does not depend on an unforwarded compiler macro. Instruction caches do not advertise a valid data write policy; data and unified cache attributes are preserved. |
+| PPTT | The configuration manager and generator use the same fixes PCD. Revision 3 assigns Cache ID 1 to one package-owned DSU cache. Instruction caches omit the data write policy. |
 | CPU numbering | Runtime SSDT domain names follow vendor UIDs, physical cores and disabled cores. Performance ordering changes MADT enumeration without changing those identities. |
 | CPPC | Select the configured CPPC mode before GICC captures CPC tokens. Enabled modes bind tokens to physical cores; disabled CPPC uses null tokens. |
 | Audio DMA | Named AXI clock, DMA1 address translation, no obsolete DMA1/HDA fixed-pool metadata or hard-coded DMA dimensions. |
@@ -80,8 +80,38 @@ against its native tables.
 | Thermal | O6 EC zone label and 98 °C critical trip; existing zone/trip repairs plus bounded NTC zero-sample rereads and an unavailable result when readings remain invalid. |
 | Reboot reason | Read-only registers with the scratch encoding selected from the verified vendor boot-chain reference. |
 | GPU coherency | Preserve the native coherent description, matching the maintained kernel replacement tables. The historical experiment's noncoherent override is excluded. |
-| DSU PMU and MPAM | The DSU PMU uses GIC interrupt 34. The MPAM table describes the DSU-120 controller at `0x0f010000` and shares its PPTT Cache ID 1. Neither project describes CI-700 partitioning or monitoring through this table. |
+| DSU PMU and MPAM | The DSU PMU uses GIC interrupt 34. Where packaged, the revision-2 MPAM table describes only the DSU-120 allocation controller at `0x0f010000` and its PPTT Cache ID 1. |
+| Discrete TPM | On 1.2 the fixes-enabled DSDT includes the SPI `MSFT0101` device only with `DTPM_SUPPORT`. The build selection does not detect an attached module. The 1.3 DSDT already omits this device. |
 | Memory ownership | Reserve the full legacy 34 MiB audio range on 1.2, preserve the vendor 50 MiB reservation on 1.3, and split shared runtime allocations around ramoops. This requires firmware memory handoff changes. |
+
+## Native CPU tables and Linux cache sharing
+
+The dynamic generator retains each enabled core's ACPI UID and selects
+geometry by physical core ID. Cortex-A520 has separate 32 KiB L1 caches.
+Cortex-A720 has separate 64 KiB L1 caches and a private 512 KiB, eight-way
+L2. Private chains end at the core. Walking up to the socket adds the same
+12 MiB DSU cache (16,384 sets, 12 ways, 64-byte lines) at relative level
+two for A520 and three for A720. This matches the geometry recorded from
+CLIDR/CCSIDR with FEAT_CCIDX in the maintained kernel replacement PPTT.
+A physical verification needs the register values for each core type.
+
+Fixes-disabled builds retain the processor-only revision-2 PPTT. With
+fixes enabled, the dynamic manager installs MPAM only after the revision-3
+PPTT succeeds and the dedicated RAW file passes the DSU layout checks.
+The MPAM file GUID is `427a981e-c9da-4e89-a183-c73f16eeb2f3`. Historical
+builds without that module retain PPTT alone. Check the actual boot's XSDT
+and Linux tables separately from the build outputs. Neither table proves
+MPAM access, partitioning or effective isolation.
+
+Upstream Linux 6.18 and 7.3 compare equal levels when maintaining each
+cache's CPU map. A shared ID alone can therefore leave two disjoint maps.
+The maintained kernel patch `20065` permits cross-level sharing for equal
+types and matching global IDs on both CPUs, including hotplug removal.
+On 7.3 it also selects the highest matching level for the ACPI cache ID.
+The scheduler's last-level comparison is a separate path. Verify online,
+offline and re-online maps, scheduling domains and workload affinity
+independently. A stock 1.2 full table upgrade can supply cache IDs even if
+firmware does not. Supplemental-only upgrades leave PPTT unchanged.
 
 ## Legacy SCMI and Linux 7.4
 

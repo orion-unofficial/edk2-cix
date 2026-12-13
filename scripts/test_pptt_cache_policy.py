@@ -43,8 +43,12 @@ int main(void) {
         if version == '6_3':
             harness = harness.replace('!node.Flags.CacheIdValid && ', '').replace(' && node.CacheId==0', '')
         run_c(self, harness)
-        self.assertNotIn('InitCacheNode (', preprocess(text, False))
-        self.assertIn('InitCacheNode (', preprocess(text, True))
+        if 'FixedPcdGetBool (PcdCustomFirmwareFixesEnable)' in text:
+            self.assertNotIn('ENABLE_FIRMWARE_FIXES', text)
+        else:
+            # Retained preimages select their cache initializer with the old macro.
+            self.assertNotIn('InitCacheNode (', preprocess(text, False))
+            self.assertIn('InitCacheNode (', preprocess(text, True))
 
 
 if __name__ == '__main__':
