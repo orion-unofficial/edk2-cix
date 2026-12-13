@@ -26,6 +26,9 @@ def recipe(config: dict[str, str], release: str, board: str, product: str,
         value = config.get(key, '')
         # Keep empty values explicit: several options distinguish unset from false.
         args[key] = value.lower() if key in BOOLS else value
+    for key in ('FIRMWARE_NETWORK', 'RTL8126_UNDI', 'X86_OPROM_EMULATOR'):
+        if config.get(key, 'auto') != 'auto':
+            args[key] = config[key]
     # These overrides affect the stored image and are accepted by the source builder.
     for key in ('BUILD_DATE', 'SOURCE_DATE_EPOCH', 'PM_CONFIG_SOURCE_DATE_EPOCH',
                 'FIRMWARE_VERSION', 'MEM_CFG_MEMFREQ', 'O6_SMBIOS_BASEBOARD_ASSET_TAG',
