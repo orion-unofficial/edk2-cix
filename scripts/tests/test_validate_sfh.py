@@ -1,7 +1,11 @@
 """Tests for the Orion opt-in SFH payload and packaging checks."""
 
+from hashlib import sha256
+import json
 from pathlib import Path
 from struct import pack_into
+import subprocess
+import sys
 import tempfile
 from unittest.mock import patch
 import unittest
@@ -40,6 +44,27 @@ def flash_fixture(payload: bytes) -> bytearray:
 
 
 class ValidateSfhTests(unittest.TestCase):
+    def test_pinned_firmware_packaging_entry_point(self):
+        # The delegated build invokes this absolute path outside the host checkout.
+        cli = repo_root(Path(__file__)) / "scripts/validate_sfh.py"
+        with tempfile.TemporaryDirectory() as directory:
+            payload = raw_payload()
+            Path(directory, "sfh.bin").write_bytes(payload)
+            cmd = [sys.executable, "-E", str(cli), "--payload", "sfh.bin"]
+            result = subprocess.check_output(cmd, cwd=directory)
+            self.assertEqual(json.loads(result), {
+                "source_sfh_bytes": len(payload),
+                "source_sfh_sha256": sha256(payload).hexdigest(),
+            })
+            image = flash_fixture(payload)
+            image[PAYLOAD_OFFSET] ^= 1
+            Path(directory, "flash.bin").write_bytes(image)
+            failure = subprocess.run(cmd + ["--image", "flash.bin"], cwd=directory,
+                                     capture_output=True, text=True, check=False)
+            self.assertEqual(failure.returncode, 1)
+            self.assertIn("packaged SFH bytes differ", failure.stderr)
+            self.assertEqual(failure.stdout, "")
+
     def test_only_the_pinned_sfh_tree_is_staged(self):
         repo = repo_root(Path(__file__))
         pins = [r for r in ref_manifest_records(repo, "refs-cix.json") if r.get("component") == "sfh"]

@@ -83,7 +83,8 @@ input and the shared `source/unofficial/edk2-stable202208` replay tools and
 validation profiles. The workflow also tests packages listed in
 `replay_only_radxa_releases` on both boards.
 
-Radxa 1.2.0-1 is a replay-only target pending a successful full byte comparison.
+Radxa 1.2.0-1 remains replay-only. The [pinned Bookworm replay](https://github.com/orion-unofficial/edk2-cix/actions/runs/49131078380)
+matched the full vendor images byte for byte on both O6 and O6N.
 Its O6 package uses PM configuration 3.1. The matching board sources generate
 3.0, so this one replay uses the digest-checked 3.1 binary from the vendor tree.
 O6N still regenerates its PM configuration. This adds no custom firmware target.
