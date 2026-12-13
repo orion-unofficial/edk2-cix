@@ -23,3 +23,6 @@
 
 #string STR_ORION_PCIE_SMMU       #language en-US "PCIe SMMU"
 #string STR_ORION_PCIE_SMMU_HELP  #language en-US "Use IORT to describe PCIe DMA translation. Other SoC mappings and PCIe MSI are independent."
+
+#string STR_ORION_X64_OPROM      #language en-US "x64 PCI Option ROM drivers"
+#string STR_ORION_X64_OPROM_HELP #language en-US "Allow emulated x64 drivers on PCI cards. Native AArch64 drivers and other emulator users are unaffected. Default is enabled. Save and reset to apply."
