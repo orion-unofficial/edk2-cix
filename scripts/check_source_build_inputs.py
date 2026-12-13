@@ -13,7 +13,7 @@ from reconstruction_common import (
     ref_manifest_records, rev_parse, show_file, tree_id, unofficial_checkpoints_by_edk2, unofficial_source_ref,
     unofficial_line_policies, unofficial_source_policy,
     UNOFFICIAL_CHECKPOINT_RE, UNOFFICIAL_CORRECTION_RE, UNOFFICIAL_LINE_CURRENT_RE,
-    UNOFFICIAL_LINE_HISTORY_RE,
+    UNOFFICIAL_LINE_HISTORY_RE, UNOFFICIAL_RELEASE_RE,
 )
 from source_lifecycle import tree_entries
 from source_porting import git_blob_bytes_batch
@@ -60,27 +60,40 @@ BUILD_FIXES = (
 # Older source checkpoints deliberately reject CIX_RELEASE at Make parse time.
 # Preserve their exact stock-only verifier; CIX-enabled checkpoints must carry
 # the current verifier and the complete pinned signing-key snapshot instead.
-STOCK_CHAIN_VALIDATOR_SHA256 = "834a922d27be1e5fa4111244628e9a99adeeae1b4755fb3767d594d441562387"
+# Previously pinned helpers are mandatory only for unselected archives.
+# They cannot qualify a maintained checkpoint or a selected line tip.
+ARCHIVED_SIZING = {
+    "src/scripts/bl33_layout.py": "7e221e1a790affeb17b300b7e120e0b81891bdc44ff3154d86953a81b31eb955",
+    "src/scripts/build_bl33.py": "fdd6b29b40ccc2b8d709baa14d714c5ac581995eb9e37a02188d127be0b01ce5",
+}
+ARCHIVED_CURRENT_CHAIN = "a77c3197930cba497df7591a6b7d7da2ecd4f78858061916a3016d02d626c3fe"
+ARCHIVED_STOCK_CHAIN = "834a922d27be1e5fa4111244628e9a99adeeae1b4755fb3767d594d441562387"
 # Frozen and unselected source checkpoints retain their previously reviewed
 # signing helper. Active CIX build selection requires the new helper separately.
 LEGACY_CIX_SIGNING_HELPER_SHA256 = "1c5d06f76422759f2bcd1067c504337b5fd9791c190417a6652629af9933c2c7"
 # This verifier differs only by rejecting the later `unofficial` selector.
 # Accept it solely with the corresponding historical signing helper, which
 # cannot build maintained OP-TEE or the hybrid StandaloneMM payload.
-LEGACY_CIX_CHAIN_VALIDATOR_SHA256 = "c8f638865e21f212903a3a396f7101318aa6507b473169304068aa1f4bd4ec14"
+ARCHIVED_LEGACY_CHAIN = "c8f638865e21f212903a3a396f7101318aa6507b473169304068aa1f4bd4ec14"
+
+
+STOCK_CHAIN_VALIDATOR_SHA256 = "6d939b5dd745b96d3d79a330768226932f7b579d86f983766cca0e71dd4f978e"
+LEGACY_CIX_CHAIN_VALIDATOR_SHA256 = "ee73d27fc0a613df2398a6f0828be669327c48c56ec848b8de766cf2301f5cff"
 
 
 def chain_validator_problems(validator: bytes, signing_keys: dict[str, bytes],
-                             helper: bytes, current_validator: bytes) -> list[str]:
+                             helper: bytes, current_validator: bytes, *, archived: bool = False) -> list[str]:
+    digest = hashlib.sha256(validator).hexdigest()
     if not signing_keys:
-        if hashlib.sha256(validator).hexdigest() != STOCK_CHAIN_VALIDATOR_SHA256:
+        if digest != (ARCHIVED_STOCK_CHAIN if archived else STOCK_CHAIN_VALIDATOR_SHA256):
             return ["stock-only firmware-chain validator differs from the pinned historical version"]
         return []
     problems = []
     helper_hash = hashlib.sha256(helper).hexdigest()
     legacy_pair = (helper_hash == LEGACY_CIX_SIGNING_HELPER_SHA256 and
-                   hashlib.sha256(validator).hexdigest() == LEGACY_CIX_CHAIN_VALIDATOR_SHA256)
-    if validator != current_validator and not legacy_pair:
+                   digest == (ARCHIVED_LEGACY_CHAIN if archived else LEGACY_CIX_CHAIN_VALIDATOR_SHA256))
+    current = digest == ARCHIVED_CURRENT_CHAIN if archived else validator == current_validator
+    if not current and not legacy_pair:
         problems.append("CIX-enabled firmware-chain validator differs from build branch")
     if helper_hash not in CIX_STMM_HELPER_PROFILES and helper_hash != LEGACY_CIX_SIGNING_HELPER_SHA256:
         problems.append("CIX-enabled signing helper differs from the reviewed source")
@@ -530,12 +543,18 @@ def main() -> None:
     _, lines = unofficial_line_policies(unofficial_source_policy(ROOT))
     current_catalogue = parse_catalogue((ROOT / "config/firmware-trust.json").read_bytes())
     components = ref_manifest_records(ROOT, "refs-cix.json")
+    selected_refs = {active_unofficial_source_ref(ROOT, release, base)
+                     or unofficial_source_ref(ROOT, release, base)
+                     for base, releases in unofficial_checkpoints_by_edk2(ROOT).items() for release in releases}
     checked = {}
     catalogue_provenance = {}
     catalogue_path = "src/scripts/firmware-trust.json"
     problems = []
     for ref in refs:
-        tree = tree_id(ROOT, ref)
+        archived = ref not in selected_refs and bool(
+            UNOFFICIAL_RELEASE_RE.fullmatch(ref) or UNOFFICIAL_LINE_HISTORY_RE.fullmatch(ref)
+            or (ref == "source/unofficial/1.2/current" and "1.2" not in lines))
+        tree = (tree_id(ROOT, ref), archived)
         if tree not in checked:
             checked[tree] = source_input_problems(ROOT, ref)
             entries = tree_entries(ROOT, ref, ("src/scripts", "scripts/debug_build_policy.py", CIX_SIGNING_KEYS))
@@ -554,7 +573,11 @@ def main() -> None:
                     checked[tree].append(f"missing mandatory build validation input: {source}")
                 else:
                     content = git_blob_bytes_batch(ROOT, [entry.object_id])[entry.object_id]
-                    if content != (ROOT / caller).read_bytes():
+                    if archived and source in ARCHIVED_SIZING:
+                        matches = hashlib.sha256(content).hexdigest() == ARCHIVED_SIZING[source]
+                    else:
+                        matches = content == (ROOT / caller).read_bytes()
+                    if not matches:
                         checked[tree].append(f"build validation input differs from build branch: {source}")
             try:
                 embedded = parse_catalogue(show_file(ROOT, ref, catalogue_path))
@@ -578,9 +601,16 @@ def main() -> None:
                 validator = blobs[validator_entry.object_id]
                 signing_keys = {name: blobs[item.object_id] for name, item in key_entries.items()}
                 helper = blobs[helper_entry.object_id] if helper_entry else b""
+                if not archived:
+                    makefile = show_file(ROOT, ref, "src/Makefile")
+                    for command, expected in ((b"/build_bl33.py", 1), (b"/bl33_layout.py", 2)):
+                        calls = [line for line in makefile.splitlines() if command in line and b"python3 " in line]
+                        if len(calls) != expected or any(b'--cix-release "$(CIX_RELEASE_NORMALIZED)"' not in line
+                                                        for line in calls):
+                            checked[tree].append(f"missing BL33 loader selection in {command.decode()}")
                 checked[tree].extend(chain_validator_problems(
                     validator, signing_keys, helper,
-                    (ROOT / "scripts/validate_firmware_chain.py").read_bytes()))
+                    (ROOT / "scripts/validate_firmware_chain.py").read_bytes(), archived=archived))
                 profile = CIX_STMM_HELPER_PROFILES.get(hashlib.sha256(helper).hexdigest(), {})
                 stmm_entries = {path: entries[path] for path in profile if path in entries}
                 stmm_blobs = git_blob_bytes_batch(ROOT, [item.object_id for item in stmm_entries.values()])

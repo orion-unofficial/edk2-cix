@@ -12,6 +12,7 @@ from pathlib import Path
 import re
 import struct
 
+from bl33_layout import check_fd
 from firmware_chain import ChainError, parse_fip
 from reconstruction_common import NATIVE_STMM_CHECKPOINT_TARGET, ReconstructionError, main_wrapper, ref_manifest_records, release_entry, rev_parse, tree_id
 from validate_bootloader1 import FLASH_HEADERS, STOCK, check_payload, extract_bl1, git_bytes, load_catalog
@@ -88,7 +89,8 @@ def expected_version(release: str, fixes: bool, experimental: bool, cix_signed: 
     return release + ("".join(suffix) or "+custom")
 
 
-def validate_build_options(path: Path, board: str, version: str, fixes: bool, experimental: bool) -> None:
+def validate_build_options(path: Path, board: str, version: str, fixes: bool, experimental: bool,
+                           diagnostic: bool = False) -> None:
     fields = [line.partition(": ") for line in read_text(path).splitlines()]
     platform = f"src/edk2-platforms/Platform/Radxa/Orion/{board}/{board}"
     for name, expected in (("Active Platform", platform + ".dsc"), ("Flash Image Definition", platform + ".fdf")):
@@ -105,16 +107,19 @@ def validate_build_options(path: Path, board: str, version: str, fixes: bool, ex
         raise ReconstructionError("BuildOptions has invalid command-line defines") from exc
     for key, expected in {
         "ARCH": "AARCH64",
-        "DEBUG_VERBOSE": "FALSE",
+        "DEBUG_VERBOSE": "TRUE" if diagnostic else "FALSE",
         "ENABLE_FIRMWARE_FIXES": "TRUE" if fixes else "FALSE",
         "ENABLE_EXPERIMENTAL_UEFI_SETTINGS": "TRUE" if experimental else "FALSE",
         "UEFI_FW_VERSION": version,
     }.items():
         require(defines.get(key) == expected,
                 f"BuildOptions mismatch: {key}={defines.get(key)!r}, expected {expected!r}")
+    if diagnostic:
+        require(str(defines.get("DEBUG_PRINT_ERROR_LEVEL", "")).lower() in {"0x80000000", "2147483648"},
+                "BuildOptions mismatch: expected the error-only diagnostic mask")
 
 
-def validate_image_version(image: bytes, version: str) -> None:
+def validate_image_version(image: bytes, version: str, bl1_digest: str) -> int:
     # extract_bl1 has already validated uniqueness and bounds of this table.
     header, = (offset for offset in FLASH_HEADERS if image[offset:offset + 4] == b"\xaa\x55\xaa\x55")
     count = struct.unpack_from("<I", image, header + 8)[0]
@@ -124,6 +129,7 @@ def validate_image_version(image: bytes, version: str) -> None:
     offset, size = slots[0]
     try:
         bl33 = parse_fip(image[offset:offset + size]).get("nt-fw", b"")
+        check_fd(len(bl33), {"bl1_sha256": bl1_digest})
     except ChainError as exc:
         raise ReconstructionError(f"invalid BL33 FIP: {exc}") from exc
     # FW_VER_HEADER contains the 16-byte signature, revision and 64-byte version.
@@ -131,6 +137,7 @@ def validate_image_version(image: bytes, version: str) -> None:
     start = bl33.index(VERSION_MAGIC) + len(VERSION_MAGIC)
     require(bl33[start:start + 64] == version.encode("ascii").ljust(64, b"\x00"),
             f"full flash image UEFI version does not match {version}")
+    return len(bl33)
 
 
 def validate_bl1_report(report: dict, payload: bytes, catalog: dict, source: bytes, suffix: tuple[str, ...]) -> str:
@@ -207,7 +214,8 @@ def validate_source(report: dict, repo: Path, release: str, board: str, leaf: st
 
 
 def validate(output: Path, release: str, board: str, fixes: bool, experimental: bool,
-             cix_signed: bool = False, *, repo: Path = ROOT, source_sfh: bool = False) -> dict:
+             cix_signed: bool = False, *, repo: Path = ROOT, source_sfh: bool = False,
+             diagnostic: bool = False) -> dict:
     version_target = release.removesuffix("-checkpoint") if release == NATIVE_STMM_CHECKPOINT_TARGET else release
     match = RELEASE.fullmatch(version_target)
     require(match is not None, f"expected a canonical Unofficial release target, got {release!r}")
@@ -232,17 +240,17 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     require(image.stat().st_size == FLASH_SIZE, "full flash image is not exactly 8 MiB")
     image_bytes = image.read_bytes()
     require(len(image_bytes) == FLASH_SIZE, "full flash image size changed while reading")
-    validate_build_options(options, board, version, fixes, experimental)
+    validate_build_options(options, board, version, fixes, experimental, diagnostic)
     signature_path = ("src", "Build", board, leaf, FULL_IMAGE)
     catalog = load_catalog()
     bl1_digest = validate_bl1_report(read_report(bl1_report), extract_bl1(image_bytes, str(image)),
                                      catalog, selected_bl1(repo, match[2], cix_signed), signature_path)
-    validate_image_version(image_bytes, version)
+    fd_bytes = validate_image_version(image_bytes, version, bl1_digest)
     image_digest = hashlib.sha256(image_bytes).hexdigest()
     validate_chain_report(read_report(chain), image_digest, bl1_digest, cix_signed, signature_path)
     source = validate_source(read_report(producer), repo, release, board, leaf, image_digest, options)
     return {"image": str(image.relative_to(output)), "sha256": image_digest, "size": len(image_bytes),
-            "version": version, "bl1_sha256": bl1_digest, "firmware_chain_verified": True, **source}
+            "bl33_fd_bytes": fd_bytes, "version": version, "bl1_sha256": bl1_digest, "firmware_chain_verified": True, **source}
 
 
 def main() -> None:
@@ -252,10 +260,11 @@ def main() -> None:
     parser.add_argument("--board", choices=("O6", "O6N"), required=True)
     parser.add_argument("--fixes", choices=("true", "false"), required=True)
     parser.add_argument("--experimental", choices=("true", "false"), required=True)
+    parser.add_argument("--error-diagnostic", action="store_true")
     parser.add_argument("--cix-signed", action="store_true")
     args = parser.parse_args()
     receipt = validate(args.output, args.release, args.board, args.fixes == "true",
-                       args.experimental == "true", args.cix_signed)
+                       args.experimental == "true", args.cix_signed, diagnostic=args.error_diagnostic)
     print(json.dumps(receipt, sort_keys=True))
 
 

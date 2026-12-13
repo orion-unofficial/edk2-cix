@@ -92,11 +92,12 @@ class SourceBuildInputsTests(unittest.TestCase):
         validator = show_file(repo, ref, 'src/scripts/validate_firmware_chain.py')
         helper = show_file(repo, ref, 'src/scripts/build_cix_release_bootloader2.sh')
         keys = {name: show_file(repo, ref, f'{CIX_SIGNING_KEYS}/{name}') for name in CIX_KEY_SHA256}
-        self.assertEqual(chain_validator_problems(validator, keys, helper, current), [])
-        self.assertTrue(chain_validator_problems(validator + b'# drift', keys, helper, current))
-        self.assertTrue(chain_validator_problems(validator, keys, helper + b'# drift', current))
+        self.assertTrue(chain_validator_problems(validator, keys, helper, current))
+        self.assertEqual(chain_validator_problems(validator, keys, helper, current, archived=True), [])
+        self.assertTrue(chain_validator_problems(validator + b'# drift', keys, helper, current, archived=True))
+        self.assertTrue(chain_validator_problems(validator, keys, helper + b'# drift', current, archived=True))
         modern_helper = show_file(repo, 'source/unofficial/1.3/current', 'src/scripts/build_cix_release_bootloader2.sh')
-        self.assertTrue(chain_validator_problems(validator, keys, modern_helper, current))
+        self.assertTrue(chain_validator_problems(validator, keys, modern_helper, current, archived=True))
 
     def test_audit_verifies_the_selected_profile_against_its_actual_source(self):
         refs = ['source/unofficial/1.3/current', 'source/unofficial/1.2.4/edk2-stable202608']

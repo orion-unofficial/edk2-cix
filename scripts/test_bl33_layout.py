@@ -3,6 +3,8 @@
 
 import ast
 import copy
+import hashlib
+import struct
 import json
 from pathlib import Path
 import pathlib
@@ -10,7 +12,7 @@ import sys
 import tempfile
 import unittest
 
-from bl33_layout import limits, prepare, select
+from bl33_layout import BL2_2M, CIX_2M_BL1, RADXA_2M_BL1, limits, loader_limit, prepare, select
 from build_bl33 import build, required_size, resize_fdf
 from debug_build_policy import fd_size
 from firmware_chain import ChainError
@@ -31,6 +33,72 @@ class Bl33LayoutTests(unittest.TestCase):
         cls.root = Path(cls.temp.name)
         cls.fixture = SignedFirmwareFixture(cls.root / "package", payload=bytes(0x220000))
         (cls.fixture.package / "spi_flash_config_ota.json").write_bytes(vendor("1.3.1", "spi_flash_config_ota.json"))
+
+    def test_catalogued_ap_loaders_with_the_same_contract(self):
+        pinned = json.loads((ROOT / "config/bootloader1-payloads.json").read_text())
+        affected = set()
+        for row in pinned["payloads"]:
+            source = row["provenance"][0]
+            data = show_file(ROOT, source["commit"], source["path"])
+            self.assertEqual(hashlib.sha256(data).hexdigest(), row["sha256"])
+            count, = struct.unpack_from("<I", data, 0x9E8)
+            ap, = [record for record in struct.iter_unpack("<6I", data[0x9EC:0x9EC + 24 * count])
+                   if record[0] == 3]
+            start, length = ap[3:5]
+            self.assertLessEqual(start + length, len(data))
+            identical = hashlib.sha256(data[start:start + length]).hexdigest() == BL2_2M
+            self.assertEqual(loader_limit({"bl1_sha256": row["sha256"]}) == 0x200000, identical)
+            if identical:
+                affected.add(row["sha256"])
+        self.assertEqual(affected, {RADXA_2M_BL1, CIX_2M_BL1})
+
+    def test_legacy_loader_fd_limit_before_and_after_packaging(self):
+        for size in (0x200000, 0x201000, 0x20E000):
+            with self.subTest(size=size), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                fixture = SignedFirmwareFixture(root / "pkg", payload=bytes(size), version="1.2.4")
+                stage = root / "stage"
+                (stage / "Firmwares").mkdir(parents=True)
+                (stage / "Firmwares/bootloader3.img").write_bytes(fixture.uefi)
+                (fixture.package / "spi_flash_config_ota.json").write_bytes(
+                    vendor("1.2.4", "spi_flash_config_ota.json"))
+                self.assertGreater(len(fixture.uefi), size)
+                selected = dict(fixture.selected, allow_large_bl33=True)
+                self.assertEqual(limits(selected)["maximum_fd_size"], 0x200000)
+                self.assertEqual(limits(selected)["maximum_slot_size"], 0x402000)
+                for fn, args in ((prepare, (stage, fixture.package, True)),
+                                 (check_flash, (fixture.flash_fixture()[0], selected)),
+                                 (check_ota, (fixture.ota_fixture(), selected))):
+                    if size == 0x200000:
+                        fn(*args)
+                    else:
+                        with self.assertRaisesRegex(ChainError, "loader ceiling"):
+                            fn(*args)
+
+    def test_larger_control_and_cix_loader_on_same_board(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            control = SignedFirmwareFixture(Path(tmp), payload=bytes(0x220000), version="1.3.3")
+            check_flash(control.flash_fixture()[0], control.selected)
+            check_ota(control.ota_fixture(), control.selected)
+            selected = dict(control.selected, output_bl1_sha256=CIX_2M_BL1, allow_large_bl33=True)
+            self.assertEqual(limits(selected)["maximum_fd_size"], 0x200000)
+            with self.assertRaisesRegex(ChainError, "loader ceiling"):
+                check_ota(control.ota_fixture(), selected)
+            with self.assertRaisesRegex(ChainError, "loader ceiling"):
+                validate_uefi(control.uefi, selected)
+
+    def test_size_selection_rebuilds_padded_fdf_without_changing_features(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fdf = root / "O6.fdf"
+            original = source_fdf(ROOT, "source/unofficial/1.3.3/edk2-stable202611", "O6")
+            fdf.write_text(original)
+            for target in ("RELEASE", "DEBUG"):
+                self.assertEqual(build([sys.executable, "-c", "pass"], fdf, target, root, 0x200000), 0)
+                generated = (root / "bl33-sizing/O6-200000.fdf").read_text()
+                self.assertEqual(fd_size(generated, target), 0x200000)
+                self.assertEqual(generated.split("[FD.", 1)[1], original.split("[FD.", 1)[1])
+            self.assertEqual(fdf.read_text(), original)
 
     def test_actual_fip_boundary_and_consent(self):
         selected = self.fixture.selected
@@ -160,7 +228,7 @@ print('built')
             self.assertEqual(fdf.read_text(), text)
             attempts = json.loads((root / "bl33-sizing/attempts.json").read_text())
             self.assertEqual([row["fd_size"] for row in attempts], [0x1F4000, 0x202000])
-            with self.assertRaisesRegex(ValueError, "supported flash space"):
+            with self.assertRaisesRegex(ValueError, "selected loader"):
                 build([sys.executable, str(fake)], fdf, "RELEASE", root, 0x200000)
 
     def test_dependency_audit_preserves_dynamic_and_all_level_caveat(self):

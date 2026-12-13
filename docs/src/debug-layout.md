@@ -8,12 +8,26 @@ After compilation, an audit of the actual compiler dependency files warns about
 selected categories without labelled source diagnostics. It retains every bit.
 Dynamic/all-level logging and opaque vendor modules limit what that audit proves.
 
-The builder starts with the normal RELEASE FD capacity, including when measuring
-a full DEBUG build. A recognised outer compressed-FV overflow triggers a rebuild
+The builder starts with the smaller of the RELEASE FD capacity and the
+selected loader limit, including for DEBUG builds. A recognised outer compressed-FV overflow triggers a rebuild
 with a minimally larger, block-aligned FD. The generated FDF is private build
 state; vendor and overlay source files are never rewritten. Changing the size
 PCD can change compression, so retries remeasure rather than assume convergence.
 Compiler failures are not size retries. The signed FIP is the final size check.
+
+The signed Radxa BL1 package `92fe13e4aee7` and CIX 2026Q1 package
+`04be52c3a0df` contain the same AP loader (`d0b23a2e67a5`). For both,
+the loaded BL33 FD is limited to `0x200000` bytes. This includes CIX
+selection on a later board release. A larger padded FDF is rebuilt at the
+limit with the requested modules. Overflow stops the build. Neither
+`DEBUG_ALLOW_LARGE_IMAGE` nor a larger flash slot changes the loader limit.
+The same guard covers the signed payload, final image and OTA target.
+
+An O6 tester booted the 1.2.4 fixes image at `0x200000`. The verbose
+`0x20e000` image repeatedly failed in BL2 at image 5 with status -80.
+Readback matched both the loader and the entire signed BL33. Only bytes
+`0x3f8000–0x3f8001` changed, from `ff ff` to `02 9c`. Their meaning and
+the exact failure mechanism remain unknown. This ceiling is conservative.
 
 For the audited Radxa 1.3.1 loader and layout:
 
@@ -30,7 +44,7 @@ exactly 8 MiB. An opt-in small build still uses the original layout.
 
 There is a separate RAM bound: the FD loads at `0x84400000`, below the GOP
 framebuffer at `0x84800000`. Both the adaptive builder and chain validator limit
-the loaded FD to 4 MiB. FIP certificates count against flash space but are not
+the loaded FD to at most 4 MiB, subject to the loader ceiling. FIP certificates count against flash space but are not
 part of this loaded FD.
 
 The extension is pinned to the exact audited BL1 and original layout. Other

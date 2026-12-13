@@ -154,15 +154,16 @@ class FirmwareChainTests(unittest.TestCase):
 class SignedFirmwareFixture:
     """Real vendor payloads and a test-only UEFI signed by its delegated key."""
 
-    def __init__(self, package, *, payload=b"test-only UEFI executable bytes"):
+    def __init__(self, package, *, payload=b"test-only UEFI executable bytes", version="1.3.1"):
+        self.version = version
         self.package = Path(package)
         for name in ("Firmwares/bootloader1.img", "Firmwares/bootloader2.img", "certs/trusted_key_no.crt", "Keys/oem_privatekey.pem", "spi_flash_config_all.json"):
             path = self.package / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(vendor("1.3.1", name))
+            path.write_bytes(vendor(version, name))
         self.selected = packaging.reference(self.package, packaging.load_catalog())
         self.payload = payload
-        pub = chain.Certificate(vendor("1.3.1", "certs/trusted_key_no.crt")).extension("303")
+        pub = chain.Certificate(vendor(version, "certs/trusted_key_no.crt")).extension("303")
 
         def certificate(name, extensions):
             path = self.package / (name + ".der")
@@ -177,7 +178,7 @@ class SignedFirmwareFixture:
         counter = bytes.fromhex("020200df")
         digest_prefix = bytes.fromhex("3031300d060960864801650304020105000420")
         self.uefi_entries = {
-            "trusted-key-cert": vendor("1.3.1", "certs/trusted_key_no.crt"),
+            "trusted-key-cert": vendor(version, "certs/trusted_key_no.crt"),
             "nt-fw-key-cert": certificate("key", {"2": counter, "1101": pub}),
             "nt-fw-cert": certificate("content", {"2": counter, "1201": digest_prefix + hashlib.sha256(self.payload).digest(),
                                                   "1202": digest_prefix + bytes(32)}),
@@ -195,16 +196,17 @@ class SignedFirmwareFixture:
         self.uefi = bytes(fip + struct.pack("<16sQQQ", bytes(16), offset, 0, 0) + body)
 
     def flash_fixture(self):
-        payloads = {1: vendor("1.3.1", "Firmwares/bootloader1.img"),
-                    2: vendor("1.3.1", "Firmwares/bootloader2.img"), 7: self.uefi}
+        payloads = {1: vendor(self.version, "Firmwares/bootloader1.img"),
+                    2: vendor(self.version, "Firmwares/bootloader2.img"), 7: self.uefi}
         image = bytearray(8 * 1024 * 1024)
         slots = self.selected["flash_layout"]["entries"]
-        struct.pack_into("<4I", image, 0x100000, 0x55aa55aa, 1, len(slots), 0)
+        header = self.selected["flash_layout"]["header"]
+        struct.pack_into("<4I", image, header, 0x55aa55aa, 1, len(slots), 0)
         for index, (key, slot) in enumerate(slots.items()):
             kind = int(key)
             data = payloads.get(kind, b"fixture")
             address = slot["address"]
-            struct.pack_into("<4I", image, 0x100010 + 16 * index, kind, address, len(data), 0)
+            struct.pack_into("<4I", image, header + 16 * (index + 1), kind, address, len(data), 0)
             image[address:address + len(data)] = data
         return image, slots["7"]["address"] + len(self.uefi)
 

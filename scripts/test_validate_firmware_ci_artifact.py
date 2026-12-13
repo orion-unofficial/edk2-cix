@@ -29,7 +29,7 @@ class FirmwareEvidenceTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.output = Path(temporary.name) / "dist/build"
 
-    def fixture(self, *, fixes=False, experimental=False, cix=False, chain=True):
+    def fixture(self, *, fixes=False, experimental=False, cix=False, chain=True, fd_size=0):
         mode = "custom+fixes" if fixes else "custom"
         root = self.output / RELEASE / mode / BOARD / LEAF
         root.mkdir(parents=True)
@@ -42,6 +42,7 @@ class FirmwareEvidenceTests(unittest.TestCase):
         bl1 = evidence.selected_bl1(evidence.ROOT, "1.2.4", cix)
         digest = hashlib.sha256(bl1).hexdigest()
         bl33 = evidence.VERSION_MAGIC + version.encode("ascii").ljust(64, b"\0")
+        bl33 = bl33.ljust(fd_size, b"\0")
         fip = (struct.pack("<IIQ", 0xAA640001, 0, 0)
                + struct.pack("<16sQQQ", bytes.fromhex(UUIDS["nt-fw"]), 96, len(bl33), 0)
                + struct.pack("<16sQQQ", bytes(16), 96 + len(bl33), 0, 0) + bl33)
@@ -100,6 +101,11 @@ class FirmwareEvidenceTests(unittest.TestCase):
         self.assertTrue(receipt["firmware_chain_verified"])
         self.assertEqual(receipt["sha256"], hashlib.sha256(self.image.read_bytes()).hexdigest())
         self.assertEqual(receipt["render_commit"], self.render)
+
+    def test_image_receipt_cannot_waive_legacy_loader_limit(self):
+        self.fixture(fd_size=0x201000)
+        with self.assertRaisesRegex(ReconstructionError, "loader ceiling"):
+            self.validate()
 
     def test_requires_chain_for_every_build(self):
         self.fixture()
