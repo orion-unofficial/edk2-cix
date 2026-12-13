@@ -15,6 +15,9 @@
 #include "../../Include/RadxaSetupVar.h"
 #include "../../Include/ExperimentalConsoleModeSetupVar.h"
 #include "../../Include/ExperimentalPcieSrIovSetupVar.h"
+#if defined (ENABLE_FIRMWARE_FIXES) && FixedPcdGetBool (PcdOrionX86OpRomSetupEnable)
+#include <OrionX86OpRomSetup.h>
+#endif
 
 #define EXPERIMENTAL_DEVICE_POWER_CONTROL_FORM_ID  0x2400
 
@@ -41,6 +44,12 @@ formset
     attribute = EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_NON_VOLATILE,
     name      = OrionPcieSmmuV1,
     guid      = ORION_PCIE_SMMU_SETUP_GUID;
+#endif
+
+#if defined (ENABLE_FIRMWARE_FIXES) && FixedPcdGetBool (PcdOrionX86OpRomSetupEnable)
+  varstore ORION_X86_OPROM_DATA_V1,
+    name = OrionX86OpRomV1,
+    guid = ORION_X86_OPROM_SETUP_GUID;
 #endif
 
   efivarstore DT_ACPI_VARSTORE_DATA,
@@ -128,6 +137,16 @@ endif;
         option text   = STRING_TOKEN(STR_S0_AFTER_G3_STRING),        value = 1, flags = RESET_REQUIRED;
       endoneof;
     endif;
+
+#if defined (ENABLE_FIRMWARE_FIXES) && FixedPcdGetBool (PcdOrionX86OpRomSetupEnable)
+    oneof varid = OrionX86OpRomV1.Enable,
+      prompt = STRING_TOKEN(STR_ORION_X64_OPROM),
+      help   = STRING_TOKEN(STR_ORION_X64_OPROM_HELP),
+      flags  = NUMERIC_SIZE_1 | RESET_REQUIRED,
+      option text = STRING_TOKEN(STR_ENABLED),  value = 1, flags = DEFAULT | MANUFACTURING;
+      option text = STRING_TOKEN(STR_DISABLED), value = 0, flags = 0;
+    endoneof;
+#endif
 
 #if (EXPERIMENTAL_UEFI_SETTINGS_UI_ENABLE == TRUE)
     oneof varid   = PlatformSetupVar.RtcWakeup,
