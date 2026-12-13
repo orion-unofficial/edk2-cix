@@ -16,11 +16,19 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from orion_upstream_discovery import (
+    cix_publication,
+    github_history,
+    odp_adoption,
+    radxa_board_files,
+    radxa_supports_board,
+)
 from reconstruction_common import (
     ARM_REFS_MANIFEST,
     CIX_REFS_MANIFEST,
     EDK2_REFS_MANIFEST,
     RADXA_REFS_MANIFEST,
+    RADXA_SOURCE_RE,
     ReconstructionError,
     available_radxa_releases,
     configured_remote_url,
@@ -50,8 +58,8 @@ Optional variables:
       strict: fail any stale or unavailable non-advisory check
       Default: policy
   UPSTREAM_VERSION_ONLY=<id[,id...]>
-      Limit checks to the named source IDs, or to source:release/source:commits
-      comparison IDs.
+      Limit checks to the named source IDs or source:release, source:commits,
+      and source:discovery comparison IDs.
   UPSTREAM_VERSION_FORMAT=text|github|json
       Output format. github emits workflow annotations and, when available,
       writes a GitHub job summary table.
@@ -61,14 +69,16 @@ Optional variables:
   V=0|1
       Show remote-query progress and ref counts.
 
-Each configured source or tooling pin can report two independent signals:
+A source or tooling pin can report these independent signals:
   release
       Whether a newer release tag or release-labelled commit exists than the
       recorded source branch.
   commits
       Whether the tracked upstream branch head differs from the recorded source
-      branch. This is usually advisory because unreleased commits are less
-      significant than tagged releases.
+      branch. Branch-head drift usually requires advisory review.
+  discovery
+      Advisory published candidates, board source coverage or downstream
+      adoption observed independently from production baselines.
 """
 
 
@@ -244,6 +254,20 @@ def local_radxa_release(repo: Path) -> LocalState:
     return LocalState(label=release, version=release, object_id=str(upstream_ref) if upstream_ref else None)
 
 
+def local_radxa_board_release(repo: Path, board: str) -> LocalState:
+    by_release: dict[str, list[dict[str, Any]]] = {}
+    for record in ref_manifest_records(repo, RADXA_REFS_MANIFEST):
+        match = RADXA_SOURCE_RE.fullmatch(record["ref"])
+        if match and record.get("upstream_ref"):
+            by_release.setdefault(match["radxa"], []).append(record)
+    paths = ["src/edk2-platforms/" + name for name in radxa_board_files(board)]
+    for release in reversed(available_radxa_releases(repo)):
+        for record in by_release.get(release, []):
+            if all(show_file(repo, record["ref"], name, check=False) for name in paths):
+                return LocalState(f"{board} {release}", release, record["upstream_ref"])
+    raise ReconstructionError(f"no retained Radxa release with upstream provenance and board files for {board}")
+
+
 def local_cix_component(repo: Path, component: str) -> LocalState:
     records = [
         record
@@ -336,6 +360,10 @@ def local_state(repo: Path, check: dict[str, Any]) -> LocalState:
         state = local_arm_release(repo, str(local["component"]))
     elif local_type == "radxa-release":
         state = local_radxa_release(repo)
+    elif local_type == "radxa-board-release":
+        state = local_radxa_board_release(repo, str(local["board"]))
+    elif local_type == "discovery":
+        state = LocalState(label=str(local["label"]))
     elif local_type == "radxa-gitlink":
         release = local_radxa_release(repo)
         vendor, = (r for r in ref_manifest_records(repo, RADXA_REFS_MANIFEST)
@@ -365,10 +393,10 @@ def local_state(repo: Path, check: dict[str, Any]) -> LocalState:
     return state
 
 
-def latest_remote_tag(refs: list[RemoteRef], pattern: str) -> LocalState | None:
+def remote_tags(refs: list[RemoteRef], pattern: str) -> list[LocalState]:
     regex = re.compile(pattern)
     peeled = {item.ref[:-3]: item.oid for item in refs if item.ref.endswith("^{}")}
-    candidates: list[tuple[tuple[Any, ...], str, str, str]] = []
+    candidates: list[LocalState] = []
     for item in refs:
         if item.ref.endswith("^{}"):
             continue
@@ -378,11 +406,16 @@ def latest_remote_tag(refs: list[RemoteRef], pattern: str) -> LocalState | None:
         version = match.group("version")
         oid = peeled.get(item.ref, item.oid)
         label = ref_basename(item.ref)
-        candidates.append((version_key(version), version, label, oid))
-    if not candidates:
-        return None
-    _key, version, label, oid = sorted(candidates)[-1]
-    return LocalState(label=label, version=version, object_id=oid)
+        candidates.append(LocalState(label, version, oid))
+    return sorted(
+        candidates,
+        key=lambda item: (version_key(item.version or ""), item.version, item.label, item.object_id),
+        reverse=True,
+    )
+
+
+def latest_remote_tag(refs: list[RemoteRef], pattern: str) -> LocalState | None:
+    return next(iter(remote_tags(refs, pattern)), None)
 
 
 def stable_tag_differences(recorded: dict[str, str], refs: list[RemoteRef]) -> list[str]:
@@ -470,7 +503,7 @@ def validate_remote_monitoring(repo: Path, checks: list[dict[str, Any]]) -> None
     remotes = load_json(repo, "config/remotes.json").get("remotes", {})
     if not isinstance(remotes, dict):
         raise ReconstructionError("config/remotes.json: remotes must be an object")
-    monitored = {str(item["remote"]) for check in checks for _kind, item in comparison_items(check)}
+    monitored = {key for check in checks for key in nested_remote_keys(check)}
     required = {
         key
         for key, entry in remotes.items()
@@ -575,7 +608,10 @@ def detached_release_subject(
         url = configured_remote_url(repo, remote_key=remote_key)
         with tempfile.TemporaryDirectory(prefix=f"upstream-release-{remote_key}-") as tmp:
             run(["git", "init", "--quiet", tmp])
-            result = run(["git", "-C", tmp, "fetch", "--quiet", "--depth", "1", url, oid], check=False)
+            result = run(
+                ["git", "-C", tmp, "fetch", "--quiet", "--filter=blob:none", "--depth", "1", url, oid],
+                check=False,
+            )
             if result.returncode != 0:
                 detail = (result.stderr or result.stdout or "").strip()
                 raise ReconstructionError(f"{remote_key}: exact release {oid} unavailable from upstream: {detail}")
@@ -764,12 +800,12 @@ def compare_head(local: LocalState, remote: LocalState) -> tuple[str, str]:
 def advisory_branch_head_detail(comparison_id: str, local: LocalState, remote: LocalState) -> str:
     if comparison_id == "radxa:commits":
         return (
-            f"upstream {remote.label} has commits beyond the latest recorded Radxa "
+            f"upstream {remote.label} differs from the latest recorded Radxa "
             f"release {local.label}; remote head is {remote.object_id}, "
             f"local release tag records {local.object_id}"
         )
     return (
-        f"upstream {remote.label} has unreleased commits beyond the recorded local "
+        f"upstream {remote.label} differs from the recorded local "
         f"source {local.label}; remote head is {remote.object_id}, "
         f"local records {local.object_id}"
     )
@@ -793,7 +829,8 @@ def comparison_items(check: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
         return [(label, merged)]
 
     items: list[tuple[str, dict[str, Any]]] = []
-    for label, default_kind in (("release", "latest_tag"), ("commits", "branch_head")):
+    groups = (("release", "latest_tag"), ("commits", "branch_head"), ("discovery", "cix_publication"))
+    for label, default_kind in groups:
         item = check.get(label)
         if item is None:
             continue
@@ -802,7 +839,7 @@ def comparison_items(check: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
         merged = {
             key: value
             for key, value in check.items()
-            if key not in {"id", "release", "commits"}
+            if key not in {"id", "release", "commits", "discovery"}
         }
         merged.update(item)
         merged.setdefault("kind", default_kind)
@@ -823,21 +860,45 @@ def evaluate_comparison(
     comparison_id = str(comparison.get("comparison_id", f"{check_id}:{kind_label}"))
     description = str(comparison.get("description", check.get("description", comparison_id)))
     mode = str(comparison.get("mode", check.get("mode", "advisory")))
-    local = local_state(repo, comparison)
+    local = LocalState("<unavailable>")
     remote_key = str(comparison["remote"])
     kind = comparison.get("kind")
     if kind not in {
         "branch_head",
+        "cix_publication",
         "date_coupled_commit",
         "docker_latest_tag",
         "latest_tag",
+        "odp_adoption",
+        "radxa_board",
         "release_subject",
     }:
         raise ReconstructionError(f"{comparison_id}: unsupported version-check kind: {kind}")
     try:
-        if kind == "latest_tag":
+        local = local_state(repo, comparison)
+        if kind == "cix_publication":
+            status, label, detail = cix_publication(repo, comparison, local.label)
+            remote = LocalState(label)
+        elif kind == "odp_adoption":
+            status, label, detail = odp_adoption(repo, comparison)
+            remote = LocalState(label)
+        elif kind == "radxa_board":
+            board = comparison["local"]["board"]
             refs = ls_remote(repo, remote_key, snapshot, verbose, "refs/tags/*")
-            remote = latest_remote_tag(refs, str(comparison["tag_pattern"]))
+            candidates = remote_tags(refs, str(comparison["tag_pattern"]))
+            remote = next((
+                tag for tag in candidates if radxa_supports_board(
+                    repo, remote_key, comparison["platforms_remote"], tag.object_id or "", board
+                )
+            ), None)
+            if remote is None:
+                raise ReconstructionError(f"{remote_key}: no matching tag with complete {board} source files")
+            status, detail = compare_tag(local, remote)
+            detail += f"; {board} DSC/FDF verified in the tagged Platforms gitlink; tag commit {remote.object_id}"
+        elif kind == "latest_tag":
+            refs = ls_remote(repo, remote_key, snapshot, verbose, "refs/tags/*")
+            candidates = remote_tags(refs, str(comparison["tag_pattern"]))
+            remote = next(iter(candidates), None)
             if remote is None:
                 return UpstreamVersionResult(
                     check_id,
@@ -851,6 +912,14 @@ def evaluate_comparison(
                     "remote has no matching tags",
                 )
             status, detail = compare_tag(local, remote)
+            if comparison.get("verify_recorded_tag"):
+                recorded = next((tag for tag in candidates if tag.label == local.label), None)
+                if recorded is None:
+                    status, detail = "unavailable", f"recorded tag {local.label} disappeared upstream"
+                elif not local.object_id or recorded.object_id != local.object_id:
+                    status, detail = "changed", (
+                        f"recorded tag {local.label} points at {recorded.object_id}, local records {local.object_id}"
+                    )
             if comparison.get("check_stable_inventory"):
                 releases = load_json(repo, f"config/{EDK2_REFS_MANIFEST}")["releases"]
                 recorded = {r["edk2_ref"]: r["components"]["edk2"]["object_id"] for r in releases}
@@ -875,7 +944,7 @@ def evaluate_comparison(
                 )
             status, detail = compare_head(local, remote)
             if status == "stale" and mode == "advisory":
-                status = "unreleased"
+                status = "head-drift"
                 detail = advisory_branch_head_detail(comparison_id, local, remote)
         elif kind == "date_coupled_commit":
             local_config = comparison.get("local", {})
@@ -904,15 +973,23 @@ def evaluate_comparison(
             status, detail = compare_object(local, remote, "date-coupled upstream commit")
         elif kind == "release_subject":
             pattern = str(comparison["subject_pattern"])
-            remote = latest_remote_subject(
-                repo,
-                remote_key,
-                str(comparison["ref"]),
-                pattern,
-                int(comparison.get("scan_depth", 64)),
-                snapshot,
-                verbose,
-            )
+            ref = str(comparison["ref"])
+            if comparison.get("github_history") and remote_key not in snapshot:
+                history = github_history(repo, remote_key, ref)
+                hint = re.compile(comparison["production_hint_pattern"], re.I)
+                remote = None
+                for oid, subject in history:
+                    if re.fullmatch(pattern, subject):
+                        if sum(entry_subject == subject for _oid, entry_subject in history) != 1:
+                            raise ReconstructionError(f"{remote_key}: duplicate production release subject {subject!r}")
+                        remote = LocalState(subject, object_id=oid)
+                        break
+                    if hint.fullmatch(subject):
+                        raise ReconstructionError(f"{remote_key}: unrecognised production release marker {subject!r}")
+            else:
+                remote = latest_remote_subject(
+                    repo, remote_key, ref, pattern, int(comparison.get("scan_depth", 64)), snapshot, verbose
+                )
             detached = comparison.get("detached_release", {})
             if remote is None and detached and detached["object_id"] == local.object_id:
                 remote = detached_release_subject(repo, remote_key, local, pattern, snapshot)
@@ -926,7 +1003,8 @@ def evaluate_comparison(
                         "detached-baseline",
                         local.label,
                         f"{remote.label} ({remote.object_id})",
-                        f"No release marker on {comparison['ref']}. Exact pinned release verified upstream. {detached['reason']}",
+                        f"No matching {comparison.get('production_baseline', 'production')} release marker on {ref}. "
+                        f"Exact pinned release verified upstream. {detached['reason']}",
                     )
             if remote is None:
                 return UpstreamVersionResult(
@@ -941,6 +1019,9 @@ def evaluate_comparison(
                     "remote has no matching release subject",
                 )
             status, detail = compare_object(local, remote, "release commit")
+            if status == "current" and comparison.get("production_baseline"):
+                detail = f"recorded {comparison['production_baseline']} baseline matches; published candidates checked separately"
+            remote.label = f"{remote.label} ({remote.object_id})"
         elif kind == "docker_latest_tag":
             remote = remote_docker_latest_tag(
                 repo,
@@ -996,7 +1077,7 @@ def evaluate_comparison(
 
 
 def should_fail(result: UpstreamVersionResult, mode: str) -> bool:
-    if result.status in {"current", "ahead", "unreleased", "detached-baseline"}:
+    if result.status in {"current", "ahead", "head-drift", "detached-baseline", "adopted"}:
         return False
     if mode == "advisory" or result.mode == "advisory":
         return False
@@ -1013,13 +1094,23 @@ def markdown_escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace("|", "\\|").replace("\r\n", "\n").replace("\n", "<br>")
 
 
-def write_github_summary(results: list[UpstreamVersionResult], path: str | Path) -> None:
+def write_github_summary(results: list[UpstreamVersionResult], path: str | Path, mode: str = "policy") -> None:
     lines = ["## Upstream Version Check", ""]
     if not results:
         lines.append("No upstream version checks were selected.")
     else:
+        mandatory = [result for result in results if result.mode == "strict"]
+        if mode == "advisory" or not mandatory:
+            lines.append("No mandatory checks enforced for this selection.")
+        else:
+            count = sum(should_fail(result, mode) for result in mandatory)
+            lines.append(f"Mandatory checks ({len(mandatory)}) with failures: {count}.")
+        incomplete = {"unavailable", "unknown", "unknown-release", "history-unverified", "adoption-unverified"}
+        if any(result.status in incomplete for result in results if result.mode == "advisory"):
+            lines.append("Advisory coverage is incomplete. Review unresolved rows even if the mandatory gate passes.")
         lines.extend(
             [
+                "",
                 "| Source | Check | Status | Policy | Local | Remote | Detail |",
                 "| --- | --- | --- | --- | --- | --- | --- |",
             ]
@@ -1059,17 +1150,18 @@ def print_text(results: list[UpstreamVersionResult]) -> None:
         print(f"    detail: {result.detail}")
 
 
-def print_github(results: list[UpstreamVersionResult]) -> None:
+def print_github(results: list[UpstreamVersionResult], mode: str) -> None:
     print_text(results)
     summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_path:
-        write_github_summary(results, summary_path)
+        write_github_summary(results, summary_path, mode)
     for result in results:
-        if result.status in {"current", "ahead"}:
+        if result.status in {"current", "ahead", "adopted"}:
             continue
         title = github_escape(f"{result.check_id}: {result.status}")
         message = github_escape(f"{result.description}: {result.detail} (local {result.local}, remote {result.remote})")
-        print(f"::warning title={title}::{message}")
+        level = "error" if should_fail(result, mode) else "warning"
+        print(f"::{level} title={title}::{message}")
 
 
 def main() -> None:
@@ -1087,24 +1179,27 @@ def main() -> None:
         raise ReconstructionError("config/upstream-versions.json checks must be objects")
     validate_remote_monitoring(repo, checks)
 
-    results = []
-    for check in checks:
-        for kind_label, comparison in comparison_items(check):
-            check_id = str(check.get("id", ""))
-            comparison_id = str(comparison.get("comparison_id", f"{check_id}:{kind_label}"))
-            if selected and check_id not in selected and comparison_id not in selected:
-                continue
-            results.append(evaluate_comparison(repo, check, kind_label, comparison, snapshot, verbose))
+    comparisons = [(check, label, item) for check in checks for label, item in comparison_items(check)]
+    available = {check["id"] for check in checks} | {item["comparison_id"] for _check, _label, item in comparisons}
+    unknown = selected - available
+    if unknown:
+        raise ReconstructionError("unknown upstream version selection: " + ", ".join(sorted(unknown)))
+    results = [
+        evaluate_comparison(repo, check, label, item, snapshot, verbose)
+        for check, label, item in comparisons
+        if not selected or check["id"] in selected or item["comparison_id"] in selected
+    ]
 
     if args.format == "json":
         print(json.dumps([result.__dict__ for result in results], indent=2, sort_keys=True))
     elif args.format == "github":
-        print_github(results)
+        print_github(results, args.mode)
     else:
         print_text(results)
 
     failing = [result for result in results if should_fail(result, args.mode)]
-    print(f"checked upstream versions in {format_duration(time.monotonic() - started)}")
+    if args.format != "json":
+        print(f"checked upstream versions in {format_duration(time.monotonic() - started)}")
     if failing:
         summary = "\n".join(f"- {result.check_id}: {result.detail}" for result in failing)
         raise ReconstructionError(f"upstream version check failed in {args.mode} mode:\n{summary}")

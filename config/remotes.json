@@ -35,6 +35,18 @@
       "url": "https://github.com/cixtech/cix_opensource__release__edk2-non-osi.git",
       "vendor": "cix"
     },
+    "cix-edk2-platforms-release": {
+      "component": "edk2-platforms",
+      "type": "vendor-component",
+      "url": "https://github.com/cixtech/cix_opensource__release__edk2-platforms.git",
+      "vendor": "cix"
+    },
+    "cix-edk2-release": {
+      "component": "edk2",
+      "type": "vendor-component",
+      "url": "https://github.com/cixtech/cix_opensource__release__edk2.git",
+      "vendor": "cix"
+    },
     "cix-op-tee": {
       "component": "op-tee",
       "type": "vendor-component",
@@ -110,6 +122,11 @@
       "component": "nix",
       "type": "container-base",
       "url": "https://github.com/NixOS/nix.git"
+    },
+    "odp-orion-o6": {
+      "type": "vendor-superproject",
+      "url": "https://github.com/OpenDevicePartnership/odp-platform-radxa-orion-o6.git",
+      "vendor": "odp"
     },
     "radxa-edk2": {
       "component": "edk2",

@@ -12,11 +12,13 @@ on:
       - 'config/remotes.json'
       - 'config/upstream-versions.json'
       - 'scripts/check_upstream_versions.py'
+      - 'scripts/orion_upstream_discovery.py'
       - 'scripts/ensure_act.sh'
       - 'scripts/ensure_iasl.sh'
       - 'scripts/run_github_actions_with_act.sh'
       - 'scripts/reconstruction_common.py'
       - 'scripts/test_check_upstream_versions.py'
+      - 'scripts/test_upstream_monitoring.py'
       - 'scripts/test_support.py'
       - 'docs/scripts/docs-workflow.Dockerfile'
   pull_request:
@@ -29,11 +31,13 @@ on:
       - 'config/remotes.json'
       - 'config/upstream-versions.json'
       - 'scripts/check_upstream_versions.py'
+      - 'scripts/orion_upstream_discovery.py'
       - 'scripts/ensure_act.sh'
       - 'scripts/ensure_iasl.sh'
       - 'scripts/run_github_actions_with_act.sh'
       - 'scripts/reconstruction_common.py'
       - 'scripts/test_check_upstream_versions.py'
+      - 'scripts/test_upstream_monitoring.py'
       - 'scripts/test_support.py'
       - 'docs/scripts/docs-workflow.Dockerfile'
   schedule:
@@ -84,8 +88,12 @@ jobs:
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
 
+      - name: Test upstream monitoring
+        run: python3 -m unittest discover -s scripts -p 'test_*upstream*.py'
+
       - name: Check upstream versions
         env:
+          GH_TOKEN: ${{ github.token }}
           UPSTREAM_VERSION_FORMAT: github
           UPSTREAM_VERSION_MODE: ${{ inputs.mode || 'policy' }}
           UPSTREAM_VERSION_ONLY: ${{ inputs.only || '' }}

@@ -66,11 +66,11 @@
       "release": {
         "description": "Latest Radxa edk2-cix release tag",
         "local": {
-          "compare_object": false,
           "type": "radxa-release"
         },
         "mode": "strict",
-        "tag_pattern": "^refs/tags/(?P<version>\\d+\\.\\d+\\.\\d+(?:-\\d+)?)$"
+        "tag_pattern": "^refs/tags/(?P<version>\\d+\\.\\d+\\.\\d+(?:-\\d+)?)$",
+        "verify_recorded_tag": true
       },
       "commits": {
         "description": "Radxa edk2-cix main branch head",
@@ -79,6 +79,36 @@
         },
         "mode": "advisory",
         "ref": "refs/heads/main"
+      }
+    },
+    {
+      "description": "Radxa Orion O6 tagged firmware source",
+      "id": "radxa-o6",
+      "remote": "radxa-edk2-cix",
+      "local": {
+        "board": "O6",
+        "type": "radxa-board-release"
+      },
+      "discovery": {
+        "kind": "radxa_board",
+        "mode": "advisory",
+        "platforms_remote": "radxa-edk2-platforms",
+        "tag_pattern": "^refs/tags/(?P<version>\\d+\\.\\d+\\.\\d+(?:-\\d+)?)$"
+      }
+    },
+    {
+      "description": "Radxa Orion O6N tagged firmware source",
+      "id": "radxa-o6n",
+      "remote": "radxa-edk2-cix",
+      "local": {
+        "board": "O6N",
+        "type": "radxa-board-release"
+      },
+      "discovery": {
+        "kind": "radxa_board",
+        "mode": "advisory",
+        "platforms_remote": "radxa-edk2-platforms",
+        "tag_pattern": "^refs/tags/(?P<version>\\d+\\.\\d+\\.\\d+(?:-\\d+)?)$"
       }
     },
     {
@@ -93,18 +123,42 @@
         "description": "Latest CIX bios community release commit",
         "detached_release": {
           "object_id": "90f39f4469d39b3cd135ca8c5ae6400aca75b292",
-          "reason": "CIX replaced the advertised development history. Keep monitoring it for release markers and retain the Community BIOS compatibility baseline until a successor is reviewed."
+          "reason": "CIX replaced the advertised history. The Community BIOS compatibility baseline remains pinned; published candidates are checked separately."
         },
         "kind": "release_subject",
         "mode": "strict",
         "ref": "refs/heads/cix_p1_dev",
-        "scan_depth": 64,
-        "subject_pattern": "^CIX P1 BIOS Community V(?P<version>\\d+(?:\\.\\d+)*) base on O6 Ecosystem Board$"
+        "subject_pattern": "^CIX P1 BIOS Community V(?P<version>\\d+(?:\\.\\d+)*) base on O6 Ecosystem Board$",
+        "github_history": true,
+        "production_baseline": "Community BIOS",
+        "production_hint_pattern": "CIX P1 BIOS Community\\b.*"
       },
       "commits": {
+        "description": "Published CIX BIOS candidates and their component gitlinks",
         "mode": "advisory",
+        "kind": "cix_publication",
         "ref": "refs/heads/cix_p1_dev",
-        "description": "Current CIX BIOS development and release-candidate head"
+        "observed_release": {
+          "object_id": "7799770553c018cf4c6c6e34be4fca6245361583",
+          "subject": "CIX P1 BIOS 2026Q3 RC2.3 RELEASE"
+        },
+        "components": {
+          "edk2": {
+            "object_id": "9212cf3996ef8d134e8af38e5ab2c78a52d7b65c",
+            "previous": "9212cf3996ef8d134e8af38e5ab2c78a52d7b65c",
+            "remote": "cix-edk2-release"
+          },
+          "edk2-platforms": {
+            "object_id": "e5cb70f632756654672c66e0c2628d501feffa2c",
+            "previous": "62bf75956660f617396d263e5b4dbd074b15c344",
+            "remote": "cix-edk2-platforms-release"
+          },
+          "edk2-non-osi": {
+            "object_id": "e725a1d3fed47cdc7656d1cb4d77120951ce2eb5",
+            "previous": "63b2454246d2e849bd3034b65614b5bedf68cf5d",
+            "remote": "cix-edk2-non-osi-release"
+          }
+        }
       }
     },
     {
@@ -116,12 +170,60 @@
       },
       "remote": "cix-edk2-non-osi-release",
       "release": {
-        "description": "Latest CIX bootloader1 release commit",
+        "description": "Latest CIX bootloader1 GA release commit",
         "kind": "release_subject",
         "mode": "strict",
         "ref": "refs/heads/cix_p1_dev",
-        "scan_depth": 128,
-        "subject_pattern": "^(?:CIX )?P1 GA .*(?: \\[COMMUNITY\\])? RELEASE$"
+        "subject_pattern": "^(?:Milestone: )?(?:CIX )?P1 GA 20\\d\\dQ[1-4](?: \\[COMMUNITY\\])? RELEASE$",
+        "production_baseline": "bootloader1 GA",
+        "github_history": true,
+        "production_hint_pattern": "(?:Milestone: )?(?:CIX )?P1 (?:(?:GA\\b.*)|(?:20\\d\\dQ[1-4]\\b.*\\bGA\\b.*))"
+      },
+      "discovery": {
+        "description": "Published CIX bootloader1 payload candidates",
+        "kind": "cix_publication",
+        "mode": "advisory",
+        "observed_release": {
+          "object_id": "e725a1d3fed47cdc7656d1cb4d77120951ce2eb5",
+          "subject": "CIX P1 2026Q3 RC2.3 RELEASE"
+        },
+        "ref": "refs/heads/cix_p1_dev",
+        "previous_release": {
+          "object_id": "63b2454246d2e849bd3034b65614b5bedf68cf5d",
+          "subject": "CIX P1 2026Q2 RC4 RELEASE"
+        }
+      }
+    },
+    {
+      "description": "ODP Orion O6 main adoption of the public CIX BIOS bundle",
+      "id": "odp-o6",
+      "remote": "odp-orion-o6",
+      "local": {
+        "label": "ODP PR #108 reference",
+        "type": "discovery"
+      },
+      "discovery": {
+        "kind": "odp_adoption",
+        "mode": "advisory",
+        "ref": "refs/heads/main",
+        "pull_request": 108,
+        "merge_commit": "51cb53cfae3de54e85c8e9f563866641ce999437",
+        "bios_remote": "cix-bios",
+        "bios_ref": "refs/heads/cix_p1_dev",
+        "bios_observed_release": {
+          "object_id": "7799770553c018cf4c6c6e34be4fca6245361583",
+          "subject": "CIX P1 BIOS 2026Q3 RC2.3 RELEASE"
+        },
+        "components": {
+          "edk2": "bootchain/modules/uefi/edk2",
+          "edk2-platforms": "common/cix-edk2-platforms",
+          "edk2-non-osi": "common/cix-edk2-non-osi"
+        },
+        "adopted_components": {
+          "edk2": "9212cf3996ef8d134e8af38e5ab2c78a52d7b65c",
+          "edk2-platforms": "e5cb70f632756654672c66e0c2628d501feffa2c",
+          "edk2-non-osi": "e725a1d3fed47cdc7656d1cb4d77120951ce2eb5"
+        }
       }
     },
     {

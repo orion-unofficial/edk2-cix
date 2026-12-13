@@ -126,13 +126,13 @@ def test_advisory_branch_head_drift_is_non_fatal_in_strict_mode() -> None:
     require(should_fail(strict_result, "strict"), "strict branch-head drift should still fail strict mode")
 
 
-def test_radxa_branch_head_detail_names_unreleased_commits() -> None:
+def test_radxa_branch_head_detail_reports_different_tips() -> None:
     detail = advisory_branch_head_detail(
         "radxa:commits",
         LocalState(label="1.2.4", object_id="tag-commit"),
         LocalState(label="refs/heads/main", object_id="main-commit"),
     )
-    require("commits beyond the latest recorded Radxa release 1.2.4" in detail, "expected unreleased Radxa wording")
+    require("differs from the latest recorded Radxa release 1.2.4" in detail, "expected neutral Radxa wording")
     require("main-commit" in detail and "tag-commit" in detail, "expected both remote and local objects in detail")
 
 
@@ -356,7 +356,7 @@ def main() -> None:
     test_compare_tag_statuses()
     test_compare_head_statuses()
     test_advisory_branch_head_drift_is_non_fatal_in_strict_mode()
-    test_radxa_branch_head_detail_names_unreleased_commits()
+    test_radxa_branch_head_detail_reports_different_tips()
     test_grouped_comparison_items()
     test_grouped_release_subject_comparison_items()
     test_latest_remote_subject_snapshot()

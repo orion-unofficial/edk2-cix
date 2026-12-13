@@ -1227,27 +1227,33 @@ Non-OSI companions, Radxa, CIX BIOS, bootloader1, TF-A and OP-TEE forks, Arm
 TF-A and OP-TEE, and Microsoft Secure Boot payloads. Tooling checks cover the
 pinned Actions, `act`, runner image, Nix, and documentation tools.
 
-Each source reports release freshness separately from branch-head commit drift.
-Most sources use tags for releases; CIX sources that publish release-labelled
-commits instead are matched by commit subject. EDK2 Platforms and Non-OSI use a
-strict date-coupled rule: their selected commit must be the latest upstream
-commit at or before the matching EDK2 stable-tag timestamp. Release drift and
-immutable/date-coupled selection drift are strict. Floating development heads
-are advisory because unreleased commits may be noisy or transient.
+Release freshness is separate from branch-head drift. EDK2 Platforms and
+Non-OSI retain their strict date-coupled selection rule. The Radxa package
+release gate compares the upstream tag commit with the retained source
+provenance. Separate O6 and O6N advisory rows identify the latest tag
+whose pinned Platforms tree contains the board's DSC and FDF. Those rows
+describe source availability. Published package contents and hardware
+qualification have separate evidence.
+
+CIX Community BIOS and bootloader1 GA remain mandatory compatibility checks.
+If the advertised BIOS branch lacks a Community marker, the exact Community
+commit must still be available from CIX with its recorded versioned subject.
+The summary reports this as a detached baseline. The bootloader1 GA check
+continues to compare the GA series independently.
+
+The CIX candidate rows follow the advertised history and compare recognised
+release subjects with an observed reference. They verify the BIOS bundle's
+gitlinks against the advertised component histories. Q3 RC2.3 is a published
+candidate. Its EDK2 commit still carries the Q2 RC4 label, while Platforms and
+Non-OSI advanced. The ODP O6 advisory verifies PR #108 and compares the
+current main branch's gitlinks with the advertised CIX bundle. A changed,
+unclassified or inaccessible publication requires review. The live history scan
+is bounded to 100 commits per branch. If the observed reference falls outside
+that window, the check reports unverified history.
 
 The Arm TF-A and OP-TEE releases embedded in the CIX bundle are intentional
-vendor baselines rather than freely replaceable tool pins. Their newer upstream
-releases remain visible as advisories until a separately qualified CIX port is
-available.
-
-The CIX BIOS Community V1.2 pin remains an intentional compatibility baseline.
-If the advertised CIX branch has no matching release marker, the check fetches
-the configured exact commit from CIX and verifies its original versioned
-subject. This reports a detached baseline warning. A newly advertised matching
-release is still compared under strict policy, and failure to verify the exact
-baseline still fails the check. Development release candidates and unavailable
-CIX fork heads remain visible independently. Historical Radxa replay pins
-continue to identify their original release inputs.
+vendor baselines. Newer upstream releases remain advisory until a separately
+qualified CIX port is available.
 
 The same checker also reports advisory freshness for local build infrastructure
 pins such as the repo-managed `act` version, pinned GitHub Actions major
@@ -1255,10 +1261,11 @@ versions, the tagged local `act` runner container image, and the documentation
 workflow's Nix base image. The scheduled GitHub Actions workflow
 runs in `policy` mode and publishes a summary table. In that mode, stale
 checks marked `strict` in `config/upstream-versions.json` fail the workflow,
-while advisory checks report warnings without failing. Use
+while advisory checks report warnings without failing. The summary flags
+incomplete advisory coverage separately from the mandatory check result. Use
 `UPSTREAM_VERSION_MODE=strict` when you want stale non-advisory source or
-tooling pins to fail while advisory branch-head drift, such as unreleased
-commits on an upstream `main` branch, still reports without failing.
+tooling pins to fail while advisory branch-head drift still reports without
+failing.
 
 To try GitHub Actions locally with `act`:
 
