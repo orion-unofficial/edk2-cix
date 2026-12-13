@@ -742,13 +742,17 @@ int main(void)
                          flags=('-I', str(SOURCE / 'core/include'),
                                 '-isystem', str(SOURCE / 'core/arch/arm/include')))
 
-    def test_communication_abort_destroys_context_and_reopen_loads_clean_state(self):
+    def session_fixture(self, *, normal=False):
         manager = (SOURCE / 'core/kernel/tee_ta_manager.c').read_text()
         retained = 'static void release_ta_ctx(' in manager
+        if normal:
+            self.assertTrue(retained, 'normal lifecycle requires the maintained session manager')
         if retained:
             stmm = (SOURCE / 'core/arch/arm/kernel/stmm_sp.c').read_text()
             self.assertIn('.release_state = stmm_release_state,', stmm)
         code = '#define RETAINED_CONTEXT 1\n' if retained else ''
+        if normal:
+            code += '#define NORMAL_SESSION 1\n'
         code += r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -762,6 +766,9 @@ typedef uintptr_t vaddr_t;
 typedef unsigned TEE_Identity;
 #define ARM64
 #define __maybe_unused __attribute__((unused))
+#ifndef __unused
+#define __unused __attribute__((unused))
+#endif
 #define TEE_SUCCESS 0
 #define TEE_ERROR_TARGET_DEAD 1
 #define TEE_ERROR_BAD_PARAMETERS 2
@@ -771,10 +778,16 @@ typedef unsigned TEE_Identity;
 #define TEE_ERROR_BUSY 6
 #define TEE_ORIGIN_TEE 7
 #define TEE_ERROR_SHORT_BUFFER 9
-#define PTA_STMM_CMD_COMMUNICATE 8
+#include <pta_stmm.h>
+#define TEE_ERROR_BAD_STATE 10
+#define TEE_ERROR_OVERFLOW 11
 #define __FFA_MSG_SEND_DIRECT_REQ 0xc400006fU
 #define FFA_PARAM_MBZ 0
-#define TEE_PARAM_TYPES(a,b,c,d) 0x23
+#define TEE_PARAM_TYPE_NONE 0
+#define TEE_PARAM_TYPE_VALUE_INPUT 1
+#define TEE_PARAM_TYPE_VALUE_OUTPUT 2
+#define TEE_PARAM_TYPE_VALUE_INOUT 3
+#define TEE_PARAM_TYPES(a,b,c,d) ((a) | ((b) << 4) | ((c) << 8) | ((d) << 12))
 #define TA_FLAG_SINGLE_INSTANCE 1
 #define TA_FLAG_MULTI_SESSION 2
 #define TA_FLAG_INSTANCE_KEEP_ALIVE 4
@@ -784,6 +797,7 @@ typedef unsigned TEE_Identity;
 struct ts_ctx;
 struct ts_session { struct ts_ctx *ctx; int handle_svc; };
 struct ts_ops {
+    TEE_Result (*enter_open_session)(struct ts_session *);
     TEE_Result (*enter_invoke_cmd)(struct ts_session *, uint32_t);
     void (*release_state)(struct ts_ctx *);
     void (*enter_close_session)(struct ts_session *);
@@ -805,6 +819,10 @@ struct tee_ta_param {
 struct tee_ta_session {
     struct ts_session ts_sess;
     struct tee_ta_param *param;
+    uint32_t id, ref_count;
+    TEE_Identity clnt_id;
+    int lock_thread, lock_cv, refc_cv;
+    bool active, cancel_mask;
     unsigned err_origin;
     TAILQ_ENTRY(tee_ta_session) link;
 };
@@ -835,6 +853,7 @@ static struct ts_session *current;
 static unsigned loads, destroys, enters, translations;
 static bool transport_fault, busy;
 static unsigned char client[16];
+static size_t client_size = sizeof(client);
 static void mutex_lock(int *m) { assert(m == &tee_ta_mutex && !(*m)++); }
 static void mutex_unlock(int *m) { assert(m == &tee_ta_mutex && (*m)-- == 1); }
 static void condvar_init(int *v) { *v = 0; }
@@ -861,7 +880,7 @@ static bool check_params(struct tee_ta_session *s, struct tee_ta_param *p)
 static void tee_ta_set_busy(struct tee_ta_ctx *ctx) { assert(ctx && !busy); busy = true; }
 static void tee_ta_clear_busy(struct tee_ta_ctx *ctx) { assert(ctx && busy); busy = false; }
 static void set_invoke_timeout(struct tee_ta_session *s, uint32_t time)
-{ assert(s && time == 0); }
+{ assert(s && time == (s->param ? 0 : UINT32_MAX)); }
 static int vm_info_init(struct user_mode_ctx *ctx) { assert(ctx->ts_ctx); ctx->vm_info.asid = 1; return 0; }
 static void vm_set_ctx(struct ts_ctx *ctx) { assert(!ctx && !current); }
 static void tee_pager_rem_um_regions(struct user_mode_ctx *uctx) { assert(uctx->ts_ctx); }
@@ -870,7 +889,7 @@ static void ts_push_current_session(struct ts_session *s) { assert(!current); cu
 static void ts_pop_current_session(void) { assert(current); current = NULL; }
 static void *phys_to_virt(uint64_t pa, int type, size_t len)
 {
-    assert(!current && type == MEM_AREA_RAM_NSEC && len == sizeof(client));
+    assert(!current && type == MEM_AREA_RAM_NSEC && len == client_size);
     translations++;
     return pa == 123 ? client : NULL;
 }
@@ -899,8 +918,17 @@ static void thread_user_clear_vfp(struct user_mode_ctx *ctx) { assert(ctx); }
 static void memzero_explicit(void *p, size_t n) { memset(p, 0, n); }
 static bool tee_ta_try_set_busy(struct tee_ta_ctx *ctx)
 { tee_ta_set_busy(ctx); return true; }
+#ifdef NORMAL_SESSION
+#define THREAD_ID_INVALID (-1)
+static int thread_get_id(void) { return 1; }
+static void condvar_signal(int *cv) { assert(cv); }
+static void condvar_broadcast(int *cv) { assert(cv); }
+#define tee_ta_init_pseudo_ta_session(uuid, s) (abort(), TEE_ERROR_ITEM_NOT_FOUND)
+#define tee_ta_init_user_ta_session(uuid, s) (abort(), TEE_ERROR_ITEM_NOT_FOUND)
+#else
 static void destroy_session(struct tee_ta_session *s, struct tee_ta_session_head *h)
 { TAILQ_REMOVE(h, s, link); }
+#endif
 static void __thread_enter_user_mode(void *regs, uint32_t *panicked, uint32_t *code)
 {
     struct stmm_ctx *ctx = to_stmm_ctx(current->ctx);
@@ -912,8 +940,8 @@ static TEE_Result stmm_enter_user_mode(struct stmm_ctx *ctx)
     enters++;
     assert(current->ctx == &ctx->ta_ctx.ts_ctx && busy);
     assert(ctx->regs.x[0] == __FFA_MSG_SEND_DIRECT_REQ && ctx->regs.x[1] == 0x20001);
-    assert(ctx->regs.x[3] == ctx->ns_comm_buf_addr && ctx->regs.x[4] == sizeof(client));
-    assert(!memcmp(ctx->shared, client, sizeof(client)));
+    assert(ctx->regs.x[3] == ctx->ns_comm_buf_addr && ctx->regs.x[4] == client_size);
+    assert(!memcmp(ctx->shared, client, client_size));
     if (transport_fault) {
         memset(ctx->shared, 0xde, sizeof(ctx->shared));
 #ifdef RETAINED_CONTEXT
@@ -925,7 +953,7 @@ static TEE_Result stmm_enter_user_mode(struct stmm_ctx *ctx)
         return TEE_ERROR_TARGET_DEAD;
 #endif
     }
-    for (unsigned i = 0; i < sizeof(ctx->shared); i++)
+    for (unsigned i = 0; i < client_size; i++)
         ctx->shared[i] ^= 0xa5;
     ctx->regs.x[4] = 17;
 #ifndef RETAINED_CONTEXT
@@ -938,13 +966,26 @@ static TEE_Result stmm_enter_user_mode(struct stmm_ctx *ctx)
                 code += function('core/arch/arm/kernel/stmm_sp.c', name) + '\n'
         for name in ('stmm_alloc_ctx', 'stmm_init_session', 'stmm_enter_invoke_cmd', 'stmm_ctx_destroy'):
             code += function('core/arch/arm/kernel/stmm_sp.c', name) + '\n'
+        if normal:
+            for name in ('stmm_enter_open_session', 'stmm_enter_close_session'):
+                code += function('core/arch/arm/kernel/stmm_sp.c', name) + '\n'
+            for name in ('dec_session_ref_count', 'tee_ta_put_session', 'tee_ta_find_session_nolock',
+                         'tee_ta_get_session', 'tee_ta_unlink_session', 'destroy_session'):
+                code += function('core/kernel/tee_ta_manager.c', name) + '\n'
         cleanup = ('release_ta_ctx', 'close_session') if retained else ('destroy_ta_ctx_from_session',)
         for name in ('destroy_context', *cleanup, 'tee_ta_init_session_with_context',
                      'tee_ta_invoke_command'):
             code += function('core/kernel/tee_ta_manager.c', name) + '\n'
+        if normal:
+            for name in ('new_session_id', 'tee_ta_init_session', 'tee_ta_open_session',
+                         'tee_ta_close_session'):
+                code += function('core/kernel/tee_ta_manager.c', name) + '\n'
         code += r'''
 static const struct ts_ops stmm_sp_ops = {
     .enter_invoke_cmd=stmm_enter_invoke_cmd, .destroy=stmm_ctx_destroy,
+#ifdef NORMAL_SESSION
+    .enter_open_session=stmm_enter_open_session, .enter_close_session=stmm_enter_close_session,
+#endif
 #ifdef RETAINED_CONTEXT
     .release_state=stmm_release_state,
 #endif
@@ -960,6 +1001,77 @@ static TEE_Result invoke(struct tee_ta_session *s, struct tee_ta_param *p)
         assert(origin == TEE_ORIGIN_TEE);
     return result;
 }
+'''
+        return code
+
+    def session_flags(self):
+        return ('-Wno-unused-variable', '-isystem', str(SOURCE / 'core/arch/arm/include'))
+
+    def normal_session_fixture(self):
+        return self.session_fixture(normal=True) + r'''
+static TEE_Identity owner;
+static uint32_t id;
+static struct tee_ta_ctx *partition;
+
+void open_partition(void)
+{
+    TEE_ErrorOrigin origin = 0;
+    struct tee_ta_param params = { .types = 0x11 };
+    assert(!id && TAILQ_EMPTY(&sessions));
+    assert(!tee_ta_open_session(&origin, &id, &sessions, &stmm_uuid, &owner, 0, &params));
+    assert(id && loads == 1 && !destroys && !current && !busy && !tee_ta_mutex);
+    if (!partition)
+        partition = TAILQ_FIRST(&tee_ctxes);
+    assert(partition && TAILQ_FIRST(&tee_ctxes) == partition && !TAILQ_NEXT(partition, link));
+    assert(partition->ref_count == 1 && !partition->panicked && !partition->is_releasing);
+    assert(TAILQ_FIRST(&sessions)->ts_sess.ctx == &partition->ts_ctx);
+}
+
+void close_partition(void)
+{
+    assert(!tee_ta_close_session(id, &sessions, &owner));
+    assert(TAILQ_EMPTY(&sessions) && !tee_ta_get_session(id, true, &sessions));
+    assert(!destroys && TAILQ_FIRST(&tee_ctxes) == partition && !partition->ref_count);
+    assert(!partition->panicked && !partition->is_releasing && !current && !busy && !tee_ta_mutex);
+    id = 0;
+}
+
+uint32_t communicate(unsigned char *data, unsigned size)
+{
+    struct tee_ta_session *s = tee_ta_get_session(id, true, &sessions);
+    struct tee_ta_param p = { .types=0x23, .u={{.val={123,size}}, {.val={UINT32_MAX,0}}} };
+    assert(s && size && size <= sizeof(client));
+    client_size = size;
+    memcpy(client, data, size);
+    unsigned before = enters;
+    assert(!invoke(s, &p) && !s->param && enters == before + 1);
+    tee_ta_put_session(s);
+    memcpy(data, client, size);
+    return p.u[1].val.a;
+}
+'''
+
+    def test_normal_close_reopens_kept_partition_and_communicates(self):
+        code = self.normal_session_fixture() + r'''
+int main(void)
+{
+    for (unsigned n = 1; n <= 3; n++) {
+        unsigned char data[16];
+        memset(data, n, sizeof(data));
+        open_partition();
+        assert(communicate(data, sizeof(data)) == 17);
+        for (unsigned i = 0; i < sizeof(data); i++)
+            assert(data[i] == (n ^ 0xa5));
+        close_partition();
+    }
+    assert(loads == 1 && enters == 3 && translations == 3 && !destroys);
+    return 0;
+}
+'''
+        self.compile_run(code, flags=self.session_flags())
+
+    def test_communication_abort_destroys_context_and_reopen_loads_clean_state(self):
+        code = self.session_fixture() + r'''
 int main(void)
 {
     struct tee_ta_session old = {0}, fresh = {0};
@@ -1018,7 +1130,7 @@ int main(void)
     return 0;
 }
 '''
-        self.compile_run(code, flags=('-Wno-unused-variable',))
+        self.compile_run(code, flags=self.session_flags())
 
     def compile_run(self, code, sources=(), headers=None, flags=()):
         with tempfile.TemporaryDirectory(prefix='optee-component-') as directory:
