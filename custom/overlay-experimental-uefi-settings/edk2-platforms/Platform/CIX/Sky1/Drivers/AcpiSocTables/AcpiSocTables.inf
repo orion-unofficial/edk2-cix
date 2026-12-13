@@ -87,6 +87,7 @@
   gCixPlatformTokenSpaceGuid.PcdAcpiGpio4IoMask
   gCixPlatformTokenSpaceGuid.PcdAcpiGpio5IoMask
   gCixPlatformTokenSpaceGuid.PcdAcpiPrefPmProf
+  gCixPlatformTokenSpaceGuid.PcdDTPMSupport
   gCixPlatformTokenSpaceGuid.PcdTPMPPIMemoryBase
 
   gCixTokenSpaceGuid.PcdI2c0MutexId
