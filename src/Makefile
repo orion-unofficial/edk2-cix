@@ -61,6 +61,7 @@ CCACHE_BIN_RESOLVED := $(if $(CCACHE_DISABLED_EFFECTIVE),,$(strip $(shell comman
 CCACHE_ENABLED_EFFECTIVE := $(if $(CCACHE_BIN_RESOLVED),TRUE,)
 CIX_RELEASE_CACHE_ROOT ?= $(abspath ../build-cache/cix-release)
 ARTEFACT_MODE ?= custom
+include $(REPO_ROOT)/scripts/orion-options.mk
 IASL_RELEASE ?= $(if $(filter upstream,$(ARTEFACT_MODE)),20200925,20260408)
 FIRMWARE_VALIDATION_PROFILE ?= upstream-1.2.1-bookworm
 FIRMWARE_VALIDATION_REPORT_ROOT ?= $(abspath ../build-validation)
@@ -372,6 +373,13 @@ PATCHED_EDK2_SOURCE_INPUTS := \
 	$(abspath edk2-platforms/Platform/Radxa/Drivers/AcpiPlatformDxe/AcpiPlatformDxe.c)
 CUSTOM_EDK2_BUILD_INPUTS := $(if $(filter custom,$(ARTEFACT_MODE)),$(CUSTOM_RELEASE_LOGGING_SOURCES) $(CUSTOM_BL33_SOURCES)) \
 	$(if $(filter custom,$(ARTEFACT_MODE)),$(ACTIVE_EXPERIMENTAL_UEFI_SETTINGS_OVERLAY_SOURCES) $(CUSTOM_EDK2_OVERLAY_SOURCES) $(MICROSOFT_SECURE_BOOT_PAYLOADS))
+CUSTOM_EDK2_BUILD_INPUTS += $(if $(filter custom,$(ARTEFACT_MODE)), \
+	$(REPO_ROOT)/scripts/orion-options.mk \
+	edk2-platforms/Silicon/CIX/Sky1/CixPkg.dec \
+	edk2-platforms/Silicon/CIX/Sky1/Include/OrionX86OpRomSetup.h \
+	$(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/CIX/Sky1/Drivers/Pci/PciBusDxe/OrionPciOptionRomSupport.c \
+	$(wildcard edk2-platforms/Platform/Radxa/Orion/*/*.dsc edk2-platforms/Platform/Radxa/Orion/*/*.fdf) \
+	edk2/NetworkPkg/NetworkComponents.dsc.inc edk2/NetworkPkg/Network.fdf.inc)
 CUSTOM_EDK2_ORDER_ONLY_PREREQS := \
 	$(if $(filter custom,$(ARTEFACT_MODE)),check-microsoft-secure-boot-release)
 HOST_TOOLS_ROOT := Build/HostTools
@@ -875,6 +883,7 @@ $(call BUILD_CONFIG_STAMP,%): FORCE
 		'UEFI_FW_VERSION=$(UEFI_FW_VERSION)' \
 		'ENABLE_FIRMWARE_FIXES=$(ENABLE_FIRMWARE_FIXES_NORMALIZED)' \
 		'ENABLE_CORE_ORDER=$(ENABLE_CORE_ORDER_NORMALIZED)' \
+		$(if $(filter custom,$(ARTEFACT_MODE)),'FIRMWARE_NETWORK=$(ORION_NET)' 'RTL8126_UNDI=$(ORION_UNDI)' 'X86_OPROM_EMULATOR=$(ORION_X86)' 'ORION_X86_OPROM_EMULATOR=$(call orion_x86_define,$*)') \
 		'CIX_RELEASE=$(CIX_RELEASE_NORMALIZED)' \
 		'ENABLE_EXPERIMENTAL_UEFI_SETTINGS=$(ENABLE_EXPERIMENTAL_UEFI_SETTINGS_NORMALIZED)' \
 		'UART3_ENABLE=$(UART3_ENABLE_EFFECTIVE)' \
@@ -1458,7 +1467,11 @@ Build/%/$(UEFI_TARGET)_GCC5/FV/SKY1_BL33_UEFI.fd: $(call BUILD_CONFIG_STAMP,%) $
 	unset MAKEFLAGS; \
 	run_edksetup; \
 	build_extra_defines=(); \
-	if [[ "$(ARTEFACT_MODE)" == "custom" ]]; then build_extra_defines+=(-w); fi; \
+	if [[ "$(ARTEFACT_MODE)" == "custom" ]]; then \
+		build_extra_defines+=(-w -D ORION_FIRMWARE_NETWORK=$(ORION_NET_DEFINE) \
+			-D ORION_RTL8126_UNDI=$(ORION_UNDI_DEFINE) \
+			-D ORION_X86_OPROM_EMULATOR=$(call orion_x86_define,$*)); \
+	fi; \
 	tool_def_overrides=(); \
 	tools_def_file="$${CONF_PATH:-edk2/Conf}/tools_def.txt"; \
 	if [[ ! -f "$$tools_def_file" ]]; then \
