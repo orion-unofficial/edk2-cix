@@ -40,6 +40,7 @@ class ReplayTempRootTests(unittest.TestCase):
                     board="O6",
                     output_dir=str(root / "output"),
                     keep_workdir=False,
+                    recorded_env=False,
                 )
                 workdir = mock.Mock()
                 workdir.name = str(temp_root / "work")

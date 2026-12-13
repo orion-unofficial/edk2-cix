@@ -92,6 +92,11 @@ def parse_args() -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--recorded-env",
+        action="store_true",
+        help="Print the portable replay environment from a recorded board manifest and exit",
+    )
+    parser.add_argument(
         "--run-build",
         action="store_true",
         help="Run the generated replay build now using the current environment",
@@ -444,9 +449,27 @@ def cleanup_temp_workdir(work_dir_obj: tempfile.TemporaryDirectory[str] | None) 
         )
 
 
+def recorded_environment(path: pathlib.Path, board: str) -> str:
+    manifest = json.loads(path.read_bytes())
+    if manifest["board"] != board or manifest["product"] != BOARD_CONFIG[board]["product"]:
+        raise ValueError(f"Recorded replay board mismatch for {board}: {path}")
+    env = manifest["replay_environment"]
+    keys = (
+        "BUILD_DATE", "SOURCE_DATE_EPOCH", "PM_CONFIG_SOURCE_DATE_EPOCH",
+        "SOURCE_COMMIT_HASH", "EDK2_COMMIT_HASH", "EDK2_NON_OSI_COMMIT_HASH",
+        "EDK2_PLATFORMS_COMMIT_HASH",
+    )
+    if set(env) != set(keys) or not all(re.fullmatch(r"[0-9A-Za-z:+.-]+", v) for v in env.values()):
+        raise ValueError(f"Invalid recorded replay environment: {path}")
+    return "\n".join(f"{key}={env[key]}" for key in keys)
+
+
 def main() -> int:
     args = parse_args()
     input_path = pathlib.Path(args.input_path).resolve()
+    if args.recorded_env:
+        print(recorded_environment(input_path, args.board))
+        return 0
     input_kind = detect_input_kind(input_path)
     board_config = BOARD_CONFIG[args.board]
 
@@ -525,9 +548,10 @@ def main() -> int:
     pm_config_source_date_epoch, flash_dir = extract_flash_details(
         reference_files["cix_flash_all.bin"], work_dir, board_config["pm_config_dir"]
     )
-    extracted_pm_config = flash_dir / "unpack" / "csu_pm_config.bin"
-    if extracted_pm_config.is_file():
-        reference_files.setdefault("Firmwares/csu_pm_config.bin", extracted_pm_config)
+    for name in ("csu_pm_config.bin", "bootloader3.img", "memory_config.bin"):
+        extracted = flash_dir / "unpack" / name
+        if extracted.is_file():
+            reference_files.setdefault(f"Firmwares/{name}", extracted)
     reference_files["FV/SKY1_BL33_UEFI.fd"] = require_file(flash_dir / "nt-fw.bin")
     cert_dir = copy_cert_bundle(flash_dir, output_dir)
     reference_dir = copy_reference_files(reference_files, output_dir)

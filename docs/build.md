@@ -164,9 +164,12 @@ into `build-cache/acpica/` after checking its SHA-256 digest. Historical vendor
 replay instead uses Debian Bookworm's ACPICA `20200925`, matching the Radxa
 release environment. The build-branch wrapper renders the exact
 `source/vendor/radxa/<version>/edk2-stable202208` source for the requested
-release and overlays build infrastructure only. The high-risk ASL blobs under
-`validation/replay-source/` are independent provenance oracles, not shadow
-packages. This historical EDK2 `202208` source retains the `GCC5` toolchain tag
+release and overlays build infrastructure only. The ASL files and flash layout
+come directly from that release's immutable source. For O6 replay of 1.2.0-1
+the published PM 3.1 configuration matches the vendor PackageTool binary.
+The board PM source generates 3.0. O6N uses the board source as usual.
+
+This historical EDK2 `202208` source retains the `GCC5` toolchain tag
 because that release predates upstream EDK2's native `GCC` tag; current and
 future EDK2 sources use `GCC` directly.
 

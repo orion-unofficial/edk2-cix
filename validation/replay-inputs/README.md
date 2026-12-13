@@ -4,10 +4,10 @@ Each `<version>/<board>/` directory records the non-source inputs required to
 rebuild a published Radxa firmware release from the `edk2-stable202208` source
 model:
 
-- `replay.env`: build, compiler, PM-config, and displayed source metadata
-- `certs/`: the three certificate payloads extracted from the published FIP
-- `manifest.json`: hashes and sizes for the certificates and published output
-  artefacts
+- `manifest.json` holds the build, compiler and PM timestamps, displayed
+  commits, and certificate and output hashes. Offline replay derives its
+  environment directly from this file.
+- `certs/` holds the three certificate payloads extracted from the published FIP.
 
 `index.json` records the public package URL and package SHA-256 for every
 release. The corresponding exact output hashes live in
@@ -19,6 +19,6 @@ packaging: `make deterministic-replay` must rebuild BL33 from source, and strict
 validation rejects any byte difference before the final images can be treated
 as reproduced.
 
-To regenerate an entry after extracting both boards with
-`replay_o6_release.py`, run `record_release_replay_inputs.py` with the version,
+To regenerate an entry from the matching rendered vendor tree, extract both boards with
+`replay_o6_release.py`. Run `record_release_replay_inputs.py` with the version,
 published package, extraction root, output root, and validation profile file.

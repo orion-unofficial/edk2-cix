@@ -1008,7 +1008,11 @@ Build/%/$(UEFI_TARGET)_GCC5/cix_flash_all.bin: $(call BUILD_CONFIG_STAMP,%) pref
 		mv "$$MEM/memory_config.bin" "$$stage_dir/Firmwares/"; \
 	fi
 	export PM="$$(find_platform_match "$*/pm_config" d || true)" && \
-	if [[ -d "$$PM" ]]; then \
+	if [[ "$(ARTEFACT_MODE):$(FIRMWARE_VERSION):$*" == upstream:1.2.0-1:O6 && -n "$(SIGNING_CERT_SOURCE_DIR)" ]]; then \
+		printf '[replay] Using Radxa 1.2.0-1 O6 vendor PM 3.1 (board sources produce 3.0)\n'; \
+		cp "$(PACKAGE_TOOL)/Firmwares/csu_pm_config.bin" "$$stage_dir/Firmwares/"; \
+		printf '%s  %s\n' 30e63303bb06a0928e62e1fc0de5b09c56bcd631b4af2c10e4338a87879aac65 "$$stage_dir/Firmwares/csu_pm_config.bin" | sha256sum -c -; \
+	elif [[ -d "$$PM" ]]; then \
 		printf '[build/%s] Regenerating PM configuration\n' "$*" && \
 		if [[ "$(V)" == "1" ]]; then echo "Found custom PM configuration."; fi; \
 		rm -f "$$stage_dir/Firmwares/csu_pm_config.bin"; \

@@ -1,0 +1,122 @@
+{
+  "board": "O6N",
+  "certificates": {
+    "nt-fw-cert.bin": {
+      "sha256": "03176ac7ea272530db8df0fe9c57a8f65ec734be55aeb60dc6c22f364c733943",
+      "size": 1345
+    },
+    "nt-fw-key-cert.bin": {
+      "sha256": "2361118fa6477d6433ce7961c16a59f488fa23ce7cb8b4a789079d412fc4045e",
+      "size": 1643
+    },
+    "trusted-key-cert.bin": {
+      "sha256": "2a25ee2b9dfc8d44eacc904dcf8bad07ebc40e73d026e9974c321282d80cd5c1",
+      "size": 1594
+    }
+  },
+  "firmware_chain": {
+    "trusted": {
+      "counter": 31,
+      "kind": "trusted",
+      "payloads": {
+        "soc-fw": "331b6e998e0c398a0df307d70135cb7744ca0366baafbb705fca2db863b9247c",
+        "soc-fw-cert": "72fd785ca71297709c39c990c89b8cb2334e2450466324e73e6e794fc17a4f5d",
+        "soc-fw-key-cert": "df0259fce54afb1da44e8d379d759c2cf326deb34f593fd758c53118c925c7d9",
+        "tos-fw": "92e52229b8c1cfb9fcae82bf7a06bbc71996d1835c62a3ebdc3af09ad4ec9f32",
+        "tos-fw-cert": "30df34630b7d097de5a3208bede7ac63967ad9e4bb5598e612d619ecce959294",
+        "tos-fw-key-cert": "db6e9e5a6c772ea7bc5bedf6525eba1610775106ed39d34016a6339e2051e192",
+        "trusted-key-cert": "9d4c1c5248b6575aed14193df2c4b3eedde2758767733d1be39bad1809a31931"
+      },
+      "root_spki_sha256": "33d47f7435420b6216d5008fbf5ac1c2508d4326653d1550391172c68be09aa4",
+      "sha256": "e1f259b94a5ca36926d8520ecfcbe3acddc67c281a09058e0debf06d34a21385",
+      "status": "verified"
+    },
+    "uefi": {
+      "counter": 223,
+      "kind": "uefi",
+      "payloads": {
+        "nt-fw": "658038eeb9981c50ad4df6dd674717235d631faec058de1a5b28a94c6b1381cb",
+        "nt-fw-cert": "03176ac7ea272530db8df0fe9c57a8f65ec734be55aeb60dc6c22f364c733943",
+        "nt-fw-key-cert": "2361118fa6477d6433ce7961c16a59f488fa23ce7cb8b4a789079d412fc4045e",
+        "trusted-key-cert": "2a25ee2b9dfc8d44eacc904dcf8bad07ebc40e73d026e9974c321282d80cd5c1"
+      },
+      "root_spki_sha256": "0d99921361b20d2d51ea5de116c7b8c475ad3a3294cf5fcbc48190a3f5d42cad",
+      "sha256": "bb533f6d57a151e0101b9d601456181cb2c27ee26199301f4391f22067ca6a6c",
+      "status": "verified"
+    }
+  },
+  "product": "orion-o6n",
+  "reference_artefacts": {
+    "AARCH64/BurnImage.efi": {
+      "path": "AARCH64/BurnImage.efi",
+      "repo_path": "src/edk2-non-osi/Platform/CIX/Sky1/FlashTool/BurnImage.efi",
+      "sha256": "45b518013f8bb7aedd2ce3942764d48b71502cd8d30fce77c0d0a0ced651da2a",
+      "size": 57344
+    },
+    "AARCH64/EnrollFromDefaultKeysApp.efi": {
+      "path": "AARCH64/EnrollFromDefaultKeysApp.efi",
+      "sha256": "ff48233e96659fe5fb9a4268b09d97f4fb0164c9cb903dafc86164994f6b1623",
+      "size": 20480
+    },
+    "AARCH64/FlashUpdate.efi": {
+      "path": "AARCH64/FlashUpdate.efi",
+      "repo_path": "src/edk2-non-osi/Platform/CIX/Sky1/FlashTool/FlashUpdate.efi",
+      "sha256": "bb75273d604da80daa694b612108cba9e2c6931b9ad0f684ca96c9bc18c27e34",
+      "size": 434176
+    },
+    "AARCH64/Shell.efi": {
+      "path": "AARCH64/Shell.efi",
+      "sha256": "761fb5b0c7d91aa1579fb7eb9b7d115dbb76d6974add463216d0002ad20aa76b",
+      "size": 974848
+    },
+    "AARCH64/VariableInfo.efi": {
+      "path": "AARCH64/VariableInfo.efi",
+      "sha256": "dab0cdcc572e9d2614efa202379a24c7722c455706d322ff75931a6b41c19dbb",
+      "size": 16384
+    },
+    "BuildOptions": {
+      "path": "BuildOptions",
+      "sha256": "5753128de55ef2f953bb6426033ded24e8506ee7f49babfe7680e6190633881d",
+      "size": 621
+    },
+    "FV/SKY1_BL33_UEFI.fd": {
+      "path": "FV/SKY1_BL33_UEFI.fd",
+      "sha256": "658038eeb9981c50ad4df6dd674717235d631faec058de1a5b28a94c6b1381cb",
+      "size": 2228224
+    },
+    "Firmwares/bootloader3.img": {
+      "path": "Firmwares/bootloader3.img",
+      "sha256": "bb533f6d57a151e0101b9d601456181cb2c27ee26199301f4391f22067ca6a6c",
+      "size": 2233022
+    },
+    "Firmwares/csu_pm_config.bin": {
+      "path": "Firmwares/csu_pm_config.bin",
+      "sha256": "e98b60cffedbbe7135c91268fe5ec79227f6766b36c7e0ab8051f243f5477735",
+      "size": 4096
+    },
+    "Firmwares/memory_config.bin": {
+      "path": "Firmwares/memory_config.bin",
+      "sha256": "84ca10bb6cd154f50b728a66e6eccbbe92124c08ae0a4f62558c06c758907073",
+      "size": 1552
+    },
+    "cix_flash_all.bin": {
+      "path": "cix_flash_all.bin",
+      "sha256": "f3996b9a6463203907a9e1bf16febd09f3f905e3e23d08faad80a4d76b2ecbf7",
+      "size": 8388608
+    },
+    "cix_flash_ota.bin": {
+      "path": "cix_flash_ota.bin",
+      "sha256": "19182b8c31bb5931d46f09294bdad522b9ca8c1e0b7fce69b97e0ae093af28f6",
+      "size": 2233054
+    }
+  },
+  "replay_environment": {
+    "BUILD_DATE": "2026-11-23T08:42:02+00:00",
+    "EDK2_COMMIT_HASH": "39c4bb1d67",
+    "EDK2_NON_OSI_COMMIT_HASH": "4e99786",
+    "EDK2_PLATFORMS_COMMIT_HASH": "86821803",
+    "PM_CONFIG_SOURCE_DATE_EPOCH": "1795423425",
+    "SOURCE_COMMIT_HASH": "a76e336",
+    "SOURCE_DATE_EPOCH": "1795422566"
+  }
+}

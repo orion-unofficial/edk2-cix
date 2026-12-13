@@ -80,7 +80,7 @@ class ReplayO6ReleaseTests(unittest.TestCase):
         )["profiles"]
         self.assertEqual(
             set(index["releases"]),
-            {"1.2.1", "1.2.2", "1.2.3", "1.2.4", "1.3.0", "1.3.1"},
+            {"1.2.0-1", "1.2.1", "1.2.2", "1.2.3", "1.2.4", "1.3.0", "1.3.1", "1.3.2", "1.3.3"},
         )
 
         for version, release in index["releases"].items():
@@ -101,31 +101,24 @@ class ReplayO6ReleaseTests(unittest.TestCase):
                         payload = (board_root / "certs" / name).read_bytes()
                         self.assertEqual(len(payload), expected["size"])
                         self.assertEqual(hashlib.sha256(payload).hexdigest(), expected["sha256"])
-                    env = (board_root / "replay.env").read_text(encoding="utf-8")
+                    env = REPLAY.recorded_environment(board_root / "manifest.json", board)
+                    self.assertEqual(dict(line.split("=", 1) for line in env.splitlines()),
+                                     manifest["replay_environment"])
                     self.assertNotIn("SIGNING_CERT_SOURCE_DIR=", env)
                     self.assertNotIn("EXACT_REPLAY_NT_FW_SOURCE=", env)
 
-    def test_recorded_flash_layouts_cover_every_replay_release(self) -> None:
-        expected_types = {
-            **{version: {1, 2, 3, 4, 6, 7, 8, 100} for version in (
-                "1.2.1", "1.2.2", "1.2.3", "1.2.4"
-            )},
-            "1.3.0": {1, 2, 3, 4, 6, 7, 8, 9, 100},
-            "1.3.1": {1, 2, 3, 4, 6, 7, 8, 9, 100},
-        }
-        relative = pathlib.Path(
-            "src/edk2-non-osi/Platform/CIX/Sky1/PackageTool/"
-            "spi_flash_config_all.json"
-        )
-        for version, image_types in expected_types.items():
-            with self.subTest(version=version):
-                path = REPO_ROOT / "validation" / "replay-source" / version / relative
-                config = json.loads(path.read_text(encoding="utf-8"))
-                recorded_types = {
-                    entry["image_type"] for entry in config["image_header_groups"]
-                }
-                self.assertEqual(recorded_types, image_types)
-                self.assertEqual(config["image_count"], len(recorded_types))
+    def test_rejects_cross_board_and_invalid_recorded_environment(self) -> None:
+        source = REPO_ROOT / "validation/replay-inputs/1.2.4/O6/manifest.json"
+        with self.assertRaisesRegex(ValueError, "board mismatch"):
+            REPLAY.recorded_environment(source, "O6N")
+        with tempfile.TemporaryDirectory() as tempdir:
+            file = pathlib.Path(tempdir) / "manifest.json"
+            for key, value in (("BUILD_DATE", "bad\nEXTRA=value"), ("UNEXPECTED", "0")):
+                manifest = json.loads(source.read_bytes())
+                manifest["replay_environment"][key] = value
+                file.write_text(json.dumps(manifest))
+                with self.assertRaisesRegex(ValueError, "Invalid recorded"):
+                    REPLAY.recorded_environment(file, "O6")
 
     def test_copies_published_nt_fw_as_reference_only(self) -> None:
         with tempfile.TemporaryDirectory() as tempdir:

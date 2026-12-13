@@ -1008,6 +1008,7 @@ __deterministic-replay:
 		echo "[replay] Expected: $$validation_file" >&2; \
 		exit 2; \
 	fi; \
+	recorded_env=""; \
 	if [ -n "$$replay_input" ]; then \
 		printf '[replay] Extracting exact replay inputs into %s\n' "$$replay_dir"; \
 		rm -rf "$$replay_dir"; \
@@ -1026,21 +1027,22 @@ __deterministic-replay:
 		"$${replay_cmd[@]}"; \
 	elif [ -f "$$replay_dir/replay.env" ]; then \
 		printf '[replay] Reusing cached replay inputs from %s\n' "$$replay_dir"; \
-	elif [ -f "$$recorded_replay_dir/replay.env" ]; then \
+	elif [ -f "$$recorded_replay_dir/manifest.json" ]; then \
 		replay_dir="$$recorded_replay_dir"; \
 		printf '[replay] Using checked-in replay inputs from %s\n' "$$replay_dir"; \
+		recorded_env="$$(python3 "$(REPO_ROOT)/src/scripts/replay_o6_release.py" \
+			--board "$$replay_board" --recorded-env "$$replay_dir/manifest.json")"; \
+		while IFS= read -r assignment; do export "$$assignment"; done <<< "$$recorded_env"; \
 	else \
 		echo "[replay] No cached replay inputs found at $$replay_dir/replay.env" >&2; \
-		echo "[replay] No checked-in replay inputs found at $$recorded_replay_dir/replay.env" >&2; \
+		echo "[replay] No checked-in replay inputs found at $$recorded_replay_dir/manifest.json" >&2; \
 		echo "[replay] Re-run with REPLAY_INPUT=/path/to/edk2-cix_*.deb" >&2; \
 		echo "[replay] or REPLAY_INPUT=/path/to/cix_flash_all.bin plus REPLAY_BUILD_OPTIONS=/path/to/BuildOptions." >&2; \
 		exit 2; \
 	fi; \
-	if [ ! -f "$$replay_dir/replay.env" ]; then \
-		echo "[replay] Expected $$replay_dir/replay.env after preparing replay inputs." >&2; \
-		exit 2; \
+	if [ -z "$$recorded_env" ]; then \
+		set -a; . "$$replay_dir/replay.env"; set +a; \
 	fi; \
-	set -a; . "$$replay_dir/replay.env"; set +a; \
 	replay_mount_root="$(DETERMINISTIC_REPLAY_MOUNT_ROOT)"; \
 	replay_cert_dir_host="$${SIGNING_CERT_SOURCE_DIR:-$$replay_dir/certs}"; \
 	case "$$replay_cert_dir_host" in \

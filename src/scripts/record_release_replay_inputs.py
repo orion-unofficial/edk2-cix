@@ -8,8 +8,6 @@ import hashlib
 import json
 import pathlib
 import shutil
-import subprocess
-import sys
 import tempfile
 
 import replay_o6_release as replay
@@ -112,31 +110,13 @@ def main() -> int:
                 label: release_dir / package_name
                 for label, package_name in PACKAGE_ARTEFACTS.items()
             }
-            pm_config = extracted / "reference" / "Firmwares" / "csu_pm_config.bin"
-            if not pm_config.is_file():
-                flash_config = replay.REPO_ROOT / "validation" / "replay-source" / args.version / replay.FLASH_CONFIG_ALL.relative_to(replay.REPO_ROOT)
-                if not flash_config.is_file():
-                    raise FileNotFoundError(
-                        f"Missing recorded {args.version} flash layout: {flash_config}"
-                    )
-                package_extract = pathlib.Path(tempdir) / board / "package"
-                package_extract.mkdir()
-                subprocess.run(
-                    [
-                        sys.executable,
-                        str(replay.PACKAGE_TOOL_SOURCE),
-                        "-d",
-                        str(release_dir / "cix_flash_all.bin"),
-                        "-c",
-                        str(flash_config),
-                    ],
-                    cwd=package_extract,
-                    check=True,
-                    stdout=subprocess.DEVNULL,
-                )
-                pm_config = package_extract / "unpack" / "csu_pm_config.bin"
-            references["Firmwares/csu_pm_config.bin"] = pm_config
-            references["FV/SKY1_BL33_UEFI.fd"] = extracted / "firmware" / "nt-fw.bin"
+            references["Firmwares/csu_pm_config.bin"] = extracted / "reference/Firmwares/csu_pm_config.bin"
+            references["FV/SKY1_BL33_UEFI.fd"] = extracted / "reference/FV/SKY1_BL33_UEFI.fd"
+            # Retain additional strict checks from an existing reviewed profile.
+            previous = previous_profile.get("boards", {}).get(board, {})
+            for label in ("Firmwares/bootloader3.img", "Firmwares/memory_config.bin"):
+                if label in previous.get("artefacts", {}):
+                    references[label] = extracted / "reference" / label
             missing = [str(path) for path in references.values() if not path.is_file()]
             if missing:
                 raise FileNotFoundError("Missing replay references: " + ", ".join(missing))
@@ -164,11 +144,6 @@ def main() -> int:
                 "EDK2_NON_OSI_COMMIT_HASH": summary["build_defines"]["EDK2_NON_OSI_COMMIT_HASH"],
                 "EDK2_PLATFORMS_COMMIT_HASH": summary["build_defines"]["EDK2_PLATFORMS_COMMIT_HASH"],
             }
-            (board_output / "replay.env").write_text(
-                "\n".join(f"{key}={value}" for key, value in env_values.items()) + "\n",
-                encoding="utf-8",
-            )
-
             artefacts = {}
             for label, path in references.items():
                 artefacts[label] = {
@@ -190,21 +165,26 @@ def main() -> int:
                 "certificates": certs,
                 "reference_artefacts": artefacts,
             }
-            (board_output / "manifest.json").write_text(
+            manifest_file = board_output / "manifest.json"
+            if manifest_file.exists() and "firmware_chain" in json.loads(manifest_file.read_bytes()):
+                # Revalidate recorded receipts against the exact vendor tree.
+                from validate_firmware_chain import check_flash, load_catalog, reference
+
+                selected = reference(replay.PACKAGE_TOOL_DIR, load_catalog())
+                result = check_flash(references["cix_flash_all.bin"].read_bytes(), selected)
+                board_manifest["firmware_chain"] = {k: result[k] for k in ("trusted", "uefi")}
+            manifest_file.write_text(
                 json.dumps(board_manifest, indent=2, sort_keys=True) + "\n",
                 encoding="utf-8",
             )
             release_manifest["boards"][board] = {
                 "manifest": f"{args.version}/{board}/manifest.json",
-                "certificates": certs,
             }
             profile["boards"][board] = {
                 "target": "RELEASE_GCC5",
                 "artefacts": artefacts,
                 "build_options": build_options,
-                "pe_sections": previous_profile.get("boards", {})
-                .get(board, {})
-                .get("pe_sections", {}),
+                "pe_sections": previous.get("pe_sections", {}),
             }
 
     index_path = output_root / "index.json"
