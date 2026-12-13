@@ -77,6 +77,7 @@
 
 [FixedPcd]
   gCixTokenSpaceGuid.PcdCustomFirmwareFixesEnable
+  gCixTokenSpaceGuid.PcdOrionX86OpRomSetupEnable
   gCixTokenSpaceGuid.PcdUsb3Control0DataRole
   gCixTokenSpaceGuid.PcdSPEEn
   gCixTokenSpaceGuid.PcdAcpiSmmuEnable
