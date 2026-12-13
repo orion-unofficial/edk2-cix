@@ -32,3 +32,7 @@
 [LibraryClasses]
   BaseLib
   BaseMemoryLib
+  PcdLib
+
+[FixedPcd]
+  gCixTokenSpaceGuid.PcdCustomFirmwareFixesEnable
