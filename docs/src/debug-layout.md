@@ -29,6 +29,22 @@ Readback matched both the loader and the entire signed BL33. Only bytes
 `0x3f8000–0x3f8001` changed, from `ff ff` to `02 9c`. Their meaning and
 the exact failure mechanism remain unknown. This ceiling is conservative.
 
+For targeted O6 boot-manager diagnostics on 1.2.4, use this custom build.
+
+```sh
+make build RELEASE=edk2-202611/radxa-1.2.4/unofficial ARTEFACT_MODE=custom \
+  FIRMWARE_BOARD=O6 FIRMWARE_TARGET=RELEASE FIRMWARE_DISTRO=trixie \
+  ENABLE_FIRMWARE_FIXES=true ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
+  ENABLE_CORE_ORDER=cix DEBUG_VERBOSE=true DEBUG_PRINT_ERROR_LEVEL=0x00000400 CIX_RELEASE=
+```
+
+[Job 151096205173](https://github.com/orion-unofficial/edk2-cix/actions/runs/49119093370/job/151096205173)
+verified all five compiled BDS markers and the signed image at an FD size
+of `0x200000`. This covers packaging only. The earlier error-only mask
+(`0x80000000`) required an aligned `0x20c000` in
+[job 151088805841](https://github.com/orion-unofficial/edk2-cix/actions/runs/49116723582/job/151088805841)
+and was rejected before packaging. Recheck fit for each build.
+
 For the audited Radxa 1.3.1 loader and layout:
 
 | Actual signed BL33 FIP size | Result |
