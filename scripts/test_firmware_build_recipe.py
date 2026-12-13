@@ -43,6 +43,13 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(values['DEBUG_VERBOSE'], 'false')
         self.assertEqual(values['DEBUG_PRINT_ERROR_LEVEL'], '0x80000040')
 
+    def test_requested_preboot_selections_survive_the_rebuild_menu(self):
+        options = dict(FIRMWARE_NETWORK="no-boot", RTL8126_UNDI="off", X86_OPROM_EMULATOR="on")
+        lines = self.module.recipe({**self.config, **options}, 'edk2-202611/radxa-1.3.3/unofficial',
+                                   'O6N', 'orion-o6n', 'trixie')
+        for key, value in options.items():
+            self.assertIn(key + '=' + value, lines)
+
     def test_generation_replaces_stale_strings_and_preserves_source_links(self):
         with tempfile.TemporaryDirectory(prefix='recipe-') as tmp:
             root = Path(tmp)

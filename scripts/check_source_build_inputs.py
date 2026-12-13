@@ -114,8 +114,18 @@ def missing_build_fixes(contents: dict[str, bytes], *, owning_runner: bytes | No
         # The reviewed small source delegator executes these rules on build.
         # Keep every pull, object-mount and path-ownership check mandatory there.
         contents = {**contents, path: owning_runner}
-    return [f"missing build fix {commit} in {path}" for commit, path, marker, optional in BUILD_FIXES
-            if not (optional and path not in contents) and marker not in contents.get(path, b"")]
+    problems = []
+    for commit, path, marker, optional in BUILD_FIXES:
+        if optional and path not in contents:
+            continue
+        data = contents.get(path, b"")
+        if commit == "autogen-warnings-fatal":
+            # The switch can stand alone or precede the custom driver defines.
+            if re.search(rb"build_extra_defines\+=\(-w(?:\)| -D ORION_FIRMWARE_NETWORK=)", data):
+                continue
+        if marker not in data:
+            problems.append(f"missing build fix {commit} in {path}")
+    return problems
 
 
 def autogen_library_problems(imported: bytes, custom: bytes, descriptor: bytes) -> list[str]:
@@ -603,6 +613,12 @@ def main() -> None:
                 helper = blobs[helper_entry.object_id] if helper_entry else b""
                 if not archived:
                     makefile = show_file(ROOT, ref, "src/Makefile")
+                    if show_file(ROOT, ref, "scripts/orion-options.mk", check=False) != (
+                            ROOT / "scripts/orion-options.mk").read_bytes():
+                        checked[tree].append("driver selector rules differ from build")
+                    for name in (b"ORION_FIRMWARE_NETWORK", b"ORION_RTL8126_UNDI", b"ORION_X86_OPROM_EMULATOR"):
+                        if makefile.count(b"-D " + name + b"=") != 1:
+                            checked[tree].append(f"missing or duplicated EDK2 selector {name.decode()}")
                     for command, expected in ((b"/build_bl33.py", 1), (b"/bl33_layout.py", 2)):
                         calls = [line for line in makefile.splitlines() if command in line and b"python3 " in line]
                         selector = b'--cix-release "$(CIX_RELEASE_NORMALIZED)"'

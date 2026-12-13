@@ -45,13 +45,21 @@ class SourceWarningPolicyTests(unittest.TestCase):
                     for target in ("RELEASE", "DEBUG"):
                         with self.subTest(ref=ref, mode=mode, target=target):
                             script = recipe.replace("$(ARTEFACT_MODE)", mode).replace("$(UEFI_TARGET)", target)
+                            has_selectors = "ORION_FIRMWARE_NETWORK=" in recipe
+                            script = (script.replace("$(ORION_NET_DEFINE)", "NO_BOOT")
+                                      .replace("$(ORION_UNDI_DEFINE)", "FALSE")
+                                      .replace("$(call orion_x86_define,$*)", "TRUE"))
                             self.assertNotIn("$(", script)
                             script += '\nprintf "%s\\n" "${build_extra_defines[@]}"\n'
                             result = subprocess.run(["bash", "-eu", "-c", script],
                                                     env={**os.environ, "CONF_PATH": tmp}, capture_output=True, text=True)
                             self.assertEqual(result.returncode, 0, result.stderr)
                             arguments = result.stdout.splitlines()
-                            self.assertEqual("-w" in arguments, mode == "custom")
+                            self.assertEqual(arguments.count("-w"), int(mode == "custom"))
+                            if has_selectors:
+                                for flag in ("ORION_FIRMWARE_NETWORK=NO_BOOT", "ORION_RTL8126_UNDI=FALSE",
+                                             "ORION_X86_OPROM_EMULATOR=TRUE"):
+                                    self.assertEqual(arguments.count(flag), int(mode == "custom"))
                             self.assertEqual("REPRODUCIBLE_BUILD_METADATA=TRUE" in arguments,
                                              mode == "custom" and target == "RELEASE")
 

@@ -29,7 +29,7 @@ class FirmwareEvidenceTests(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.output = Path(temporary.name) / "dist/build"
 
-    def fixture(self, *, fixes=False, experimental=False, cix=False, chain=True, fd_size=0, diagnostic=False):
+    def fixture(self, *, fixes=False, experimental=False, cix=False, chain=True, fd_size=0, diagnostic=""):
         mode = "custom+fixes" if fixes else "custom"
         root = self.output / RELEASE / mode / BOARD / LEAF
         root.mkdir(parents=True)
@@ -40,7 +40,7 @@ class FirmwareEvidenceTests(unittest.TestCase):
         self.flags = fixes, experimental, cix
         version = evidence.expected_version("1.2.4", *self.flags)
         if diagnostic:
-            version += "+verbose+mask80000000"
+            version += "+verbose+mask" + ("00000400" if diagnostic == "bm" else "80000000")
         bl1 = evidence.selected_bl1(evidence.ROOT, "1.2.4", cix)
         digest = hashlib.sha256(bl1).hexdigest()
         bl33 = evidence.VERSION_MAGIC + version.encode("ascii").ljust(64, b"\0")
@@ -59,7 +59,7 @@ class FirmwareEvidenceTests(unittest.TestCase):
                        "ENABLE_EXPERIMENTAL_UEFI_SETTINGS": "TRUE" if experimental else "FALSE",
                        "UEFI_FW_VERSION": version}
         if diagnostic:
-            definitions.update(DEBUG_VERBOSE="TRUE", DEBUG_PRINT_ERROR_LEVEL="0x80000000")
+            definitions.update(DEBUG_VERBOSE="TRUE", DEBUG_PRINT_ERROR_LEVEL="0x00000400" if diagnostic == "bm" else "0x80000000")
         platform = f"src/edk2-platforms/Platform/Radxa/Orion/{BOARD}/{BOARD}"
         self.options.write_text(f"gCommandLineDefines: {definitions}\nActive Platform: {platform}.dsc\n"
                                 f"Flash Image Definition: {platform}.fdf\n")
@@ -106,15 +106,31 @@ class FirmwareEvidenceTests(unittest.TestCase):
         self.assertEqual(receipt["sha256"], hashlib.sha256(self.image.read_bytes()).hexdigest())
         self.assertEqual(receipt["render_commit"], self.render)
 
+    def test_bm_receipt_rejects_error_only_label(self):
+        self.fixture(fixes=True, diagnostic="bm")
+        receipt = evidence.validate(self.output, RELEASE, BOARD, *self.flags, diagnostic="bm")
+        self.assertEqual(receipt["version"], "1.2.4+fixes+verbose+mask00000400")
+        with self.assertRaisesRegex(ReconstructionError, "BuildOptions mismatch"):
+            evidence.validate(self.output, RELEASE, BOARD, *self.flags, diagnostic="error")
+
     def test_loader_diagnostic_requires_its_own_embedded_version_and_mask(self):
-        self.fixture(fixes=True, diagnostic=True)
-        receipt = evidence.validate(self.output, RELEASE, BOARD, *self.flags, diagnostic=True)
+        self.fixture(fixes=True, diagnostic="error")
+        receipt = evidence.validate(self.output, RELEASE, BOARD, *self.flags, diagnostic="error")
         self.assertEqual(receipt["version"], "1.2.4+fixes+verbose+mask80000000")
         with self.assertRaisesRegex(ReconstructionError, "BuildOptions mismatch"):
             self.validate()
         self.options.write_text(self.options.read_text().replace("0x80000000", "0x80000040"))
         with self.assertRaisesRegex(ReconstructionError, "diagnostic mask"):
-            evidence.validate(self.output, RELEASE, BOARD, *self.flags, diagnostic=True)
+            evidence.validate(self.output, RELEASE, BOARD, *self.flags, diagnostic="error")
+
+    def test_explicit_network_policy_binds_both_path_and_build_options(self):
+        self.fixture(fixes=True)
+        with self.assertRaisesRegex(ReconstructionError, "outside"):
+            evidence.validate(self.output, RELEASE, BOARD, *self.flags, network="no-boot", undi="off")
+        with self.assertRaisesRegex(ReconstructionError, "invalid network"):
+            evidence.validate(self.output, RELEASE, BOARD, *self.flags, network="off", undi="on")
+        with self.assertRaisesRegex(ReconstructionError, "ORION_FIRMWARE_NETWORK"):
+            evidence.validate(self.output, RELEASE, BOARD, *self.flags, network="auto")
 
     def test_image_receipt_cannot_waive_legacy_loader_limit(self):
         self.fixture(fd_size=0x201000)

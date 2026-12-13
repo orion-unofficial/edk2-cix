@@ -153,8 +153,8 @@ def verify(tools, baseline, candidate, layer):
                         ("OFF", "AUTO", default_x86), ("OFF", "FALSE", default_x86),
                         ("AUTO", "AUTO", "FALSE" if default_x86 == "TRUE" else "TRUE"))
             for network, rtl, emulator in profiles:
-                actual = read_case(tools, candidate, board, flags(network, rtl, emulator,
-                                                                 fixes, experiment))
+                selected = flags(network, rtl, emulator, fixes, experiment)
+                actual = read_case(tools, candidate, board, selected)
                 setup = experiment == fixes == emulator == "TRUE"
                 verify_profile(actual, ordinary, network, rtl, emulator, setup)
                 num_cases += 1

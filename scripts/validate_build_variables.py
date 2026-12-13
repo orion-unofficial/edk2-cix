@@ -123,6 +123,14 @@ def validate_release(repo: Path, problems: list[str], target: str = "") -> None:
     try:
         _branch, entry = release_entry(repo, selected or None)
         validate_sfh_selection(repo, entry, target, problems)
+        if any(env(key) not in ("", "auto") for key in ("FIRMWARE_NETWORK", "RTL8126_UNDI", "X86_OPROM_EMULATOR")):
+            if target.endswith("build-all"):
+                problems.append("Use a single custom target for explicit network or Option ROM selections")
+            elif (env("ARTEFACT_MODE") or "custom") != "custom" or not entry.get("source_ref"):
+                problems.append("Network and Option ROM selections require a maintained custom source")
+            elif show_file(repo, entry["source_ref"], "scripts/orion-options.mk", check=False) != (
+                    repo / "scripts/orion-options.mk").read_bytes():
+                problems.append("Selected checkpoint lacks the current network and Option ROM selector contract")
         if (env("ARTEFACT_MODE") or "custom") == "custom":
             validate_inputs(repo, entry)
             if env("CIX_RELEASE"):

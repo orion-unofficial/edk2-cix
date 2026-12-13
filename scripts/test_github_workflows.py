@@ -104,8 +104,13 @@ class GitHubWorkflowTests(unittest.TestCase):
         ordinary, signed = workflow.split("\n  firmware:\n", 1)[1].split("\n  cix-signed-1-2-4:\n", 1)
         for build_job in (ordinary, signed):
             self.assertIn("if-no-files-found: error", build_job)
-        signed_stmm = workflow.split("\n  source-built-stmm:\n", 1)[1].split("\n  qualify-loader:\n", 1)[0]
-        for build_job in (ordinary, signed, signed_stmm):
+        signed_stmm = workflow.split("\n  source-built-stmm:\n", 1)[1].split("\n  qualify-preboot:\n", 1)[0]
+        selection = workflow.split("\n  qualify-preboot:\n", 1)[1].split("\n  qualify-loader:\n", 1)[0]
+        self.assertIn("scripts/check_orion_network_inventory.py", selection)
+        self.assertIn("scripts/check_orion_network_inventory.py", ordinary)
+        self.assertIn("qualification/orion-160-${GITHUB_SHA}/harness", selection)
+        self.assertEqual(re.findall(r"(?m)^ +path: (.+)$", selection), ['${{ runner.temp }}/preboot/*.json'])
+        for build_job in (ordinary, signed, signed_stmm, selection):
             self.assertEqual(build_job.count("CI_FIRMWARE_EVIDENCE=1"), 1)
         self.assertEqual(workflow.count("dist/**/firmware-build-source.json"), 2)
 
@@ -113,7 +118,8 @@ class GitHubWorkflowTests(unittest.TestCase):
         workflow = (REPO_ROOT / ".github/workflows/supported-firmware.yaml").read_text()
         job = workflow.split("\n  qualify-loader:\n", 1)[1].split("\n  qualify-sfh:\n", 1)[0]
         self.assertIn('qualification/orion-160-${GITHUB_SHA}/harness', job)
-        self.assertIn('DEBUG_PRINT_ERROR_LEVEL=0x80000000', job)
+        self.assertIn('DEBUG_PRINT_ERROR_LEVEL=0x00000400', job)
+        self.assertIn('--diagnostic bm', job)
         self.assertIn('CIX_RELEASE=1.2', job)
         self.assertIn('.bl33_fd_bytes <= 2097152', job)
         self.assertEqual(re.findall(r"(?m)^ +path: (.+)$", job), ['${{ runner.temp }}/loader.json'])

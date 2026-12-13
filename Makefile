@@ -1,3 +1,5 @@
+include scripts/orion-options.mk
+
 SFH ?= vendor
 ifneq ($(words $(strip $(SFH))),1)
 $(error SFH supports vendor or source)
@@ -244,6 +246,9 @@ help-vars:
 	print_help_line 'ENABLE_FIRMWARE_FIXES=true|false' 'Enable opt-in custom firmware fixes for O6/O6N. This changes firmware metadata and setup behavior; see FIXES.md in the rendered source target for details.\nDefault: false.'; \
 	print_help_line 'CIX_RELEASE=1.2|v1.2|unofficial' 'Custom builds only: compile BL31 and OP-TEE from curated CIX V1.2 sources (unofficial selects the maintained OP-TEE component) and sign their trusted FIP with the published CIX key chain. Uses the pinned CIX 2026Q1 BL1. Leave empty for stock vendor early boot. Offline chain checks do not prove hardware acceptance.\nDefault: empty.'; \
 	print_help_line 'STMM=vendor|unofficial' 'StandaloneMM selection. Default: vendor. unofficial uses the shared EDK2 202611 component on admitted O6 RELEASE targets, independently of the normal-world base. Historical 202608 checkpoints retain their original component. See docs/src/standalone-mm.md for the selection matrix and validation scope.'; \
+	print_help_line 'FIRMWARE_NETWORK=auto|on|off|no-boot' 'Custom builds. Preserve the board default, include firmware networking, remove it, or keep it without built-in PXE and HTTP boot.'; \
+	print_help_line 'RTL8126_UNDI=auto|on|off' 'Select Realtek UNDI independently. Auto follows firmware networking. On requires networking.'; \
+	print_help_line 'X86_OPROM_EMULATOR=auto|on|off' 'Select the x64 UEFI emulator independently. Auto includes it on O6 only. All three switches also accept true/false, yes/no and 1/0.'; \
 	print_help_line 'SFH=vendor|source' 'Sensor fusion hub. Source requires an O6 RELEASE full-image build on maintained Radxa 1.2.4 or 1.3.3 with EDK2 202611 and vendor early boot. Default: vendor.'; \
 	print_help_line 'STMM_SERVICES=vendor|source' 'Service implementation for STMM=unofficial. Default: vendor. The source option requires the maintained shared EDK2 202611 profile on O6 RELEASE.'; \
 	print_help_line 'ENABLE_TF_A_FIXES=true|false' 'With CIX_RELEASE=1.2 or unofficial, apply the curated TF-A fixes to source-built BL31.\nDefault: false.'; \
@@ -543,6 +548,7 @@ firmware:
 		--custom-option "ENABLE_TF_A_FIXES=$(ENABLE_TF_A_FIXES)" \
 		--custom-option "DEBUG_PRINT_ERROR_LEVEL=$(DEBUG_PRINT_ERROR_LEVEL)")"; \
 	if [ "$$PROFILE_BUILD_KIND" = "deterministic-replay" ]; then \
+		[ -z "$(ORION_OPTION_SUFFIX)" ] || { echo "[build] Exact replay requires auto network, UNDI and emulator selectors" >&2; exit 2; }; \
 		[ "$(SFH)" = vendor ] || { echo "[build] Exact vendor replay requires SFH=vendor" >&2; exit 2; }; \
 		printf '%s\n' \
 			"[profile] Exact upstream replay: Radxa $$PROFILE_REPLAY_VERSION; source $$PROFILE_RELEASE; firmware fixes disabled." \
@@ -570,10 +576,10 @@ firmware:
 			"$(FIRMWARE_BOARD)" "$$PROFILE_ENABLE_FIRMWARE_FIXES" >&2; \
 	fi
 
-BUILD_VARIABLE_ENV = SFH="$(SFH)" DEBUG="$(DEBUG)" RELEASE="$(RELEASE)" V="$(V)" SIGNING_CERT_SOURCE_DIR="$(SIGNING_CERT_SOURCE_DIR)" ARTEFACT_MODE="$(ARTEFACT_MODE)" FIRMWARE_BOARD="$(FIRMWARE_BOARD)" FIRMWARE_PRODUCT="$(FIRMWARE_PRODUCT)" FIRMWARE_TARGET="$(FIRMWARE_TARGET)" FIRMWARE_DISTRO="$(FIRMWARE_DISTRO)" FIRMWARE_VALIDATE_ON_BUILD="$(FIRMWARE_VALIDATE_ON_BUILD)" BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" ENABLE_FIRMWARE_FIXES="$(ENABLE_FIRMWARE_FIXES)" ENABLE_CORE_ORDER="$(ENABLE_CORE_ORDER)" ENABLE_EXPERIMENTAL_UEFI_SETTINGS="$(ENABLE_EXPERIMENTAL_UEFI_SETTINGS)" DEBUG_ON_UART3="$(DEBUG_ON_UART3)" UART3_ENABLE="$(UART3_ENABLE)" DEBUG_VERBOSE="$(DEBUG_VERBOSE)" DEBUG_PRINT_ERROR_LEVEL="$(DEBUG_PRINT_ERROR_LEVEL)" FORCE_DEBUG_BUILD="$(FORCE_DEBUG_BUILD)" DEBUG_ALLOW_LARGE_IMAGE="$(DEBUG_ALLOW_LARGE_IMAGE)" CIX_RELEASE="$(CIX_RELEASE)" STMM="$(STMM)" STMM_SERVICES="$(STMM_SERVICES)" ENABLE_TF_A_FIXES="$(ENABLE_TF_A_FIXES)" FORCE="$(FORCE)"
+BUILD_VARIABLE_ENV = $(ORION_OPTION_ARGS) SFH="$(SFH)" DEBUG="$(DEBUG)" RELEASE="$(RELEASE)" V="$(V)" SIGNING_CERT_SOURCE_DIR="$(SIGNING_CERT_SOURCE_DIR)" ARTEFACT_MODE="$(ARTEFACT_MODE)" FIRMWARE_BOARD="$(FIRMWARE_BOARD)" FIRMWARE_PRODUCT="$(FIRMWARE_PRODUCT)" FIRMWARE_TARGET="$(FIRMWARE_TARGET)" FIRMWARE_DISTRO="$(FIRMWARE_DISTRO)" FIRMWARE_VALIDATE_ON_BUILD="$(FIRMWARE_VALIDATE_ON_BUILD)" BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" ENABLE_FIRMWARE_FIXES="$(ENABLE_FIRMWARE_FIXES)" ENABLE_CORE_ORDER="$(ENABLE_CORE_ORDER)" ENABLE_EXPERIMENTAL_UEFI_SETTINGS="$(ENABLE_EXPERIMENTAL_UEFI_SETTINGS)" DEBUG_ON_UART3="$(DEBUG_ON_UART3)" UART3_ENABLE="$(UART3_ENABLE)" DEBUG_VERBOSE="$(DEBUG_VERBOSE)" DEBUG_PRINT_ERROR_LEVEL="$(DEBUG_PRINT_ERROR_LEVEL)" FORCE_DEBUG_BUILD="$(FORCE_DEBUG_BUILD)" DEBUG_ALLOW_LARGE_IMAGE="$(DEBUG_ALLOW_LARGE_IMAGE)" CIX_RELEASE="$(CIX_RELEASE)" STMM="$(STMM)" STMM_SERVICES="$(STMM_SERVICES)" ENABLE_TF_A_FIXES="$(ENABLE_TF_A_FIXES)" FORCE="$(FORCE)"
 
 # Hybrid StandaloneMM admits the single O6 DSC in the raw source Makefile.
-DELEGATED_BUILD_ARGS = SFH="$(SFH)" $$sfh_make_args $(if $(filter custom,$(or $(ARTEFACT_MODE),custom)),FIRMWARE_REBUILD_RELEASE="$$release_label" FIRMWARE_REBUILD_BUILD_COMMIT="$(shell git rev-parse HEAD)") V="$(V)" DEBUG="$(DEBUG)" ARTEFACT_MODE="$(ARTEFACT_MODE)" FIRMWARE_BOARD="$(FIRMWARE_BOARD)" FIRMWARE_PRODUCT="$(FIRMWARE_PRODUCT)" FIRMWARE_TARGET="$(FIRMWARE_TARGET)" FIRMWARE_DISTRO="$(FIRMWARE_DISTRO)" FIRMWARE_VALIDATE_ON_BUILD="$(FIRMWARE_VALIDATE_ON_BUILD)" BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" ENABLE_FIRMWARE_FIXES="$(ENABLE_FIRMWARE_FIXES)" ENABLE_CORE_ORDER="$(ENABLE_CORE_ORDER)" ENABLE_EXPERIMENTAL_UEFI_SETTINGS="$(ENABLE_EXPERIMENTAL_UEFI_SETTINGS)" DEBUG_ON_UART3="$(DEBUG_ON_UART3)" UART3_ENABLE="$(UART3_ENABLE)" DEBUG_VERBOSE="$(DEBUG_VERBOSE)" DEBUG_PRINT_ERROR_LEVEL="$(DEBUG_PRINT_ERROR_LEVEL)" FORCE_DEBUG_BUILD="$(FORCE_DEBUG_BUILD)" DEBUG_ALLOW_LARGE_IMAGE="$(DEBUG_ALLOW_LARGE_IMAGE)" CIX_RELEASE="$(CIX_RELEASE)" STMM="$(STMM)" STMM_SERVICES="$(STMM_SERVICES)" ENABLE_TF_A_FIXES="$(ENABLE_TF_A_FIXES)" $(if $(filter unofficial,$(strip $(STMM))),DSC="edk2-platforms/Platform/Radxa/Orion/O6/O6.dsc")
+DELEGATED_BUILD_ARGS = $(ORION_OPTION_ARGS) SFH="$(SFH)" $$sfh_make_args $(if $(filter custom,$(or $(ARTEFACT_MODE),custom)),FIRMWARE_REBUILD_RELEASE="$$release_label" FIRMWARE_REBUILD_BUILD_COMMIT="$(shell git rev-parse HEAD)") V="$(V)" DEBUG="$(DEBUG)" ARTEFACT_MODE="$(ARTEFACT_MODE)" FIRMWARE_BOARD="$(FIRMWARE_BOARD)" FIRMWARE_PRODUCT="$(FIRMWARE_PRODUCT)" FIRMWARE_TARGET="$(FIRMWARE_TARGET)" FIRMWARE_DISTRO="$(FIRMWARE_DISTRO)" FIRMWARE_VALIDATE_ON_BUILD="$(FIRMWARE_VALIDATE_ON_BUILD)" BUILDBOX_PLATFORM="$(BUILDBOX_PLATFORM)" ENABLE_FIRMWARE_FIXES="$(ENABLE_FIRMWARE_FIXES)" ENABLE_CORE_ORDER="$(ENABLE_CORE_ORDER)" ENABLE_EXPERIMENTAL_UEFI_SETTINGS="$(ENABLE_EXPERIMENTAL_UEFI_SETTINGS)" DEBUG_ON_UART3="$(DEBUG_ON_UART3)" UART3_ENABLE="$(UART3_ENABLE)" DEBUG_VERBOSE="$(DEBUG_VERBOSE)" DEBUG_PRINT_ERROR_LEVEL="$(DEBUG_PRINT_ERROR_LEVEL)" FORCE_DEBUG_BUILD="$(FORCE_DEBUG_BUILD)" DEBUG_ALLOW_LARGE_IMAGE="$(DEBUG_ALLOW_LARGE_IMAGE)" CIX_RELEASE="$(CIX_RELEASE)" STMM="$(STMM)" STMM_SERVICES="$(STMM_SERVICES)" ENABLE_TF_A_FIXES="$(ENABLE_TF_A_FIXES)" $(if $(filter unofficial,$(strip $(STMM))),DSC="edk2-platforms/Platform/Radxa/Orion/O6/O6.dsc")
 
 define check_bootloader1
 $(PYTHON) scripts/validate_bootloader1.py --worktree "$$wt" --phase "$(1)" --build-target "$(2)" --artefact-mode "$(3)" --cix-release "$(4)" --board "$(FIRMWARE_BOARD)" --firmware-target "$(FIRMWARE_TARGET)"
@@ -680,7 +686,7 @@ __locked-release-make:
 		--ci-render-commit "$$ci_render_commit" \
 		--board "$(FIRMWARE_BOARD)" \
 		--firmware-target "$(FIRMWARE_TARGET)" \
-		--artefact-mode "$(or $(ARTEFACT_MODE),custom)$$fixes_suffix$(if $(filter unofficial,$(STMM)),+stmm_unofficial,)$(if $(filter source,$(STMM_SERVICES)),+source_services,)$(if $(filter source,$(SFH)),+source_sfh,)" \
+		--artefact-mode "$(or $(ARTEFACT_MODE),custom)$$fixes_suffix$(if $(filter unofficial,$(STMM)),+stmm_unofficial,)$(if $(filter source,$(STMM_SERVICES)),+source_services,)$(if $(filter source,$(SFH)),+source_sfh,)$(ORION_OPTION_SUFFIX)" \
 		--v "$(V)"; \
 	if [ -n "$(EMULATOR_AFTER_BUILD)" ]; then \
 		[ "$(LOCKED_BUILD_TARGET)" = buildbox-firmware-build ] && [ "$(FIRMWARE_BOARD)" = O6 ] && [ -z "$(CIX_RELEASE)" ] || { \
@@ -703,6 +709,7 @@ build-all:
 # continues to acquire its own workspace lock.
 deterministic-replay rolling-bookworm-replay:
 	@set -eu; \
+	[ -z "$(ORION_OPTION_SUFFIX)" ] || { echo "[build] Exact replay requires auto network, UNDI and emulator selectors" >&2; exit 2; }; \
 	[ "$(SFH)" = vendor ] || { echo "[build] Exact vendor replay requires SFH=vendor" >&2; exit 2; }; \
 	printf '[replay] Preparing replay-capable source target: %s\n' "$(REPLAY_SOURCE_TARGET)" >&2; \
 	if [ "$(FIRST_OUTPUT_PROBE)" = "1" ]; then exit 0; fi; \

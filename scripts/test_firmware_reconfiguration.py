@@ -35,7 +35,7 @@ class FirmwareReconfigurationTests(unittest.TestCase):
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(data)
         for relative in ("src/stmm-integration-v1/selection.mk", "src/stmm-integration-v1/payload.mk",
-                         "scripts/repo-lock.mk", "scripts/repo_lock.py", "scripts/with_repo_lock.sh"):
+                         "scripts/orion-options.mk", "scripts/repo-lock.mk", "scripts/repo_lock.py", "scripts/with_repo_lock.sh"):
             local = os.environ.get("SOURCE_TEST_ROOT")
             path = Path(local) / relative if local else None
             data = path.read_bytes() if path and path.is_file() else show_file(
@@ -138,6 +138,23 @@ class FirmwareReconfigurationTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertNotIn("UNEXPECTED CONTINUATION\n", result.stdout)
             self.assertFalse((final / "bl33-layout.json").exists())
+
+    def test_driver_selections_invalidate_the_board_cache_and_resolve_auto(self):
+        for board, default in (("O6", "TRUE"), ("O6N", "FALSE")):
+            output, initial = self.configure(board=board)
+            self.assertEqual(initial["ORION_X86_OPROM_EMULATOR"], default)
+            stale = output / "cix_flash_all.bin"
+            for option, value, canonical in (("FIRMWARE_NETWORK", "NO-BoOt", "no-boot"),
+                                             ("RTL8126_UNDI", "nO", "off"),
+                                             ("X86_OPROM_EMULATOR", "1", "on")):
+                stale.write_bytes(b"previous")
+                _, changed = self.configure({option: value}, board)
+                self.assertFalse(stale.exists())
+                self.assertEqual(changed[option], canonical)
+                stale.write_bytes(b"variant")
+                _, restored = self.configure(board=board)
+                self.assertFalse(stale.exists())
+                self.assertEqual(initial, restored)
 
     def test_custom_payload_metadata_changes_invalidate_cached_images(self):
         for key, value in (("MEM_CFG_MEMFREQ", "2750"), ("SOURCE_DATE_EPOCH", "1700000000"),

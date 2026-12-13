@@ -267,7 +267,7 @@ class OrionOpRomTests(unittest.TestCase):
         functions = ''.join(function(text, name) for name in
                             ('OrionX64OpRomDisabled', 'IsX64OpRomPayload', 'LocalLoadFile2', 'ProcessOpRomImage'))
         types = (structures('PeImage.h', ['EFI_IMAGE_DOS_HEADER', 'EFI_IMAGE_FILE_HEADER',
-                                           'EFI_IMAGE_DATA_DIRECTORY', 'EFI_TE_IMAGE_HEADER'])
+                                          'EFI_IMAGE_DATA_DIRECTORY', 'EFI_TE_IMAGE_HEADER'])
                  + structures('Pci22.h', ['PCI_DATA_STRUCTURE', 'EFI_PCI_EXPANSION_ROM_HEADER']))
         harness = common() + '\n#pragma pack(1)\n' + types + '\n#pragma pack()\n' + BUS + functions
         for init, mask, reads in (('', 10, 1), ('saved=1;', 15, 1), ('read_status=EFI_NOT_FOUND;', 15, 1),

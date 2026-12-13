@@ -584,6 +584,9 @@ class BuildboxLockTests(unittest.TestCase):
     def native_make(self, ref):
         recipe = self.workspace / "src/Makefile"
         source = show_file(ROOT, ref, "src/Makefile")
+        if b"scripts/orion-options.mk" in source:
+            fragment = "scripts/orion-options.mk"
+            (self.workspace / fragment).write_bytes(show_file(ROOT, ref, fragment))
         for name in ("selection.mk", "payload.mk"):
             fragment = f"src/stmm-integration-v1/{name}"
             if fragment.encode() in source or f"include stmm-integration-v1/{name}".encode() in source:

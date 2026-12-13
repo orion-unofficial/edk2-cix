@@ -90,7 +90,7 @@ def expected_version(release: str, fixes: bool, experimental: bool, cix_signed: 
 
 
 def validate_build_options(path: Path, board: str, version: str, fixes: bool, experimental: bool,
-                           diagnostic: bool = False) -> None:
+                           diagnostic: str = "", selectors: dict | None = None) -> None:
     fields = [line.partition(": ") for line in read_text(path).splitlines()]
     platform = f"src/edk2-platforms/Platform/Radxa/Orion/{board}/{board}"
     for name, expected in (("Active Platform", platform + ".dsc"), ("Flash Image Definition", platform + ".fdf")):
@@ -114,9 +114,13 @@ def validate_build_options(path: Path, board: str, version: str, fixes: bool, ex
     }.items():
         require(defines.get(key) == expected,
                 f"BuildOptions mismatch: {key}={defines.get(key)!r}, expected {expected!r}")
+    if selectors is not None:
+        for key, value in selectors.items():
+            require(defines.get(key) == value, f"BuildOptions mismatch: {key} expected {value}")
     if diagnostic:
-        require(str(defines.get("DEBUG_PRINT_ERROR_LEVEL", "")).lower() in {"0x80000000", "2147483648"},
-                "BuildOptions mismatch: expected the error-only diagnostic mask")
+        mask = {"error": 0x80000000, "bm": 0x400}[diagnostic]
+        require(str(defines.get("DEBUG_PRINT_ERROR_LEVEL", "")).lower() in {f"0x{mask:08x}", hex(mask), str(mask)},
+                "BuildOptions mismatch: wrong diagnostic mask")
 
 
 def validate_image_version(image: bytes, version: str, bl1_digest: str) -> int:
@@ -215,7 +219,8 @@ def validate_source(report: dict, repo: Path, release: str, board: str, leaf: st
 
 def validate(output: Path, release: str, board: str, fixes: bool, experimental: bool,
              cix_signed: bool = False, *, repo: Path = ROOT, source_sfh: bool = False,
-             diagnostic: bool = False) -> dict:
+             diagnostic: str = "", network: str | None = None, undi: str = "auto",
+             emulator: str = "auto") -> dict:
     version_target = release.removesuffix("-checkpoint") if release == NATIVE_STMM_CHECKPOINT_TARGET else release
     match = RELEASE.fullmatch(version_target)
     require(match is not None, f"expected a canonical Unofficial release target, got {release!r}")
@@ -223,8 +228,9 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     version = expected_version(match[2], fixes, experimental, cix_signed)
     if diagnostic:
         require((board, fixes, experimental, cix_signed, source_sfh) == ("O6", True, False, False, False),
-                "the error-only diagnostic requires the O6 vendor loader and ordinary fixes")
-        version += "+verbose+mask80000000"
+                "the diagnostic requires the O6 vendor loader and ordinary fixes")
+        require(diagnostic in {"bm", "error"}, "unsupported diagnostic profile")
+        version += "+verbose+mask" + ("00000400" if diagnostic == "bm" else "80000000")
     output = output.resolve()
     image = evidence_path(output, FULL_IMAGE)
     options = evidence_path(output, "BuildOptions")
@@ -235,6 +241,21 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     require(not source_sfh or (board == "O6" and not cix_signed), "source SFH needs O6 vendor early boot")
     if source_sfh:
         mode += "+source_sfh"
+    selectors = None
+    if network is not None:
+        require(network in ("auto", "on", "off", "no-boot") and undi in ("auto", "on", "off")
+                and emulator in ("auto", "on", "off") and (network, undi) != ("off", "on"),
+                "invalid network or emulator selection")
+        for key, value in (("network", network), ("undi", undi), ("x86", emulator)):
+            if value != "auto":
+                mode += f"+{key}_{value}"
+        selectors = {
+            "ORION_FIRMWARE_NETWORK": network.upper().replace("-", "_"),
+            "ORION_RTL8126_UNDI": {"auto": "AUTO", "on": "TRUE", "off": "FALSE"}[undi],
+            "ORION_X86_OPROM_EMULATOR": "TRUE" if emulator == "on" or (emulator == "auto" and board == "O6") else "FALSE",
+        }
+    else:
+        require(undi == emulator == "auto", "explicit driver selections require a network policy")
     expected_parent = output / release / mode / board
     leaf = image.parent.name
     require(image.parent.parent == expected_parent and bool(re.fullmatch(r"RELEASE_[A-Z0-9]+", leaf)),
@@ -244,7 +265,7 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     require(image.stat().st_size == FLASH_SIZE, "full flash image is not exactly 8 MiB")
     image_bytes = image.read_bytes()
     require(len(image_bytes) == FLASH_SIZE, "full flash image size changed while reading")
-    validate_build_options(options, board, version, fixes, experimental, diagnostic)
+    validate_build_options(options, board, version, fixes, experimental, diagnostic, selectors)
     signature_path = ("src", "Build", board, leaf, FULL_IMAGE)
     catalog = load_catalog()
     bl1_digest = validate_bl1_report(read_report(bl1_report), extract_bl1(image_bytes, str(image)),
@@ -254,6 +275,7 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     validate_chain_report(read_report(chain), image_digest, bl1_digest, cix_signed, signature_path)
     source = validate_source(read_report(producer), repo, release, board, leaf, image_digest, options)
     return {"image": str(image.relative_to(output)), "sha256": image_digest, "size": len(image_bytes),
+            **({"selection": selectors} if selectors is not None else {}),
             "bl33_fd_bytes": fd_bytes, "version": version, "bl1_sha256": bl1_digest, "firmware_chain_verified": True, **source}
 
 
@@ -264,11 +286,15 @@ def main() -> None:
     parser.add_argument("--board", choices=("O6", "O6N"), required=True)
     parser.add_argument("--fixes", choices=("true", "false"), required=True)
     parser.add_argument("--experimental", choices=("true", "false"), required=True)
-    parser.add_argument("--error-diagnostic", action="store_true")
+    parser.add_argument("--network")
+    parser.add_argument("--rtl8126-undi", default="auto")
+    parser.add_argument("--x86-oprom-emulator", default="auto")
+    parser.add_argument("--diagnostic", choices=("error", "bm"), default="")
     parser.add_argument("--cix-signed", action="store_true")
     args = parser.parse_args()
     receipt = validate(args.output, args.release, args.board, args.fixes == "true",
-                       args.experimental == "true", args.cix_signed, diagnostic=args.error_diagnostic)
+                       args.experimental == "true", args.cix_signed, diagnostic=args.diagnostic,
+                       network=args.network, undi=args.rtl8126_undi, emulator=args.x86_oprom_emulator)
     print(json.dumps(receipt, sort_keys=True))
 
 

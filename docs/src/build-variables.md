@@ -270,6 +270,34 @@ lineage; it does not itself enable source-built trusted components.
 qualification; eFuse, rollback state and runtime compatibility are not
 observable by the offline validator.
 
+## Preboot networking and x64 PCI Option ROMs
+
+Custom builds support three independent selections. Each defaults to
+`auto`. Boolean values also accept `yes/no`, `true/false` and `1/0`,
+regardless of case. Exact vendor replay requires all three on `auto`.
+
+| Make variable | Choices | Behaviour |
+| --- | --- | --- |
+| `FIRMWARE_NETWORK` | `auto`, `on`, `no-boot`, `off` | Keep board defaults, include the stack and network boot, omit built-in PXE and HTTP boot only, or omit the stack and onboard UNDI. |
+| `RTL8126_UNDI` | `auto`, `on`, `off` | Follow networking, require the Realtek driver, or omit it even with the stack present. The bundled driver accepts both RTL8125 and RTL8126. |
+| `X86_OPROM_EMULATOR` | `auto`, `on`, `off` | Auto includes the emulator on O6 and omits it on O6N. |
+
+For example, `make build FIRMWARE_NETWORK=off RTL8126_UNDI=off` keeps
+local storage boot, the embedded Shell and local firmware update. This
+does not disable PCI devices or program Ethernet wake policy. Explicit
+UNDI enablement requires the network stack. To isolate the driver,
+use `FIRMWARE_NETWORK=on RTL8126_UNDI=off`. Explicit choices appear
+in output paths. Check the effective EDK2 defines in `BuildOptions`
+and the packaged modules with `scripts/check_orion_network_inventory.py`.
+
+With the emulator included and both `ENABLE_FIRMWARE_FIXES=true` and
+`ENABLE_EXPERIMENTAL_UEFI_SETTINGS=true`, Setup offers automatic x64
+UEFI PCI Option ROM dispatch. It defaults to enabled. Saving a change
+requires reset. Discard keeps the previous value. Builds without the
+control ignore stored preferences. AArch64 drivers in mixed ROMs,
+existing device exclusions and image authentication remain in force.
+This is independent of the build-time network selections.
+
 ## Sensor fusion hub selection
 
 `SFH=vendor` is the default and is required for exact vendor replay.

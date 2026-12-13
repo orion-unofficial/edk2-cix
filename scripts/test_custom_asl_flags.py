@@ -136,6 +136,15 @@ class CustomAslFlagsTests(unittest.TestCase):
                 self.assertIn('"CIXHA009"', clock)
                 self.assertRegex(clock, r'"reg",\s*0x14')
                 self.assertEqual(dsdt.count('"#power-domain-cells"'), 1)
+                devices = re.split(r'(?m)^        Device \((\w+)\)', dsdt)
+                ports = {k: v for k, v in zip(devices[1::2], devices[2::2]) if k.startswith("DP0")}
+                self.assertEqual(set(ports), {f"DP0{i}" for i in range(5)})
+                for i in range(5):
+                    body = re.sub(r"//[^\n]*", "", ports[f"DP0{i}"])
+                    windows = re.findall(r"Memory32Fixed \(ReadWrite,\s*(0x\w+),\s*(0x\w+)", body)
+                    self.assertEqual(tuple(int(v, 16) for v in windows[3]), (0x14050000 + i * 0x70000, 0x400))
+                    key, = re.findall(r'"cfg_adapter_port",\s*(\w+)', body)
+                    self.assertEqual(int({"Zero": "0", "One": "1"}.get(key, key), 0), i)
         quirk = (root / 'shared/shared/ssdt-full/sky1-xhci-stream-context.asl').read_text()
         scopes = re.split(r'(?m)^\s*Scope \(\\_SB\.(XHC\d)\)', quirk)
         self.assertEqual([name for name, body in zip(scopes[1::2], scopes[2::2])
