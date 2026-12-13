@@ -181,7 +181,7 @@ host_dpkg_arch="$(dpkg --print-architecture)"
 
 package_installed() {
     local package="$1"
-    dpkg-query -W -f='${Status}\n' "$package" 2>/dev/null | grep -qx 'install ok installed'
+    dpkg-query -W -f='${Status}\n' "$package" 2>/dev/null | grep -x 'install ok installed' >/dev/null
 }
 
 package_version() {
@@ -197,7 +197,7 @@ if [[ "$dep_profile" == "replay" ]]; then
     case "$host_dpkg_arch" in
         amd64)
             replay_manifest="${repo_root}/containers/replay-bookworm/packages.bookworm-amd64.txt"
-            if ! dpkg --print-foreign-architectures | grep -qx 'arm64'; then
+            if ! dpkg --print-foreign-architectures | grep -x 'arm64' >/dev/null; then
                 replay_missing_specs+=("dpkg-foreign-architecture:arm64")
             fi
             ;;

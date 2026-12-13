@@ -39,7 +39,6 @@ def config(check: str, group: str) -> dict:
     return dict(comparison_items(CHECKS[check]))[group]
 
 
-
 class UpstreamMonitoringTests(unittest.TestCase):
     def write_json(self, path: Path, payload: dict) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)

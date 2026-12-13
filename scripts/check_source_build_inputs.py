@@ -605,8 +605,8 @@ def main() -> None:
                     makefile = show_file(ROOT, ref, "src/Makefile")
                     for command, expected in ((b"/build_bl33.py", 1), (b"/bl33_layout.py", 2)):
                         calls = [line for line in makefile.splitlines() if command in line and b"python3 " in line]
-                        if len(calls) != expected or any(b'--cix-release "$(CIX_RELEASE_NORMALIZED)"' not in line
-                                                        for line in calls):
+                        selector = b'--cix-release "$(CIX_RELEASE_NORMALIZED)"'
+                        if len(calls) != expected or any(selector not in line for line in calls):
                             checked[tree].append(f"missing BL33 loader selection in {command.decode()}")
                 checked[tree].extend(chain_validator_problems(
                     validator, signing_keys, helper,
