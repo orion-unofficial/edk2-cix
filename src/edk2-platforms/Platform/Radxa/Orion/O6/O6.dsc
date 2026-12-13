@@ -114,12 +114,43 @@
 # Network definition
 #
   DEFINE NETWORK_ENABLE                 = TRUE
+  DEFINE ORION_NETWORK_BOOT_PCD = TRUE
+  DEFINE ORION_INCLUDE_RTL8126_UNDI = TRUE
+!ifdef ORION_RTL8126_UNDI
+  !if "$(ORION_RTL8126_UNDI)" == "FALSE"
+    DEFINE ORION_INCLUDE_RTL8126_UNDI = FALSE
+  !endif
+!endif
+!ifdef ORION_FIRMWARE_NETWORK
+  !if "$(ORION_FIRMWARE_NETWORK)" == "OFF"
+    DEFINE ORION_NETWORK_OFF = TRUE
+    DEFINE NETWORK_ENABLE = FALSE
+    DEFINE SOC_GMAC_ENABLE = FALSE
+    DEFINE REALTEK_LAN_DRIVER_SUPPORT = FALSE
+    DEFINE INCLUDE_TFTP_COMMAND = FALSE
+    DEFINE ORION_INCLUDE_RTL8126_UNDI = FALSE
+    !ifdef ORION_RTL8126_UNDI
+      !if "$(ORION_RTL8126_UNDI)" == "TRUE"
+        !error "RTL8126 UNDI requires firmware networking"
+      !endif
+    !endif
+  !endif
+  !if "$(ORION_FIRMWARE_NETWORK)" IN "OFF NO_BOOT"
+    DEFINE ORION_OMIT_NETWORK_BOOT = TRUE
+    DEFINE ORION_NETWORK_BOOT_PCD = FALSE
+    DEFINE NETWORK_PXE_BOOT_ENABLE = FALSE
+  !endif
+!endif
 !if $(NETWORK_ENABLE) == TRUE
   DEFINE NETWORK_IP4_ENABLE             = TRUE
   DEFINE NETWORK_SNP_ENABLE             = TRUE
   DEFINE NETWORK_TLS_ENABLE             = FALSE
   DEFINE NETWORK_IP6_ENABLE             = TRUE
+!ifdef ORION_OMIT_NETWORK_BOOT
+  DEFINE NETWORK_HTTP_BOOT_ENABLE = FALSE
+!else
   DEFINE NETWORK_HTTP_BOOT_ENABLE       = TRUE
+!endif
   DEFINE NETWORK_HTTP_ENABLE            = TRUE
   DEFINE NETWORK_ALLOW_HTTP_CONNECTIONS = TRUE
   DEFINE NETWORK_ISCSI_ENABLE           = FALSE
@@ -173,11 +204,13 @@
   !include NetworkPkg/Network.dsc.inc
 # This modification is to fix a PXE bug.
 # If the Code Base is upgraded, this modification will cause a compilation error and should be deleted.
+!ifndef ORION_OMIT_NETWORK_BOOT
   NetworkPkg/UefiPxeBcDxe/UefiPxeBcDxe.inf {
     <PcdsFixedAtBuild>
       gEfiNetworkPkgTokenSpaceGuid.PcdIPv4PXESupport|TRUE
       gEfiNetworkPkgTokenSpaceGuid.PcdIPv6PXESupport|TRUE
   }
+!endif
 
   Platform/CIX/Sky1/PrePi/PeiUniCore.inf
 !if $(SHELL_EMBEDDED_ENABLE) == TRUE
@@ -191,7 +224,9 @@
       NULL|ShellPkg/Library/UefiShellDebug1CommandsLib/UefiShellDebug1CommandsLib.inf
       NULL|ShellPkg/Library/UefiShellInstall1CommandsLib/UefiShellInstall1CommandsLib.inf
       NULL|ShellPkg/Library/UefiShellAcpiViewCommandLib/UefiShellAcpiViewCommandLib.inf
+!ifndef ORION_NETWORK_OFF
       NULL|ShellPkg/Library/UefiShellNetwork1CommandsLib/UefiShellNetwork1CommandsLib.inf
+!endif
       HandleParsingLib|ShellPkg/Library/UefiHandleParsingLib/UefiHandleParsingLib.inf
       PrintLib|MdePkg/Library/BasePrintLib/BasePrintLib.inf
       BcfgCommandLib|ShellPkg/Library/UefiShellBcfgCommandLib/UefiShellBcfgCommandLib.inf
@@ -388,10 +423,10 @@
 
   gArmTokenSpaceGuid.PcdSystemMemorySize|0x400000000
   gEfiNetworkPkgTokenSpaceGuid.PcdNetworkStackSupport|FALSE
-  gEfiNetworkPkgTokenSpaceGuid.PcdIPv4PXESupport|TRUE
-  gEfiNetworkPkgTokenSpaceGuid.PcdIPv6PXESupport|TRUE
-  gEfiNetworkPkgTokenSpaceGuid.PcdIPv4HttpSupport|TRUE
-  gEfiNetworkPkgTokenSpaceGuid.PcdIPv6HttpSupport|TRUE
+  gEfiNetworkPkgTokenSpaceGuid.PcdIPv4PXESupport|$(ORION_NETWORK_BOOT_PCD)
+  gEfiNetworkPkgTokenSpaceGuid.PcdIPv6PXESupport|$(ORION_NETWORK_BOOT_PCD)
+  gEfiNetworkPkgTokenSpaceGuid.PcdIPv4HttpSupport|$(ORION_NETWORK_BOOT_PCD)
+  gEfiNetworkPkgTokenSpaceGuid.PcdIPv6HttpSupport|$(ORION_NETWORK_BOOT_PCD)
 
   gCixTokenSpaceGuid.PcdSpi0En|TRUE
 # ISP Camera Power
