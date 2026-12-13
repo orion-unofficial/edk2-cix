@@ -39,6 +39,13 @@
 !endif
 !if $(ENABLE_FIRMWARE_FIXES) == TRUE
   gCixTokenSpaceGuid.PcdCustomFirmwareFixesEnable|TRUE
+!ifdef ENABLE_EXPERIMENTAL_UEFI_SETTINGS
+!ifdef ORION_X86_OPROM_EMULATOR
+!if "$(ENABLE_EXPERIMENTAL_UEFI_SETTINGS)" == "TRUE" && "$(ORION_X86_OPROM_EMULATOR)" == "TRUE"
+  gCixTokenSpaceGuid.PcdOrionX86OpRomSetupEnable|TRUE
+!endif
+!endif
+!endif
 !else
   gCixTokenSpaceGuid.PcdCustomFirmwareFixesEnable|FALSE
 !endif
