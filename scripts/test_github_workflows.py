@@ -25,7 +25,7 @@ SOURCE_WORKFLOWS = (
 
 class GitHubWorkflowTests(unittest.TestCase):
     def test_qualification_dispatch_jobs_bind_checkout_and_workflow_sha(self) -> None:
-        for name, jobs in (("supported-firmware.yaml", 5), ("deterministic-replay.yaml", 2)):
+        for name, jobs in (("supported-firmware.yaml", 6), ("deterministic-replay.yaml", 2)):
             with self.subTest(workflow=name):
                 workflow = (REPO_ROOT / ".github/workflows" / name).read_text()
                 self.assertIn("WORKFLOW_SHA: ${{ github.workflow_sha }}", workflow)
@@ -104,10 +104,19 @@ class GitHubWorkflowTests(unittest.TestCase):
         ordinary, signed = workflow.split("\n  firmware:\n", 1)[1].split("\n  cix-signed-1-2-4:\n", 1)
         for build_job in (ordinary, signed):
             self.assertIn("if-no-files-found: error", build_job)
-        signed_stmm = workflow.split("\n  source-built-stmm:\n", 1)[1].split("\n  qualify-sfh:\n", 1)[0]
+        signed_stmm = workflow.split("\n  source-built-stmm:\n", 1)[1].split("\n  qualify-loader:\n", 1)[0]
         for build_job in (ordinary, signed, signed_stmm):
             self.assertEqual(build_job.count("CI_FIRMWARE_EVIDENCE=1"), 1)
         self.assertEqual(workflow.count("dist/**/firmware-build-source.json"), 2)
+
+    def test_loader_qualification_is_staged_and_receipt_only(self):
+        workflow = (REPO_ROOT / ".github/workflows/supported-firmware.yaml").read_text()
+        job = workflow.split("\n  qualify-loader:\n", 1)[1].split("\n  qualify-sfh:\n", 1)[0]
+        self.assertIn('qualification/orion-160-${GITHUB_SHA}/harness', job)
+        self.assertIn('DEBUG_PRINT_ERROR_LEVEL=0x80000000', job)
+        self.assertIn('CIX_RELEASE=1.2', job)
+        self.assertIn('.bl33_fd_bytes <= 2097152', job)
+        self.assertEqual(re.findall(r"(?m)^ +path: (.+)$", job), ['${{ runner.temp }}/loader.json'])
 
     def test_sfh_qualification_requires_bound_image_evidence_and_uploads_only_the_receipt(self) -> None:
         workflow = (REPO_ROOT / ".github/workflows/supported-firmware.yaml").read_text()
