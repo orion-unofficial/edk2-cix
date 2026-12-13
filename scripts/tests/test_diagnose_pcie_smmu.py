@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
 """Offline decoder checks; no host hardware access."""
 
-import struct
 import ast
+import io
+import json
+import struct
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
-from diagnostics.diagnose_pcie_smmu import collect, decode_event, decode_log, map_rid, parse_iort, requester_id
+from diagnostics.diagnose_pcie_smmu import (
+    collect, decode_event, decode_log, main, map_rid, parse_iort, requester_id,
+)
 
 
 def table(enabled=True):
@@ -42,6 +47,16 @@ class DecoderTests(unittest.TestCase):
     def test_disabled_is_msi_mapping_only(self):
         self.assertEqual(map_rid(parse_iort(table(False)), 0, 0x9100)["interpretation"],
                          "MSI DeviceID only")
+
+    def test_same_wifi_rid_different_iort_targets(self):
+        rid = requester_id("0000:61:00.0")
+        self.assertEqual(rid, 0x6100)
+        for translated in (True, False):
+            mapping = map_rid(parse_iort(table(translated)), 0, rid)
+            self.assertEqual(mapping["id"], rid)
+            self.assertEqual(mapping["interpretation"],
+                             "StreamID" if translated else "MSI DeviceID only")
+            self.assertEqual(mapping["smmu_base"], 0x0B010000 if translated else None)
 
     def test_num_ids_is_inclusive_and_not_a_bit_mask(self):
         data = table()
@@ -88,6 +103,48 @@ class DecoderTests(unittest.TestCase):
         self.assertTrue(events[0]["header_matches"])
         self.assertTrue(events[1]["incomplete"])
 
+    def test_repeated_translation_faults_preserve_partial_events_and_header_order(self):
+        header = "[ 4.000001] arm-smmu-v3 a: event 0x10 received:"
+        lines = [header, "arm-smmu-v3 a: 0x0000610000000010",
+                 "arm-smmu-v3 b: event 0x07 received:",
+                 "[ 4.002001] arm-smmu-v3 a: event 0x10 received:"]
+        for dev, code in (("a", 0x10), ("b", 7)):
+            lines.extend(f"arm-smmu-v3 {dev}: \t0x{word:016x}"
+                         for word in ((0x6100 << 32) | code, 0, 0x12340000, 0))
+        events = decode_log("\n".join(lines))
+        self.assertEqual(len(events), 3)
+        self.assertEqual([e["header_line"] for e in events], [header, lines[2], lines[3]])
+        self.assertTrue(events[0]["incomplete"])
+        self.assertEqual(events[0]["raw"], ["0x0000610000000010"])
+        self.assertNotIn("sid", events[0])
+        self.assertEqual(events[1]["name"], "F_TRANSL_FORBIDDEN")
+        self.assertEqual(events[2]["name"], "F_TRANSLATION")
+        self.assertEqual(events[2]["sid"], 0x6100)
+        self.assertEqual(events[2]["address_word"], "0x0000000012340000")
+        self.assertTrue(events[2]["header_matches"])
+
+    def test_collection_cannot_replace_its_iort_or_live_log(self):
+        for option in ("--iort", "--events"):
+            argv = ["decoder", "--collect", option, "saved"]
+            with (self.subTest(option=option), patch("sys.argv", argv), patch("sys.stderr"),
+                  patch("diagnostics.diagnose_pcie_smmu.collect") as snapshot):
+                with self.assertRaises(SystemExit) as exc:
+                    main()
+                self.assertEqual(exc.exception.code, 2)
+                snapshot.assert_not_called()
+
+    def test_saved_events_with_offline_collection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log = root / "saved.log"
+            log.write_text("arm-smmu-v3 a: event 0x10 received:\n")
+            argv = ["decoder", "--collect", "--root", tmp, "--events", str(log)]
+            with patch("sys.argv", argv), patch("sys.stdout", new_callable=io.StringIO) as output:
+                main()
+            result = json.loads(output.getvalue())
+            self.assertTrue(result["events"][0]["incomplete"])
+            self.assertNotIn("dmesg", result)
+
     def test_offline_snapshot_does_not_run_live_commands(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -133,7 +190,6 @@ class DecoderTests(unittest.TestCase):
         self.assertEqual(aliases(dev, "6.18"), [0x400])
 
     def test_drgn_probe_requires_types_without_walking_devices(self):
-        from unittest.mock import patch
         tree = ast.parse((Path(__file__).resolve().parents[1] / "diagnostics/pcie_smmu_kernel_state.py").read_text())
         definition = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "snapshot")
 

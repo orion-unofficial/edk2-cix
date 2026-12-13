@@ -130,18 +130,20 @@ def decode_log(log: str) -> list[dict]:
         header = re.fullmatch(r"event 0x([0-9a-fA-F]+) received:.*", body)
         word = re.fullmatch(r"\s*(0x[0-9a-fA-F]{16})\s*", body)
         if header:
-            pending[name] = (int(header[1], 16), [])
+            # Reserve the position immediately. A new header for this SMMU
+            # leaves the earlier partial record intact, including its timestamp.
+            event = dict(device=name, header_line=line, header_code=int(header[1], 16),
+                         raw=[], incomplete=True)
+            events.append(event)
+            pending[name] = event
         elif word and name in pending:
-            code, words = pending[name]
-            words.append(int(word[1], 16))
-            if len(words) == 4:
-                event = decode_event(words)
-                event.update(device=name, header_matches=event["code"] == code)
-                events.append(event)
+            event = pending[name]
+            event["raw"].append(word[1].lower())
+            if len(event["raw"]) == 4:
+                event.update(decode_event([int(w, 16) for w in event["raw"]]))
+                event["header_matches"] = event["code"] == event["header_code"]
+                del event["incomplete"]
                 del pending[name]
-    events.extend(dict(device=name, incomplete=True, header_code=code,
-                       raw=[f"0x{w:016x}" for w in words])
-                  for name, (code, words) in sorted(pending.items()))
     return events
 
 
@@ -212,7 +214,14 @@ def main() -> None:
     parser.add_argument("--events", type=Path, help="decode a saved dmesg log")
     parser.add_argument("--kernel-state", type=Path, help="join a drgn kernel RAM snapshot")
     args = parser.parse_args()
-    result = collect(args.root.resolve()) if args.collect else {}
+    result = {}
+    if args.collect:
+        root = args.root.resolve()
+        if args.iort:
+            parser.error("--collect already calculates device mappings from its own IORT")
+        if args.events and root == Path("/"):
+            parser.error("a saved --events log cannot replace events from a live collection")
+        result = collect(root)
     if args.iort:
         result["iort"] = parse_iort(args.iort.read_bytes())
     if args.events:
