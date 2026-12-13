@@ -23,6 +23,7 @@
 #include <Library/UefiDriverEntryPoint.h>
 #include <Library/UefiRuntimeServicesTableLib.h>
 
+#include <OrionX86OpRomSetup.h>
 #include "PlatformConfigDxe.h"
 
 extern  UINT8  PlatformConfigHiiBin[];
@@ -56,6 +57,92 @@ STATIC HII_VENDOR_DEVICE_PATH  mPlatformConfigDxeVendorDevicePath = {
 };
 
 STATIC EFI_HANDLE  mPlatformConfigHandle;
+
+//
+// A separate buffer varstore lets the first explicit Save create the
+// preference. The generic EFI varstore router requires an existing variable.
+// Neither reading Setup nor discarding edits writes a default.
+//
+STATIC
+EFI_STATUS
+OrionOpRomConfig (
+  IN  CONST EFI_STRING  Config,
+  OUT EFI_STRING        *Progress,
+  OUT EFI_STRING        *Results OPTIONAL
+  )
+{
+  EFI_HII_CONFIG_ROUTING_PROTOCOL  *Routing;
+  EFI_STATUS                       Status;
+  ORION_X86_OPROM_DATA_V1          Current;
+  ORION_X86_OPROM_DATA_V1          Updated;
+  EFI_STRING                       FullRequest;
+  EFI_STRING                       FullProgress;
+  UINTN                            Size;
+
+  Status = gBS->LocateProtocol (&gEfiHiiConfigRoutingProtocolGuid, NULL, (VOID **)&Routing);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Status = ReadOrionX86OpRomSetup (&Current);
+  if (Status == EFI_NOT_FOUND) {
+    Current.Enable = 1;
+  } else if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  if (Results != NULL) {
+    if (StrStr (Config, L"&OFFSET=") != NULL) {
+      return Routing->BlockToConfig (Routing, Config, (UINT8 *)&Current, sizeof (Current), Results, Progress);
+    }
+
+    Size        = StrSize (Config) + sizeof (L"&OFFSET=0000&WIDTH=0000");
+    FullRequest = AllocatePool (Size);
+    if (FullRequest == NULL) {
+      return EFI_OUT_OF_RESOURCES;
+    }
+
+    UnicodeSPrint (FullRequest, Size, L"%s&OFFSET=0000&WIDTH=%04x", Config, (UINT32)sizeof (Current));
+    Status = Routing->BlockToConfig (Routing, FullRequest, (UINT8 *)&Current, sizeof (Current), Results, &FullProgress);
+    FreePool (FullRequest);
+  } else {
+    Size           = sizeof (Updated);
+    Updated.Enable = MAX_UINT8;
+    Status         = Routing->ConfigToBlock (Routing, Config, (UINT8 *)&Updated, &Size, Progress);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    *Progress = Config;
+    if (Updated.Enable > 1) {
+      return EFI_INVALID_PARAMETER;
+    }
+
+    if (Updated.Enable != Current.Enable) {
+      Status = gRT->SetVariable (
+                      ORION_X86_OPROM_VAR,
+                      &mOrionX86OpRomGuid,
+                      ORION_X86_OPROM_ATTRIBUTES,
+                      sizeof (Updated),
+                      &Updated
+                      );
+      if (EFI_ERROR (Status)) {
+        return Status;
+      }
+
+      Status = ReadOrionX86OpRomSetup (&Current);
+      if (EFI_ERROR (Status) || (Current.Enable != Updated.Enable)) {
+        return EFI_DEVICE_ERROR;
+      }
+    }
+  }
+
+  if (!EFI_ERROR (Status)) {
+    *Progress = Config + StrLen (Config);
+  }
+
+  return Status;
+}
 
 #define ORION_SETUP_ATTRIBUTES  (EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS)
 
@@ -276,6 +363,13 @@ PlatformConfigExtractConfig (
 
   *Progress = Request;
   if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) &&
+      FixedPcdGetBool (PcdOrionX86OpRomSetupEnable) && (Request != NULL) &&
+      HiiIsConfigHdrMatch (Request, &mOrionX86OpRomGuid, ORION_X86_OPROM_VAR))
+  {
+    return OrionOpRomConfig (Request, Progress, Results);
+  }
+
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) &&
       ((Request == NULL) || HiiIsConfigHdrMatch (Request, &gPlatformSetupVariableGuid, PLATFORM_SETUP_VAR))) {
     return ExtractOrionSetup (Request, Progress, Results);
   }
@@ -313,6 +407,13 @@ PlatformConfigRouteConfig (
 
   if (Configuration == NULL) {
     return EFI_INVALID_PARAMETER;
+  }
+
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) &&
+      FixedPcdGetBool (PcdOrionX86OpRomSetupEnable) &&
+      HiiIsConfigHdrMatch (Configuration, &mOrionX86OpRomGuid, ORION_X86_OPROM_VAR))
+  {
+    return OrionOpRomConfig (Configuration, Progress, NULL);
   }
 
   if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) &&
