@@ -24,6 +24,11 @@ FLASH_SIZE = 0x800000
 # O6/O6N FD at 0x84400000, GOP framebuffer at 0x84800000. The FIP certificates
 # are not part of the loaded FD; flash space and runtime RAM are separate bounds.
 FD_RAM_SIZE = 0x400000
+SIZE_GUIDANCE = (
+    "Use RELEASE or reduce diagnostic verbosity. A larger signed FIP slot or more runtime RAM "
+    "does not raise the loaded FD limit. For a larger build select a compatible loader and "
+    "flash layout (for example Radxa 1.3.3 with vendor trusted firmware), then revalidate."
+)
 
 
 def loader_limit(selected: dict) -> int | None:
@@ -34,11 +39,11 @@ def loader_limit(selected: dict) -> int | None:
 
 
 def check_fd(size: int, selected: dict) -> None:
-    require(size <= FD_RAM_SIZE, "BL33 FD exceeds the reserved RAM before the GOP framebuffer")
+    require(size <= FD_RAM_SIZE, f"BL33 FD 0x{size:x} exceeds reserved RAM 0x{FD_RAM_SIZE:x} before the GOP framebuffer. {SIZE_GUIDANCE}")
     limit = loader_limit(selected)
     if limit is not None:
         require(size <= limit, f"loaded BL33 FD 0x{size:x} exceeds loader ceiling 0x{limit:x}; "
-                "DEBUG_ALLOW_LARGE_IMAGE cannot increase the loader ceiling")
+                f"DEBUG_ALLOW_LARGE_IMAGE cannot increase the loader ceiling. {SIZE_GUIDANCE}")
 
 
 def limits(selected: dict) -> dict:
@@ -63,7 +68,7 @@ def select(selected: dict, payload_size: int, allow_large: bool = False) -> dict
     result = limits(selected)
     require(0 < payload_size <= result["maximum_slot_size"],
             f"BL33 FIP size 0x{payload_size:x} exceeds maximum supported allocation "
-            f"0x{result['maximum_slot_size']:x} (including all certificates and headers)")
+            f"0x{result['maximum_slot_size']:x} (including all certificates and headers). {SIZE_GUIDANCE}")
     enlarged = payload_size > result["original_slot_size"]
     require(not enlarged or allow_large,
             f"BL33 FIP size 0x{payload_size:x} exceeds original slot "
