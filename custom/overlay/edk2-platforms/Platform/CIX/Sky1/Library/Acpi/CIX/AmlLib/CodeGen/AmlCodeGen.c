@@ -438,7 +438,12 @@ AmlCodeGenBuffer (
       goto error_handler;
     }
 
+#ifdef ORION_FIRMWARE_FIXES
+    // PkgLen and BufferSize already include the raw data.
+    Status = AmlVarListAddTailInternal (
+#else
     Status = AmlVarListAddTail (
+#endif
                (AML_NODE_HEADER *)BufferNode,
                (AML_NODE_HEADER *)DataNode
                );
