@@ -1,4 +1,4 @@
-# Custom BL33 sizing and logging policy
+# BL33 image layout and logging
 
 ## Build-time selection
 
@@ -26,24 +26,17 @@ The same guard covers the signed payload, final image and OTA target.
 An O6 tester booted the 1.2.4 fixes image at `0x200000`. The verbose
 `0x20e000` image repeatedly failed in BL2 at image 5 with status -80.
 Readback matched both the loader and the entire signed BL33. Only bytes
-`0x3f8000–0x3f8001` changed, from `ff ff` to `02 9c`. Their meaning and
-the exact failure mechanism remain unknown. This ceiling is conservative.
+`0x3f8000–0x3f8001` changed, from `ff ff` to `02 9c`. The recorded readback
+(SHA-256 `e52da225ba5d1a1c7e2b030b20e55076e273961030a5f8801f8087573eeb6e3d`)
+later reached BL31 in the model with a 36-million-instruction budget.
+The model did not reproduce the board failure. The meaning of those bytes
+and the exact hardware failure mechanism remain unknown. The ceiling
+remains conservative.
 
-For targeted O6 boot-manager diagnostics on 1.2.4, use this custom build.
-
-```sh
-make build RELEASE=edk2-202611/radxa-1.2.4/unofficial ARTEFACT_MODE=custom \
-  FIRMWARE_BOARD=O6 FIRMWARE_TARGET=RELEASE FIRMWARE_DISTRO=trixie \
-  ENABLE_FIRMWARE_FIXES=true ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
-  ENABLE_CORE_ORDER=cix DEBUG_VERBOSE=true DEBUG_PRINT_ERROR_LEVEL=0x00000400 CIX_RELEASE=
-```
-
-[Job 151096205173](https://github.com/orion-unofficial/edk2-cix/actions/runs/49119093370/job/151096205173)
-verified all five compiled BDS markers and the signed image at an FD size
-of `0x200000`. This covers packaging only. The earlier error-only mask
-(`0x80000000`) required an aligned `0x20c000` in
-[job 151088805841](https://github.com/orion-unofficial/edk2-cix/actions/runs/49116723582/job/151088805841)
-and was rejected before packaging. Recheck fit for each build.
+The [limited logging recipe](debug.md#build-a-limited-logging-image) fitted at
+`0x200000` with the boot-manager mask. An error-only control needed
+`0x20c000` and was rejected before packaging. Category count alone does
+not predict size. [Build evidence](https://github.com/orion-unofficial/edk2-cix/actions/runs/49131091490/job/151134309376)
 
 For the audited Radxa 1.3.1 loader and layout:
 
@@ -96,68 +89,3 @@ compression format has been introduced. Existing firmware compression remains.
 experimental System Information rebuild recipe. Changes invalidate stale custom
 outputs. `ARTEFACT_MODE=upstream` does not use these sizing/logging helpers and
 does not permit enlarged layouts.
-
-## Qualification on 2026-09-23
-
-Four sequential builds passed the expected outcomes in one workspace and cache.
-The configuration was O6, EDK2 202608, Radxa 1.3.1, custom RELEASE, firmware fixes
-enabled, CIX core order, experimental menus disabled and `DEBUG_VERBOSE=true`.
-`CIX_RELEASE` was blank. The native Arm64 Trixie container used GCC 14.2.0 with
-`-Werror`, Python 3.13.5 and OpenSSL 3.5.7. `BUILD_DATE` was fixed to
-`2026-09-23T00:00:00+00:00`.
-
-| Case | Mask | Large-image consent | FD bytes | Signed FIP bytes | FV spare bytes | Result |
-| --- | --- | --- | --- | --- | ---: | --- |
-| Small | BM `0x400` | No | `0x1f4000` | `0x1f52d3` | 6,216 | Original layout, full image and OTA |
-| Large, denied | All `0x83fb55ff` | No | `0x204000` | `0x2052d3` | 2,312 | Correctly rejected; no published image |
-| Large, enabled | All `0x83fb55ff` | Yes | `0x204000` | `0x2052d3` | 2,312 | Enlarged layout, full image only |
-| Small again | BM `0x400` | Yes | `0x1f4000` | `0x1f52d3` | 6,216 | Original layout and OTA restored |
-
-The large cases each required one measured FD enlargement after the initial
-compressed-FV overflow. Captured generated FDFs and PrePi settings confirm that
-the loaded FD size changed with the build and stayed below the framebuffer.
-Compiled BDS flags retained `MDEPKG_NDEBUG` and `NDEBUG`: these were logging-only
-RELEASE builds, not full DEBUG builds.
-
-Independent checks revalidated the saved full images and eligible OTA images,
-their certificate chains, exact payload sizes, flash bounds and erased padding.
-Every full image is exactly 8 MiB. Every non-BL33 payload is byte-identical across
-the three successful cases, including vendor BL1 and the trusted-firmware FIP.
-The final small FD is byte-identical to the first small FD. Their signed FIPs
-and full images differ because BL33 certificates and signatures were regenerated;
-the executable FD, certificate public keys and certificate extensions match.
-
-The dependency audit read 1,761 compiler dependency files covering 3,421 source
-and header files, with no unreadable inputs. It warned about CACHE, FS, LOADFILE,
-MANAGEABILITY, SECURITY, UNDI and VARIABLE lacking labelled diagnostics in that
-source set. All requested bits were retained. This does not prove those bits
-have no effect through dynamic/all-level calls or opaque vendor modules.
-
-The all-category build invocation is:
-
-```sh
-make build \
-  RELEASE=edk2-202608/radxa-1.3.1/unofficial \
-  ARTEFACT_MODE=custom \
-  FIRMWARE_BOARD=O6 \
-  FIRMWARE_TARGET=RELEASE \
-  FIRMWARE_DISTRO=trixie \
-  ENABLE_FIRMWARE_FIXES=true \
-  ENABLE_CORE_ORDER=cix \
-  ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
-  DEBUG_VERBOSE=true \
-  DEBUG_ALLOW_LARGE_IMAGE=1 \
-  CIX_RELEASE=
-```
-
-Leave `DEBUG_PRINT_ERROR_LEVEL` unset to select every defined category. The
-qualified image is an offline build/packaging result: **the enlarged layout has
-not been tested on hardware**. These measurements do not qualify another board,
-release, toolchain, menu configuration or full `FIRMWARE_TARGET=DEBUG` build.
-
-These are configuration-specific measurements for the Radxa 1.3.1 / EDK2
-202608 target, not byte-size promises for future revisions. Ordinary build
-outputs are mirrored under
-`dist/build/edk2-202608/radxa-1.3.1/unofficial/custom+fixes/O6/RELEASE_GCC/`;
-`BUILD_DIST_ROOT` can override the output root. Keep the image hash and validation
-reports with any test result.

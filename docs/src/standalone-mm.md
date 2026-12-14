@@ -1,14 +1,11 @@
-# CIX StandaloneMM
+# Trusted firmware and StandaloneMM
 
-`ARTEFACT_MODE=custom CIX_RELEASE=v1.2` builds BL31 and OP-TEE from the curated
-CIX sources and embeds a pinned vendor StandaloneMM image in OP-TEE. The
-StandaloneMM image provides the secure SPI-NOR, UEFI variable and
-fault-tolerant-write services required by the existing UEFI firmware.
-
-Leaving `CIX_RELEASE` unset retains the selected vendor trusted firmware.
-The standalone image is an embedded component, not a separately flashable
-firmware update. Current O6 deployment uses the complete 8 MiB flash image
-from the UEFI shell; the generated OTA image is not currently usable.
+StandaloneMM provides secure SPI-NOR, UEFI variable and fault-tolerant
+write services. OP-TEE loads it as an embedded component of the trusted
+firmware package. Changing it can change how boot entries, setup settings
+and Secure Boot variables are stored and recovered. Keep vendor trusted
+firmware for regular testing. The source-built alternatives below need
+a [full SPI image](install.md) and independent recovery.
 
 ## Trusted firmware selectors
 
@@ -20,69 +17,24 @@ from the UEFI shell; the generated OTA image is not currently usable.
 | `CIX_RELEASE=unofficial STMM=unofficial` | Maintained TF-A and OP-TEE with the shared EDK2 202611 hybrid FD and three pinned vendor services on the current profile |
 | `CIX_RELEASE=unofficial STMM=unofficial STMM_SERVICES=source` | Selects the shared EDK2 202611 FD with source NOR/FVB, serial and firmware-version services for O6 RELEASE qualification |
 
-`STMM=vendor` is the default. Source-built trusted firmware remains restricted
-to custom O6 builds with the reviewed signing and pinned-payload integration.
-The current profile assembles independently pinned TF-A, OP-TEE and
-StandaloneMM source trees. Source-owned Make rules select the corrected TF-A
-only for `CIX_RELEASE=unofficial`. The curated `CIX_RELEASE=1.2` path and
-the ordinary vendor trusted-firmware path keep their separate inputs.
-
-The historical adapter uses `source/unofficial/stmm/integration-v1`, pinned
-in `config/refs-cix.json`. Its `profile.json` binds the five helpers, accepted
-recipe preimages, secure-world baseline, board/target and Radxa vendor-service
-identities. It adapts selection and staging within the reviewed recipe. Stock
-deterministic replay uses its existing render plan.
-
-The current OP-TEE component is
-`source/unofficial/cix/1.2/op-tee/edk2-stable202611`. It inherits the curated
-ODP PR 85 work, key-retrieval status handling (issue 87) and fail-closed entropy
-handling (issue 86). It also incorporates the reviewed session, authenticated
-decryption and shared-memory corrections. The renderer assembles it into
-`src/cix-v1.2/tee-unofficial` using `config/refs-cix.json`. The maintained
-TF-A source includes the GICv3 fixes and the CIX xSPI transport checks used by
-that OP-TEE. The `1.2` selection still uses the curated `tee` and `tf-a`
-subtrees. Historical OP-TEE component refs retain their original identities.
-
-The source-tree selectors execute inside the rendered Makefiles so direct
-worktree builds enforce the same restrictions as the outer build command.
-Use a materialised source target for `CIX_RELEASE=unofficial`; the component
-is assembled by the renderer, not copied into every retained source branch.
+`STMM=vendor` is the default. Source-built trusted firmware is available
+on reviewed custom O6 selections. The published vendor inputs remain the
+default when `CIX_RELEASE` is empty. For original CIX source, use the
+[retained TF-A snapshot](https://github.com/orion-unofficial/edk2-cix/tree/114fb20577bcc4038025de4e12bca60e04dd5212)
+and the [retained OP-TEE snapshot](https://github.com/orion-unofficial/edk2-cix/tree/cc66640f3815da4defc50f72b66ae3bac97cd48a).
+CIX's original upstream repositories are currently unavailable.
 
 ## Payload selection and verification
 
-The selected stock `bootloader2.img` hash determines the StandaloneMM checkpoint.
-The build accepts the recorded Radxa 1.2.4 and 1.3.1 trusted FIPs. Radxa
-1.3.2 and 1.3.3 use the byte-identical 1.3.1 trusted FIP and vendor-service profile,
-with that binding recorded separately in the shared compatibility profile. It does not
-select by a filename, version string, latest release or host directory contents.
-
-| Radxa checkpoint | StandaloneMM FD SHA-256 | Compressed bytes |
-| --- | --- | ---: |
-| 1.2.4 | `813a4b29954c11a0ad8a151b81f67852eccd03e7273e26ad7ecf25abad2f60dd` | 306964 |
-| 1.3.1 | `bcf541629e956efe8e8f06738314b5b43fcca32340ab3afc62d8723f39e380a1` | 306907 |
-
-Both decoded firmware volumes are 2 MiB. The compressed files are exact
-payloads recovered from the corresponding vendor OP-TEE binaries. Their
-stock FIP, OP-TEE, compressed-stream and decoded-image hashes and source
-provenance are recorded in the rendered tree under
-`src/cix-v1.2/release-payloads/standalone-mm/manifest.json`.
-
-The [primary CI matrix](maintenance-and-ci.md) covers ordinary firmware
-builds. Use the [signed-image workflow](stmm-actions.md) to bind a
-specific source-built StandaloneMM payload to its signed image.
-
-Before calculating trusted-firmware cache keys, the Make rule validates the
-selected pin and stages `Firmwares/BL32_AP_EFI_STMM.fd`. Repeated staging
-preserves its timestamp when the bytes are unchanged. A modified staging
-copy is restored from the verified pin. Missing or corrupted pinned inputs,
-unknown vendor FIPs and invalid compressed streams fail the build.
-
-The trusted-firmware helper also stages the pin when invoked directly and
-always supplies `CFG_STMM_PATH` to OP-TEE. Before signing, it verifies that
-the freshly built or cached OP-TEE contains exactly one copy of the expected
-standalone image. `Firmwares/vendor-stmm.json` records its identity and binds
-the verification to the OP-TEE payload hash. The trusted-component qualification
-command checks that this hash matches the payload in the signed FIP.
+The hash of the selected vendor `bootloader2.img` identifies its
+StandaloneMM and service checkpoint. Radxa 1.3.1–1.3.3 share the same
+trusted FIP bytes. Radxa 1.2.4 has a separate checkpoint. The rendered
+`src/cix-v1.2/release-payloads/standalone-mm/manifest.json` records the FIP,
+OP-TEE and decoded image identities. The builder verifies the embedded
+payload before signing and records its identity in
+`Firmwares/vendor-stmm.json`. The
+[signed-image workflow](stmm-actions.md) matches that receipt to the
+OP-TEE bytes in the signed FIP.
 
 ## EDK2 release and boot-interface boundaries
 
@@ -186,20 +138,12 @@ make buildbox-firmware-build \
     DEBUG_VERBOSE=false CIX_RELEASE=unofficial STMM=unofficial
 ```
 
-The retained 202208 / 1.3.3 target uses the same secure-world component.
-The historical `edk2-202608/radxa-1.3.1/unofficial-checkpoint` selector and its
-original release-native helper profile and offline evidence remain retained.
-On all current-profile targets, source commits own
-`src/stmm-integration-v1/selection.mk` and `payload.mk`, the delegated Make
-entry points and their ordinary helpers. Rendering selects the maintained
-TF-A, OP-TEE and StandaloneMM trees without rewriting recipes or Python helpers.
-The prepared StandaloneMM DSC and `BuildRule202611.template` are component
-files; the builder copies the latter to EDK2's ordinary `Conf/build_rule.txt`.
-Direct `src/Makefile` builds with unofficial StandaloneMM must select the O6
-DSC explicitly. The build rejects an effective DSC list containing another
-board. Both Make fragments participate in the trusted-firmware input stamp.
-PCI C/INF overlays remain
-normal BL33 prerequisites, including edits in a dirty native worktree.
+The normal-world 202208 / Radxa 1.3.3 target can use the same
+secure-world component. For direct `src/Makefile` builds, select the O6
+DSC explicitly. The build-branch wrapper does this for you.
+The two source-owned rule fragments are
+`src/stmm-integration-v1/selection.mk` and `payload.mk`. Use a rendered
+target to get the matching component refs from `config/refs-cix.json`.
 
 Build admission for hybrid StandaloneMM is limited to custom O6 RELEASE.
 The table describes admitted source configurations. Compilation and signed
@@ -223,26 +167,10 @@ selects `CFG_STMM_FFA_VERSION=12`, verifies the embedded payload before signing,
 and assembles the complete 8 MiB `cix_flash_all.bin`.
 `STMM=vendor` remains the default and selects FF-A mode 10.
 
-Hybrid source contents, Radxa release, compiler identities and build helper
-identify its cache. The OP-TEE cache also includes the selected payload and handoff version. Modified
-staging copies are restored before signing. The existing
-`Firmwares/vendor-stmm.json` report filename is retained for build-tool
-compatibility; hybrid reports identify `selection: unofficial`, the built image,
-retained executables and the exact OP-TEE hash. Hybrid artifact paths and archive
-names include `stmm_unofficial` to distinguish them from vendor-payload builds.
-
-The primary build validates the signer, prepared-component builder and vendor
-stager as a reviewed helper profile. Historical native-port builds retain
-their additional platform-adapter and source-porter identity checks. The native
-202608 porter keeps absolute build paths out of generated PE CodeView records.
-The pre-2025 interface guard applies to the non-shared release-native route.
-An older BL33 base can use the independent shared StandaloneMM component.
-
-A successful build and offline tests do not establish hardware boot. Capture the
-complete UART log and test variable persistence across a cold boot, including
-Secure Boot state, before treating the hybrid image as hardware qualified. The
-[known interruption cases](#nor-interruption-results) still apply to the
-hybrid using the vendor NOR service.
+The hybrid artifact path includes `stmm_unofficial`. On boards,
+validate FF-A initialization, cold-boot variable persistence and Secure
+Boot state for the exact signed image. The signed-image checks alone
+cannot establish those behaviors.
 
 ### Shared EDK2 202611 offline service builds
 
@@ -299,59 +227,12 @@ the recovery path.
 
 ## Historical EDK2 202608 hybrid qualification target
 
-`source/unofficial/stmm/edk2-stable202608` contains a reproducible qualification
-platform, pinned in `config/refs-cix.json`. It descends from the upstream EDK2
-202608 component, materializes the required dependencies, and backports the
-upstream CryptoPkg native-width integer fix. The historical qualification command below builds this component independently
-of the normal-world EDK2 selection. The current shared O6 build uses the
-EDK2 202611 component through the [shared O6 integration](#building-the-shared-o6-integration).
-
-| Component | Implementation |
-| --- | --- |
-| StandaloneMmCore | EDK2 202608 source |
-| StandaloneMmCpu | Matching EDK2 202608 source |
-| VariableStandaloneMm | EDK2 source, authenticated variables and variable policy |
-| FaultTolerantWriteStandaloneMm | EDK2 source |
-| NorFlashStandaloneMm | Pinned release-specific Radxa executable, 36 KiB |
-| SerialOutStandaloneMm | Pinned release-specific Radxa executable, 16 KiB |
-| FwVersionStandaloneMm | Pinned release-specific Radxa executable, 20 KiB |
-
-The three remaining secure-side implementations are absent from the inspected
-public CIX sources. Their exact executable and dependency-section hashes are
-checked during the build. The selected vendor FIP determines the release, and
-the recovered service manifest must match that release's pinned vendor FD hash.
-The 1.2.4 and 1.3.1 executables differ and are retained separately. The CIX OP-TEE bridge and TF-A xSPI transport remain
-source-built; a replacement must preserve their flash-controller ownership.
-
-The platform binds the variable and FTW PCDs through the standard FVB
-`GetPhysicalAddress` method and the CIX NVRAM HOB, without relying on private
-vendor structure offsets. Its FVB dependency must be satisfied before the PCD
-constructor runs. The variable driver also requires
-`VarCheckPolicyLibStandaloneMm`: linking the policy engine without its
-constructor leaves policy disabled and permits authenticated deletion without
-signature verification.
-
-To reproduce the historical isolated 202608 qualification FD:
-
-```sh
-docker build -f scripts/ci/stmm.Dockerfile -t edk2-cix-stmm-qualification .
-python3 scripts/ci/build_stmm_qualification.py \
-    --output .worktrees/stmm-qualification
-```
-
-Add `--radxa-release 1.2.4` to select the recovered 1.2.4 services; the default
-is 1.3.1. The output directory must be new. It retains the exact source export, build log,
-compiler and image identities, vendor checksums, `BL32_AP_MM.fd`, and `build.json`.
-The report deliberately says `built-not-qualified`. The FD requires
-`CFG_STMM_FFA_VERSION=12`; it is not a complete or independently flashable board
-image. Repeat into a second directory to compare clean-build payload hashes.
-
-The historical Radxa 1.2.4 and 1.3.1 O6 images passed full-image assembly and
-vendor-anchored certificate-chain validation with EDK2 202608 in the trixie
-buildbox. Each exact embedded StandaloneMM payload also passed offline
-authenticated-variable and cold-persistence checks. The 1.2.4 reconstruction
-matched its release-specific vendor services in all 189 sampled interruption
-cases, including the same 40 inherited recovery failures.
+The historical 202608 component remains pinned in `config/refs-cix.json`.
+Use the [historical qualification workflow](stmm-actions.md) and
+[cache regression notes](standalone-mm-cache-contract.md#historical-202608-cache-regression-reproduction)
+for release-native work. The 202608 full images for O6 on Radxa 1.2.4
+and 1.3.1 passed offline signed-image, authenticated-variable and
+cold-start model checks under their own component pins.
 
 On 22 October 2026, an external O6 tester reported booting Radxa 1.3.1 on
 EDK2 202608 with `CIX_RELEASE=unofficial STMM=unofficial`, following build

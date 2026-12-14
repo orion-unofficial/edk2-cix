@@ -1,116 +1,72 @@
-# Debug
+# Troubleshoot boot and collect logs
 
-For the broader explanation of how the custom build variables interact, see
-[`build-variables.md`](build-variables.md). This page focuses only on the
-serial and firmware-debug side of those build choices.
+Start with the AP console on **UART2**, before power-on. Use the UART pins
+and voltage specified for your board and a compatible USB-to-TTL adapter.
+The AP console uses 115200 baud. Confirm the pinout before connecting it:
+ordinary RS-232 ports and incompatible signal levels can damage the board.
+Connect ground and the matching receive/transmit pins. The adapter does not
+need to power the board.
+[Radxa Orion O6](https://docs.radxa.com/en/orion/o6) ·
+[Radxa Orion O6N](https://docs.radxa.com/en/orion/o6n)
 
-## Serial connection
+Keep the complete capture and record the board, previous and current
+firmware, build options, image digest and the last visible message. If the
+system reaches the firmware boot manager, note whether Setup, the Shell and
+a known-good OS entry work. If Linux alone stalls, collect its kernel command
+line and see [Linux and ACPI](acpi-upgrade-coverage.md). If the board does
+not reach the Shell, use [backup and recovery](update.md).
 
-The following UARTs can be used to debug EDK2 on Radxa Orion O6 and O6N:
+## Build a limited logging image
 
-- UART1: EC (Embedded Controller)
-- UART2: AP (Application Processor, the host system console)
-- UART3: dedicated firmware debug channel
-- UART4: PM (power-management controller)
-- UART5: SE (Security Engine)
+Begin with the RELEASE build and one logging category. On O6, this
+configuration for Radxa 1.2.4 has fitted the 2 MiB loader limit in a
+packaged build. It targets boot-manager messages (`DEBUG_BM`,
+`0x00000400`) on UART2. Recheck fit for every changed build.
 
-UART2 is the default management console for EDK2 and the operating system.
-
-For O6 and O6N, the practical combinations are:
-
-- `ARTEFACT_MODE=upstream FIRMWARE_TARGET=DEBUG`: keeps the imported upstream
-  behaviour.
-- `ARTEFACT_MODE=custom FIRMWARE_TARGET=DEBUG`: firmware `DEBUG()` output is
-  visible on UART2.
-- `ARTEFACT_MODE=custom FIRMWARE_TARGET=DEBUG UART3_ENABLE=true`: firmware
-  `DEBUG()` output stays on UART2, but UART3 is exposed to ACPI as `COM3` and
-  the header pins are muxed for UART use instead of GPIO.
-- `ARTEFACT_MODE=custom FIRMWARE_TARGET=DEBUG DEBUG_ON_UART3=true`: firmware
-  `DEBUG()` output moves to UART3 and `UART3_ENABLE` is implied automatically.
-- To emit additional debug levels without changing the UART route, set
-  `ARTEFACT_MODE=custom FIRMWARE_TARGET=DEBUG` and
-  `DEBUG_PRINT_ERROR_LEVEL=0x8000004f`.
-- `ARTEFACT_MODE=custom FIRMWARE_TARGET=RELEASE DEBUG_VERBOSE=true`: RELEASE
-  builds re-enable `DEBUG()` logging while retaining `MDEPKG_NDEBUG` and
-  `NDEBUG`. Assertions, `DEBUG_CODE` blocks, debug memory filling, and other
-  source guarded by those definitions remain disabled. Logs inside those
-  excluded blocks are also omitted. Full `FIRMWARE_TARGET=DEBUG` semantics
-  remain unchanged.
-
-The custom path defaults `DEBUG_PRINT_ERROR_LEVEL` to `0x80000040`
-(`DEBUG_INFO|DEBUG_ERROR`). If `DEBUG_VERBOSE=true` is set without an explicit
-`DEBUG_PRINT_ERROR_LEVEL`, the build enables all available `DEBUG_*` message
-levels by default. Run `make help-debug` for the derived bit list from
-`DebugLib.h`.
-
-Logging still adds format strings, argument calculations, and print calls.
-Keeping the other RELEASE gates reduces that cost but does not guarantee that
-the compressed firmware fits its reserved flash region. The custom builder now
-measures compressed-FV requirements and adjusts a private FD definition before
-signing. It then checks the actual FIP, including certificates and headers.
-Undefined mask bits are rejected; categories without labelled source diagnostics
-produce a warning without removing the requested bits.
-
-`DEBUG_ALLOW_LARGE_IMAGE=1` permits an audited larger BL33 allocation only when
-the signed FIP exceeds the original slot. Smaller images retain the original
-layout even with this option. Enlarged images require the full-image updater;
-no OTA image is emitted. Physical bounds, earlier vendor regions and signing
-checks remain mandatory. `FORCE_DEBUG_BUILD` is retained as an inert compatibility
-input; it cannot authorise a larger slot or bypass any check. See
-[adaptive BL33 sizing and retained logging policy](debug-layout.md).
-
-### Build qualification
-
-The all-category logging-only RELEASE build passed offline packaging for O6,
-EDK2 202608/Radxa 1.3.1, fixes enabled and experimental menus disabled, with
-`DEBUG_ALLOW_LARGE_IMAGE=1`. BM-only logging used the original slot. The enlarged
-layout has not yet been tested on hardware. See the
-[measured build results](debug-layout.md#qualification-on-2026-09-23).
-
-Use the actual signed FIP size to decide whether a mask fits. Historical
-singleton-mask measurements are not a whitelist: source, options and toolchain
-changes affect compressed size, and compression is not additive or monotonic.
-
-### UART routing
-
-`DEBUG_ON_UART3`, `UART3_ENABLE`, `DEBUG_VERBOSE`, and
-`DEBUG_PRINT_ERROR_LEVEL` are only honored on the custom overlay path. When
-UART3 is enabled it consumes 40-pin header GPIO105 and GPIO106, so those lines
-are no longer available as general GPIO while UART3 is active. The broader CIX
-runtime `Debug Mode` menu exists on boards that enable `DEBUG_MODE_SUPPORT`,
-but O6 and O6N do not currently enable that path.
-
-All UARTs use 115200 baud.
-
-````admonish info
-
-If you use version `1.0.0-1` or earlier, EC UART can be viewed with:
-
-```bash
-picocom -b 460800 --imap lfcrlf /dev/ttyX
+```sh
+make build RELEASE=edk2-202611/radxa-1.2.4/unofficial FIRMWARE_BOARD=O6 \
+  FIRMWARE_TARGET=RELEASE ENABLE_FIRMWARE_FIXES=true \
+  DEBUG_VERBOSE=true DEBUG_PRINT_ERROR_LEVEL=0x00000400
 ```
 
-````
+An early loader rejection can look like a reset loop with no UEFI menu.
+More logging may increase the image enough to cause a new failure.
+For a stall after the boot-manager banner, save the last entry message
+without a matching completion and the complete previous successful
+capture if available. The earlier intermittent BDS hang has no
+established cause.
 
-In general, the log output order after power is connected is as follows:
+`make help-debug RELEASE=edk2-202611/radxa-1.2.4/unofficial` lists
+category masks for the selected tree. Use `V=1` for verbose build tool
+output and `DEBUG=1` for additional host diagnostics.
+`DEBUG_ON_UART3=true` on a custom build routes firmware debug messages
+to UART3 and repurposes header GPIO105 and GPIO106. The AP console
+remains on UART2.
 
-```text
-EC ---Power On---> SE ---> AP ---> Debug
-```
+## Why a debug build can fail
 
-If you enable `devenv`, then you can run `edk2-console` to launch the above
-four UART consoles at once. First create a local `devenv.local.nix` based on
-`devenv.local.nix.example` so it defines the local UART devices before you use
-this command.
+- **Loader limit.** The affected Radxa 1.2.x and optional CIX loader
+  packages have a conservative 2 MiB (`0x200000`) ceiling on the loaded
+  UEFI firmware device (BL33 FD). Applying the CIX package to a later
+  source release can bring the same ceiling. `DEBUG_ALLOW_LARGE_IMAGE=1`
+  cannot raise it.
+- **Signed package.** The BL33 FIP includes its certificates and
+  headers. The build checks the complete signed package against the
+  selected slot, even when the loaded FD itself fits.
+- **Flash geometry.** The full image still fits the 8 MiB chip and keeps
+  the earlier regions in place. Large-image opt-in extends the BL33 slot
+  only for the audited loader identity and layout. An extended slot
+  requires the full SPI image.
+- **Runtime memory.** The loaded FD must also fit the reserved memory
+  below the framebuffer. The custom path checks a 4 MiB RAM bound
+  independently of the signed package and any tighter loader limit.
 
-## Installation
+If a diagnostic build exceeds a limit, try RELEASE or reduce the logging
+categories first. For work that needs more space, test a compatible loader
+and layout, such as Radxa 1.3.3 with its vendor trusted firmware. Recheck the
+new image before relying on it.
 
-After `make firmware-stage` completes, you can find the staged deployable files
-under `dist/firmware/<product>/<version>/`.
-
-For the non-`deb` staged layout and direct UEFI Shell entry points, continue in
-[Build](build.md#stage-or-package-an-image).
-
-If you enable `devenv`, then you can run `edk2-install </dev/data_partition>`
-from the project root as a faster way to copy those files to a prepared USB
-disk.
+Verbose RELEASE keeps the other RELEASE code gates and is generally a
+narrower change than full DEBUG. An unrestricted verbose build and a
+full DEBUG build each need their own packaging and boot evidence. See
+[BL33 image layout and logging](debug-layout.md) for the build checks.

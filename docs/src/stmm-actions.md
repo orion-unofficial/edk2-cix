@@ -12,7 +12,7 @@ BL32. These runs produce encrypted evidence.
 - Native compilation produces a component FD. Compare it directly with the
   FD extracted from the signed image before applying any runtime results.
 - A signed-image check binds the selected components to that specific image.
-  [Sky1 image checks](build.md#sky1-emulator-checks) stop at an EL3 boundary.
+  [Sky1 image checks](release-qualification.md#optional-sky1-emulator-check) stop at an EL3 boundary.
 - [Modelled variable and NOR tests](standalone-mm.md#current-qualification-boundary)
   exercise the actual FD with simulated services. Compare ordered flash
   mutations and bytes, including the same interrupted states. A matching
@@ -30,7 +30,7 @@ effective changes and requalify any maintained descendant whose inputs
 differ. Preserve essential evidence before CI expiry. Recreate generated
 outputs from pinned inputs when practical.
 
-## Historical release-native preparation
+## Maintainer procedure for historical release-native inputs
 
 Use `stmm-release-matched.yaml` only for the release-native cases in
 `config/stmm-ci.json`. Its preflight and native compilation stages always

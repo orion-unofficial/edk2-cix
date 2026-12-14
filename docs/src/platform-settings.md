@@ -1,113 +1,75 @@
-# Platform settings and limits
+# UEFI Setup
 
-These notes describe the maintained custom firmware, particularly the
-Radxa 1.3.1 O6 source. Availability depends on the selected board and release.
-Experimental menus expose existing platform controls; their presence is not
-qualification of every value on every board.
+Press **Esc** during the firmware prompt to enter Setup. Menu availability
+depends on the board, the source release and the build options. The
+[experimental Setup build option](build-variables.md#firmware-features-and-setup)
+can expose additional controls for RTC wake, LAN and wireless power, serial
+handoff and text-console size. O6 also has controls for selected PCIe slot
+power and SR-IOV. A visible setting establishes that the firmware can accept
+a choice. It does not establish that every setting has been tested with your
+board or OS.
 
-## SMMU and SCMI
+Start with the current defaults and change one setting at a time. Record
+what changed so you can recover the previous behavior. See
+[backup and recovery](update.md) before changing settings that affect
+boot, memory or device access.
 
-Where the vendor source has `ConfigureIortForSmmu`, the experimental menu retains
-its global SMMU control. It selects SMMU-bearing versus vendor no-SMMU IORT
-contents; PCIe participates when firmware fixes enable its SMMU node. This is
-not an independent PCIe-only toggle. Older sources without that consumer do not
-receive a nonfunctional control.
+## Global and PCIe SMMU
 
-`EnableAcpiScmi=0` remains the default. The SCMI parent transport is already
-exposed in the inspected ASL; this switch gates legacy CIX DVFS/clock child
-devices (`CIXHA008`/`CIXHA009`). Deliberately saved settings are preserved. Do not
-interpret the switch as disabling all standard SCMI communication.
+The SMMU controls how devices translate DMA addresses. The ACPI IORT table
+describes those mappings to the OS.
 
-The custom ACPI table declares one power-domain argument on the DVFS provider
-(`CIXHA008`). This preserves consumer indices such as GPU 0, NPU 8 and VPU 9
-on kernels that read the provider's argument count. The parent SCMI transport
-(`CIXHA006`) does not provide these domains. Linux 7.4 transport discovery is
-a separate kernel issue.
-[CIX Linux #67](https://github.com/cixtech/cix-linux-main/issues/67) ·
-[CIX Linux #108](https://github.com/cixtech/cix-linux-main/issues/108)
+| Setting | When available | Effect |
+| --- | --- | --- |
+| Global SMMU | Radxa 1.3 source with the global IORT control exposed | Chooses the SMMU-bearing or vendor no-SMMU IORT. Radxa 1.2 has no equivalent global control. |
+| PCIe SMMU | ACPI mode with both firmware fixes and experimental settings enabled | Defaults on. On 1.3 it is greyed out when the global control is off. Turning PCIe SMMU off leaves PCIe MSI routing and non-PCIe mappings in place. DT mode hides this setting. |
 
-## O6 memory speed
+In the fixes-enabled ACPI firmware, PCIe translation is described by default
+when the global SMMU policy permits it. Saving a changed PCIe setting and
+leaving Setup requests a cold reset.
+Discarding the edit keeps the previous value. A kernel IORT replacement
+can put mappings back. See [Linux and ACPI](acpi-upgrade-coverage.md) and
+[physical PCIe qualification limits](pcie-smmu-qualification.md) before using
+the change to investigate DMA or device isolation.
 
-The Radxa 1.3.1 source enables memory-configuration updates. The experimental
-menu includes Auto, 6000 and 6400 MT/s, encoded as a sentinel, 3000 and 3200 MHz.
-The vendor update driver is binary-only. A menu choice and a saved variable do
-not prove that the installed DRAM, board profile or training firmware accepts
-the requested speed.
+## PCIe and USB device models
 
-Auto is `0xffff`: leave the frequency override unset and let the board/DRAM IDs
-select a profile. The 1.3.1 O6 source contains these upper profile rates:
+Where the fixes-enabled ACPI firmware offers a device-model selector, the
+Linux model exposes standard PCIe host bridges and generic USB controller
+devices. Use the CIX model for a kernel that expects the vendor Cadence
+bindings. Changing the model can affect whether the OS finds a PCIe boot
+drive or a USB device. Keep a boot entry that works with the previous
+setting. For kernels that bundle replacement tables, see
+[Linux and ACPI](acpi-upgrade-coverage.md).
 
-| Profile | Upper transfer rate |
-| --- | ---: |
-| Ordinary 8/12/16/32 GiB, plus 32 GiB Hynix | 6000 MT/s |
-| 24 GiB HS, 32 GiB x8 HS, 48 GiB HS, 64 GiB x8/Rayson | 5500 MT/s |
-| 16 GiB HS and 32 GiB Low | 4800 MT/s |
+## SCMI, preboot networking and wake
 
-The source definitions are in O6 `mem_config/RS600/GlobalConfig.c` and
-`default/{BoardIdMap,MemBiosSetup,QuickConfig}.c`. They establish profile ceilings,
-not the instantaneous clock. DDR training precedes UEFI, and vendor DVFS can
-change frequency later. There is no established rule that the selected speed
-only takes effect at ExitBootServices.
+The **ACPI SCMI** control, where available, exposes the legacy CIX DVFS and
+clock child devices. It defaults off. The parent mailbox transport can
+still be present. Linux also needs a driver that supports this firmware
+interface.
 
-For a particular board, collect its board/DRAM IDs, cold-boot training log and
-actual DDR/DVFS measurements during UEFI and Linux. SMBIOS maximum/configured
-speed fields alone are not clock measurements. The
-[O6 manual](https://dl.radxa.com/orion/o6/docs/rad-doc-0123_radxa_orion_o6_user_manual__version_0.8_g148a184.pdf)
-describes operation up to 5500 MT/s; a universal 6500 MT/s chip rating has not
-been established. O6N part specifications must not be substituted for O6.
+With the x64 Option ROM emulator included, both build gates can expose a
+control for automatic x64 UEFI PCI Option ROM dispatch. It defaults on and
+applies after reset. Native ARM64 drivers and image authentication still
+apply. The network and Realtek options in the
+[build-variable reference](build-variables.md#firmware-features-and-setup)
+select what is built in. LAN power and preboot network support do not
+establish Wake-on-LAN support from shutdown.
 
-## DMA and the physical memory gap
+## Memory speed, MTE and ECC
 
-The vendor map starts low DRAM at `0x80000000` and places capacity beyond the
-30 GiB low bank at `0x8000000000`. The physical gap is not RAM and remains absent
-from the UEFI memory descriptors.
+Leave memory speed on **Auto** for ordinary use. O6 releases that expose
+6000 or 6400 MT/s settings still depend on the installed DRAM,
+board profile and successful cold training. A saved option or SMBIOS
+speed field is not an actual clock measurement. A training failure can
+prevent the board reaching Setup. Use the independent recovery route
+before experimenting with memory options.
+[Radxa O6 user manual](https://dl.radxa.com/orion/o6/docs/rad-doc-0123_radxa_orion_o6_user_manual__version_0.8_g148a184.pdf)
 
-`UpdatePcdDmaDeviceLimit` computes a scalar low-base-plus-capacity ceiling that
-can fall inside that gap. Its `NonCoherentDmaLib` consumer uses
-`AllocateMaxAddress` over actual descriptors, so it cannot allocate the hole.
-The current policy conservatively excludes the high bank from this DMA path.
-Widening it requires evidence of device address widths and translation paths;
-it must not invent contiguous memory across the gap.
-
-## Setup state and boot diagnostics
-
-The corrected 1.2.4, 1.3.2 and 1.3.3 Unofficial initializers accept the current
-`PlatformSetupVar` (234 bytes on 1.2.4, 238 on 1.3.x) and the five-byte
-`NetworkStackVar`. A missing variable receives defaults. Earlier platform
-records inserted fields within the packed structure. Two 221-byte releases
-even disagree on the last byte (GPU maximum frequency or EC fan mode). The
-222- and 224-byte records have distinct lengths in the retained sources, but
-neither is a prefix of the current structure. The initializers preserve these
-older records for explicit recovery. A 1.2.4 RTC power failure still resets
-recognized platform and network records to defaults. It cannot override a
-size or read error. The CPU-idle migration writes Setup before its completion
-marker and retries a failed write on a later boot.
-
-A stock 1.2.4, 1.3.2 or 1.3.3 installation can carry a two-byte `RadxaSetupVar`
-(UFS power and SCMI). An older stock release used the same name, GUID and
-length for CPU frequency and boost settings. Three-byte records have a
-similar conflict. The corrected initializer returns `EFI_COMPROMISED_DATA`
-and preserves the variable without installing its ready protocol. The ACPI
-consumer also rejects incompatible layouts and attributes and uses in-memory
-defaults without rewriting that record. A recognized record uses non-volatile
-and boot-service access attributes. The thermal-capable firmware upgrades the
-verified eight-byte Unofficial layout by retaining every saved byte and
-appending the vendor ACPI thermal default. A valid current record needs no
-rewrite.
-
-If initialization stops after an upgrade, retain the firmware identity and a
-backup of the variable with its name, GUID, attributes and raw bytes before
-saving any changes in Setup. These variables have boot-service access only,
-so capture them in the pre-boot environment. The known prior firmware can
-interpret its own settings. If the operator
-chooses fresh defaults, separately authorize removal of the affected variable
-through a verified recovery environment. At the next initialization the
-corrected firmware recreates that variable. Re-enter settings using their
-names on the target firmware. Preserve the rest of the variable store,
-including Secure Boot keys and boot entries. This recovery route still needs
-board qualification.
-
-Those repairs do not establish the cause of the reported intermittent BDS hang.
-The [ACPI and BDS guide](acpi-upgrade-coverage.md#intermittent-bds-hang) describes
-which logs and image identities to retain if it recurs. Full image updates,
-variable-store changes and Secure Boot enrollment are separate operations.
+Inline ECC uses part of the available memory for check bits. Link ECC is
+a separate memory-interface feature. MTE can independently cap visible
+capacity. An option, stored configuration, or reduced reported capacity
+does not prove that ECC is active on the hardware or that Linux can safely
+handle DDR errors. The [DDR engineering guide](ddr-ecc-qualification.md)
+covers the evidence required to establish those states.

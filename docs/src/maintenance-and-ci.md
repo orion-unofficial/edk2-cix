@@ -1,9 +1,9 @@
-# Maintenance Qualification
+# Repository maintenance and CI
 
-The root `MAINTENANCE.md` on the default `build` branch is the canonical,
-self-contained repository-maintenance guide. This page explains the extended
-qualification policy and regression tests that live alongside the build
-implementation and are retained by minimised exports.
+Use the [contributor guide](https://github.com/orion-unofficial/edk2-cix/blob/build/MAINTENANCE.md)
+for repository layout, source work, ref publication, local workflow
+reproduction and evidence retention. Use [verify a built image](release-qualification.md)
+to interpret the checks for a specific artifact.
 
 ## Qualification policy
 
@@ -14,7 +14,7 @@ classification. Source-quality changes can run the source gate with ref
 coherence checks. Unknown or firmware-affecting changes run the full set.
 
 - source-model tests, lint, minimised-clone reconstruction, BL1 signature
-  checks and [Sky1 emulator self-tests](build.md#sky1-emulator-checks)
+  checks and [Sky1 emulator self-tests](release-qualification.md#optional-sky1-emulator-check)
 - overlay, symlink, and required build-fix checks across every retained
   Unofficial checkpoint
 - primary custom targets through public `make build` on Trixie, using RELEASE
@@ -41,7 +41,7 @@ current custom Radxa version missing from stock coverage, or a stock target
 whose base is not its exact vendor ref.
 
 To claim full stock coverage at a candidate commit, require a successful
-[pinned byte comparison](build.md#replay-a-published-vendor-release) for
+[pinned byte comparison](vendor-replay.md) for
 every listed board and release at that commit.
 
 On Mondays at 04:23 UTC, `Deterministic replay` compares rolling Bookworm
@@ -79,19 +79,10 @@ evidence for authorised retrieval.
 
 ## Build-branch qualification
 
-The build branch contains the tests and every workflow that exercises them.
-Its `Firmware qualification` workflow runs `make test` and `make lint` before
-the firmware matrices, while `Build documentation` builds this book. The
-stable qualification summary is therefore tied to the exact implementation,
-metadata, tests, and documentation in the candidate commit.
-
-Publish reviewed end-user fixes after the essential regression, source-integrity,
-and affected build checks pass. Publish the build metadata and its matching
-source refs atomically. Extended release-matrix qualification can continue after
-publication; it should not hold up an independently validated fix. State the
-tested source identities and remaining qualification limits, then publish
-qualification results and focused follow-up repairs as they become available.
-Successful compilation remains separate from qualification on hardware.
+The source-quality job checks the source and build tooling. It can run
+without compiling firmware or producing a new image. Look at the executed
+jobs and their artifact receipts before attributing build evidence to a
+commit. The `Build documentation` workflow renders this handbook.
 
 The extended regression coverage includes:
 
@@ -150,23 +141,16 @@ make docs-build DOCS_BUILD_MODE=container
 Run the source-specific checks listed in root `MAINTENANCE.md` when a candidate
 changes source refs, render logic, manifests, or CI.
 
-## Documentation and helper scripts
+## Extended signed and source matrix
 
-Keep end-user instructions, build options, qualification limits and
-repeatable maintenance procedures in this book. Put shared script support
-directly in `scripts/`. Group tools by use in `scripts/build/`, `scripts/ci/`,
-`scripts/integration/` and `scripts/diagnostics/`. Put regression tests
-under `scripts/tests/`.
-Retain a historical helper only while a supported build, verification or
-integration operation still needs it. Git history preserves retired tooling.
+The manually dispatched supported-firmware workflow takes an `edk2_release`
+and, optionally, exact `build_keys` from that shard. Both boards are exercised
+with the required standard and boundary configurations; the selected keys
+limit the builds covered. Inspect the planned matrix on the exact checkout
+and verify the harness identity before dispatch. The artifact validator
+checks that the recorded rendered tree and firmware reports match the
+selected source and image.
 
-Generate reproducible test inputs and reports during CI. Keep authoritative
-inputs pinned, and keep integration-only material with its source when
-possible. Preserve irreplaceable observations and failure evidence in
-durable storage before temporary workspaces or CI artifacts expire.
-A clean build must work without private files or retained caches.
-
-Repository-owned scripts, docs and new text use LF. Preserve exact imported
-vendor files, unchanged mirror symlinks and byte-sensitive replay fixtures.
-Do not normalize entire upstream trees or OpenSSL fixtures as cosmetic cleanup;
-a deliberate normalization migration needs separate replay/build checks.
+See [StandaloneMM qualification](stmm-actions.md) for workflows covering
+trusted components. Use the [contributor guide](https://github.com/orion-unofficial/edk2-cix/blob/build/MAINTENANCE.md#how-do-i-publish-a-source-model-update)
+for source publication and retention of the evidence.

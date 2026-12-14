@@ -18,7 +18,7 @@ The IORT ID-count field is a count **minus one**, not a SID mask.
 With fixes disabled the PCI root maps directly to ITS for MSI; that is not
 PCIe DMA translation. The root advertises `ATS_SUPPORTED` in both variants.
 
-Account for the [PCIe Setup control](#setup-control) on experimental
+Account for the [PCIe Setup control](platform-settings.md#global-and-pcie-smmu) on experimental
 builds and for the global SMMU setting on Radxa 1.3. In
 `Platform/CIX/Sky1/Drivers/AcpiSocDxe/AcpiSocDxe.c`,
 the globally disabled path replaces the IORT with the generated `SIOR`
@@ -107,15 +107,12 @@ and validating the hardware contract and isolation implications first.
 
 ## Read-only collection
 
-Run these manually on an authorized, stable Linux target. They do not write
-PCI configuration, access MMIO, bind drivers or change boot settings. Capture
-before and after each phase; keep UART logging during any approved stress run.
+From the build checkout on a stable Linux system, collect the basic topology
+and boot log before starting a workload. This collector reads system state
+without writing PCI configuration, touching MMIO or changing bindings.
 
 ```sh
 sudo python3 scripts/diagnostics/diagnose_pcie_smmu.py --collect > before.json
-sudo drgn -k scripts/diagnostics/pcie_smmu_kernel_state.py > kernel-state.json
-sudo python3 scripts/diagnostics/diagnose_pcie_smmu.py --collect \
-    --kernel-state kernel-state.json > joined.json
 ```
 
 The first command records topology, RIDs, effective IORT bytes, calculated
@@ -124,7 +121,8 @@ interrupts, boot identity and faults. Permission failures remain explicit.
 The drgn reader requires matching unstripped vmlinux and module debug types;
 it reads kernel RAM only, recording alias quirks, calculated alias walks,
 observed fwspec IDs, installed-master stream IDs, SMMU identity and STE words,
-including EATS. It supports the audited ARM64 6.18/7.2 layouts. Its live debug
+including EATS. It recognises the audited ARM64 6.18.60–6.18.62 and
+7.2.15 layouts. Its live debug
 compatibility still requires target qualification. Do not bind/unbind, hotplug
 or reset devices while taking this non-atomic snapshot. An unavailable field
 must remain unknown; a calculated SID is not a measured wire SID.
@@ -141,18 +139,8 @@ python3 scripts/diagnostics/diagnose_pcie_smmu.py --iort IORT.dat \
 python3 -m unittest discover -s scripts -p test_diagnose_pcie_smmu.py
 ```
 
-## Setup control
-
-With firmware fixes and experimental UEFI settings enabled, `PCIe SMMU`
-selects the PCIe IORT mapping. It defaults to enabled. In ACPI mode on Radxa
-1.3 it follows the global SMMU setting and is greyed out when global SMMU is
-disabled. Radxa 1.2 has no global SMMU Setup control. DT mode hides the PCIe
-setting. The versioned variable leaves the existing Setup layouts intact.
-Saving a changed value and leaving Setup requests a cold reset. Discarding
-the pending edit leaves the stored value and reset state unchanged.
-
-Disabling PCIe SMMU retains PCIe MSI routing and all non-PCIe mappings.
-The ordinary fixes-enabled image still needs the identical-endpoint test.
+See [UEFI Setup](platform-settings.md#global-and-pcie-smmu) for the
+firmware controls.
 
 ## Staged hardware gate
 
@@ -223,7 +211,7 @@ and unsplit debug information (or a complete matching split-debug set).
 `CONFIG_PCI`, `CONFIG_IOMMU_SUPPORT` and `CONFIG_ARM_SMMU_V3` must be enabled.
 Do not change lockdown, capabilities, sysctls or boot parameters to force access.
 
-After separate approval, first run this non-invasive admission probe:
+First run the read-only admission probe:
 
 ```sh
 sudo drgn -k scripts/diagnostics/pcie_smmu_kernel_state.py --probe
@@ -236,3 +224,11 @@ atomicity. Full records carry `snapshot_consistent`; detected count/pointer/ID
 changes invalidate the record. This detects some races, not every concurrent
 mutation; stable topology and matching before/after boot IDs remain mandatory.
 Failed or incomplete records must not be used to certify SID ownership.
+
+After the probe passes, collect the kernel state and join it to another
+collection from the same boot. Keep topology stable throughout.
+
+```sh
+sudo drgn -k scripts/diagnostics/pcie_smmu_kernel_state.py > kernel-state.json
+sudo python3 scripts/diagnostics/diagnose_pcie_smmu.py --collect     --kernel-state kernel-state.json > joined.json
+```

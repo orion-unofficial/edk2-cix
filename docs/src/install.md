@@ -1,185 +1,160 @@
-# Stage and manually deploy a firmware payload
+# Prepare media and update
 
-`make install` builds and stages a selected payload, then copies it to a mounted
-filesystem. With the default `INSTALL_ROOT=/boot/efi`, the destination is:
+Building, staging and copying files can all be done on a separate computer.
+The SPI flash is written only when you run the update on the board. Before
+that step, read [backup and recovery](update.md) and keep a known-good way
+to boot or restore the same board if the update fails.
+
+## Build and stage a custom update
+
+From the `build` branch root, use the same release, board, build target and
+options throughout. The staging target builds and exports a matching set of
+files. This Shell workflow uses the vendor sensor fusion hub. The
+[experimental source SFH](build-variables.md#trusted-firmware-and-sfh)
+produces a raw full SPI image through `make build`.
+
+```sh
+release=edk2-202611/radxa-1.3.3/unofficial
+make buildbox-firmware-stage RELEASE="$release" FIRMWARE_BOARD=O6 \
+  FIRMWARE_TARGET=RELEASE ENABLE_FIRMWARE_FIXES=true
+```
+
+Wait for the command to finish successfully, then use the directory
+printed as **Current verified payload**. The **Manifest** line gives
+the path to `payload-manifest.json`. Each stage command builds and validates
+its own payload. Use this path even if you already ran `make build`, which exports raw
+images under `dist/build/`.
+
+For the example above, the printed directory is beneath:
 
 ```text
-/boot/efi/edk2/radxa/<product>/<version>/
+dist/staged/edk2-202611/radxa-1.3.3/unofficial/O6/RELEASE/<id>/edk2/radxa/orion-o6/1.3.3/custom/fixes/
 ```
 
-For example:
+This uses the default `BUILD_DIST_ROOT=./dist`. The identifier and any
+option suffixes come from the build. Use the exact
+path printed by the successful invocation. For O6N the board and product
+components are `O6N` and `orion-o6n`. Keep the complete directory, including
+the Shell script, the EFI utilities and the manifest.
 
-```bash
-make install FIRMWARE_BOARD=O6
+### Verify the update kit
+
+Check the staged files and, after copying, run the same check against the
+directory on the USB drive. This compares the actual files with the hashes
+recorded for this build. Use the build checks in
+[verify a built image](release-qualification.md) to establish the image
+identity and qualification scope.
+
+```sh
+python3 - /path/to/orion-update <<'PYTHON'
+import hashlib
+import json
+import sys
+from pathlib import Path
+
+payload = Path(sys.argv[1])
+manifest = json.loads((payload / "payload-manifest.json").read_text())
+hashes = manifest["sha256"]
+required = {"startup.nsh", "FlashUpdate.efi", "cix_flash_all.bin"}
+if not required.issubset(hashes):
+    raise SystemExit("The manifest is missing one or more update files.")
+for name, expected in hashes.items():
+    actual = hashlib.sha256((payload / name).read_bytes()).hexdigest()
+    if actual != expected:
+        raise SystemExit(f"SHA-256 mismatch: {name}")
+print("Payload files match the manifest.")
+PYTHON
 ```
 
-This filesystem copy does not execute `BurnImage.efi`, `FlashUpdate.efi`, or
-`startup.nsh`, and does not modify the board's firmware. Deployment remains a
-separate manual action from the UEFI Shell, described below. Existing staged
-files are not replaced unless `FORCE=1` is supplied.
+### Copy with `make install`
 
-## Historical demonstration
+If you use `make install`, pass the same build options and an existing
+writable `INSTALL_ROOT`. This builds, validates and copies the current
+invocation's payload. Beneath the destination root it preserves the path
+starting at `edk2/radxa/`, including the board, version and variant. The
+default root is `/boot/efi`. For a first test, choose a temporary directory
+instead of a real boot partition.
 
-Below is the full process of upgrading a `0.1.0` debug build to a `0.1.1-1`
-release build.
-
-Ventoy was used and an HDMI display was connected. The actual process happened
-over serial.
-
-[![asciicast](https://asciinema.org/a/O7YsPjUyLIa2174oFgPPdGKyt.svg)](https://asciinema.org/a/O7YsPjUyLIa2174oFgPPdGKyt)
-
----
-
-## Where to find releases?
-
-You can find all released Debian packages on the upstream Radxa GitHub
-[Releases](https://github.com/radxa-pkg/edk2-cix/releases) page.
-
-Similar to the upstream firmware packaging flow, each release contains the main
-binary package as well as small metapackages.
-
-Taking release
-[`1.3.1`](https://github.com/radxa-pkg/edk2-cix/releases/tag/1.3.1) as an
-example, you can expect:
-
-- `edk2-cix_1.3.1_all.deb`: main binary package
-- board-specific lightweight metapackages where published by Radxa
-
-As usual, the main binary package is the large one, and the metapackages are
-usually only a few KB.
-
-The main binary package usually shares the repo name, while the metapackages
-are named after specific products.
-
-## Download and extract the release
-
-To prepare a BIOS update disk, first, download and extract the package:
-
-```bash
-mkdir extract
-cd extract
-wget https://github.com/radxa-pkg/edk2-cix/releases/download/1.3.1/edk2-cix_1.3.1_all.deb
-ar vx *.deb
-tar xvf data.tar.xz
+```sh
+install_root="$(mktemp -d)"
+make install RELEASE=edk2-202611/radxa-1.3.3/unofficial FIRMWARE_BOARD=O6 \
+  FIRMWARE_TARGET=RELEASE ENABLE_FIRMWARE_FIXES=true INSTALL_ROOT="$install_root"
 ```
 
-## Create the BIOS update disk
+`INSTALL_SOURCE`, if set, is an assertion of the exact relative path of the
+payload this invocation produced. A mismatch stops the copy. `FORCE=1`
+permits replacing existing files for that payload. If the installer reports
+a stale or conflicting file, use an empty directory. The copy does not flash hardware.
 
-You should now have firmware payloads for the supported platforms, along with
-the EFI utilities and `startup.nsh`. A current staged board directory includes
-files such as:
+## Extract a published Radxa package
 
-```bash
-BuildOptions
-BurnImage.efi
-FlashUpdate.efi
-Shell.efi
-VariableInfo.efi
-cix_flash_all.bin
-cix_flash_ota.bin
-startup.nsh
+For stock firmware, use the [Radxa downloads for your board](https://docs.radxa.com/en/orion/download).
+Some releases supply a ZIP. For a Debian package, use the main
+`edk2-cix_<version>_all.deb`, which contains the payload, rather than the
+small board metapackage. On a host with `dpkg-deb`, extract it into a new
+directory without installing the package:
+
+```sh
+dpkg-deb -x ./edk2-cix_1.3.3_all.deb ./radxa-firmware
 ```
 
-Copy them to a USB disk formatted with a FAT filesystem, then connect it to the
-target board.
+For the 1.3.3 package, a host with `ar` and xz-capable `tar` can also extract
+the data member directly:
 
-An enlarged custom BL33 build emits `cix_flash_all.bin` without
-`cix_flash_ota.bin`; use its supplied full-image script. Do not substitute an
-OTA file left over from another build. See [BL33 layout](debug-layout.md).
-
-Optionally, you can use `Ventoy` to create a BIOS update disk that can also be
-used to load Linux ISOs, as long as the files stay under 4 GiB because of the
-FAT32 limit.
-
-[`Ventoy`](https://www.ventoy.net/) is a popular ISO multi-boot tool. It also
-supports booting EFI applications on ARM64.
-
-First, use `Ventoy` to create a bootable USB disk. Make sure you select the GPT
-partition table option.
-
-Then reformat the first partition with a FAT filesystem, because the default
-exFAT filesystem is not supported by EDK2.
-
-You can then copy the EDK2 build artefacts to the first partition as usual.
-
-## Enter UEFI Shell
-
-You will need to enter UEFI Shell to run the BIOS update script. There are two
-ways to do that:
-
-### Via UEFI Setup
-
-Press `Escape` when prompted on the console. Then enter the `Boot Manager` menu
-and select `UEFI Shell`.
-
-### Via `Ventoy`
-
-If you miss the `Escape` prompt when the system boots and there is no other
-bootable media, EDK2 should boot into `Ventoy`.
-
-```admonish caution
-If a screen is connected, Ventoy will boot into graphical mode. In this mode
-you will have no output on UART2, but you can still control the menu with it.
-
-You can enable
-[`Force Text Mode`](https://github.com/ventoy/Ventoy/issues/2983#issuecomment-2367411817)
-under the display menu to allow output on UART2.
+```sh
+mkdir -p ./radxa-firmware
+ar p ./edk2-cix_1.3.3_all.deb data.tar.xz | tar -xJf - -C ./radxa-firmware
 ```
 
-Inside the `Ventoy` UI, `Shell.efi` should appear as an option if you copied
-everything. Run it to enter UEFI Shell.
+Find the directory for your board beneath `radxa-firmware/usr/share/edk2/radxa/`.
+Keep the vendor script and tools with that image.
 
-```admonish caution
-If you built for multiple EDK2 releases, you may have multiple `Shell.efi`
-entries in `Ventoy`. They are generally compatible with different platforms,
-but when in doubt, only use the one that came with your target platform and
-only copy the EDK2 release output for that platform.
-```
+## Prepare USB media
 
-## Run the supplied deployment script from UEFI Shell
+Use a USB drive with a FAT32 filesystem so UEFI can read it. Copy the
+contents of the verified staging directory into a new directory on that
+drive, for example `orion-update`. Keeping `startup.nsh` below the root
+lets you choose when to run it. Verify that the script, EFI utilities and
+`cix_flash_all.bin` are in the same directory. Eject the drive cleanly.
 
-Once inside the UEFI Shell, you should first see a list of available storage
-devices and their physical paths.
+Custom `startup.nsh` uses the **full SPI image** `cix_flash_all.bin`.
+`cix_flash_ota.bin`, when present, contains the UEFI update payload and
+cannot update earlier boot components or SFH. A changed address or length
+is incompatible with the custom OTA path. Enlarged layouts and source SFH
+are full-image deployments. Never add an OTA file from a different build
+to make a package appear complete.
 
-If you only have the USB disk connected, it should be listed as `fs0`.
+## Update from the UEFI Shell
 
-You can rescan the storage devices with the `map -r` command, which will also
-reprint the available mappings.
+Use stable power and keep the recovery equipment available. A power loss
+or the wrong board image can leave the board unable to start.
 
-You can now run the supplied script from the UEFI Shell. It uses Windows
-path conventions, so an example command for a package copied beneath `radxa`
-would be:
+1. Insert the USB drive. Press **Esc** at the firmware prompt, then select
+   **Boot Manager → UEFI Shell**. If the Shell offers to auto-run a startup
+   script, cancel it so you can confirm the correct drive first.
+2. Use `map -r` to refresh filesystem mappings. Switch to the correct drive
+   and run `ls` to verify the files. For example, if the drive is `fs2:`
+   and you used the directory above:
 
-```cmd
-fs0:\radxa\orion-o6\startup.nsh
-```
+   ```text
+   fs2:
+   cd \orion-update
+   ls
+   startup.nsh
+   ```
 
-For a payload staged by `make install` at its default destination, include the
-repository staging prefix and version, for example:
+3. Review the prompt before continuing. The custom script stops on a missing
+   input or a reported updater error. If it reports a failure, retain the
+   message and use the recovery guidance before attempting another write.
+4. A successful return means the updater reported success. It does not
+   independently verify a flash readback. After the script completes and the
+   board has shut down, disconnect and restore power as instructed. Confirm
+   the firmware version in Setup and check your normal boot path.
 
-```cmd
-fs0:\edk2\radxa\orion-o6\1.3.1\startup.nsh
-```
+If firmware refuses to load the Shell or updater, verify the package and
+its authentication requirements before changing any Secure Boot setting.
+See [backup and recovery](update.md#secure-boot-and-saved-settings).
 
-Use `orion-o6n` instead when flashing the O6N payload.
-
-```admonish info
-Custom packages use a guarded `startup.nsh`: it stops on missing input files
-or a nonzero `FlashUpdate.efi` return status, without claiming success or
-shutting down. A zero return means the updater reported success; the script
-does not independently verify flash readback. Use the script shipped beside
-the selected image. The upstream-mode vendor script remains unchanged.
-
-Before `0.3.0-1`, `startup.nsh` was called `setup.nsh`.
-```
-
-The first backslash is not mandatory:
-
-```cmd
-fs0:radxa\orion-o6\startup.nsh
-```
-
-The UEFI Shell provides limited auto-completion when you press `Tab`.
-
-The script invokes the supplied EFI utilities. Review its prompt and the
-selected board directory before continuing.
+For the vendor procedure and recovery instructions, use the manual for your
+board. [Radxa Orion O6](https://docs.radxa.com/en/orion/o6/low-level-dev/bios)
+· [Radxa Orion O6N](https://docs.radxa.com/en/orion/o6n/low-level-dev/bios)

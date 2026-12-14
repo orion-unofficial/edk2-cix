@@ -107,7 +107,13 @@ against the exact profile and the appropriate EFI memory types.
 | GOP framebuffer | 0x84800000 | 0x85000000 |
 | Firmware shared | 0x85f00000 | 0x86000000 |
 | GPU when reserved by the profile | 0xbce00000 | 0xbde00000 |
-| Audio | 0xcde00000 | 0xd1000000 |
+| Audio, Radxa 1.3 family | 0xcde00000 | 0xd1000000 |
+| Audio, fixes-enabled Radxa 1.2 family | 0xcde00000 | 0xd0000000 |
+
+The 1.3 audio aperture is 50 MiB. Fixes-enabled 1.2 reserves the full
+34 MiB legacy aperture. Stock 1.2.4 does not reserve that whole range;
+inspect its actual map. A kernel AML override cannot create the missing
+producer reservation or prove prior HiFi5 quiescence.
 
 Check the FD at 0x84400000 and any runtime, ACPI, TEE or profile-specific
 allocations against the map and their lifetimes. A 32 GiB board with
@@ -122,8 +128,8 @@ admission and verify the reported ranges against the actual board map.
 
 ## Hardware sequence
 
-Run only with separate hardware approval. Work on a spare board and
-use external recovery or a proven board recovery path. Keep unrelated
+Use a recoverable test board with a verified SPI backup. Plan
+independent recovery before changing DDR training. Keep unrelated
 firmware variables, OS data and boot media out of the experiment.
 
 A 64 GiB Minisforum MS-R1 owner reports silent corruption with ECC off
@@ -257,7 +263,7 @@ maps `SMEM_VER_SE` to AP `0x83e01000` (128 bytes). `FwVersionDxe`
 reads it and exports the SE component through SMBIOS Type 45. This is
 a self-reported boot inventory string. Admission needs a supported,
 fresh association with the exact loaded payload and a separately
-qualified command contract. [CIX TF-A mailbox](https://github.com/cixtech/cix_opensource__arm-trusted-firmware/blob/114fb20577bcc4038025de4e12bca60e04dd5212/plat/cix/sky1/drivers/mailbox/mailbox.c)
+qualified command contract. [CIX TF-A mailbox](https://github.com/orion-unofficial/edk2-cix/blob/114fb20577bcc4038025de4e12bca60e04dd5212/plat/cix/sky1/drivers/mailbox/mailbox.c)
 
 The AP client sends words `8` and `0x82000011` asynchronously and
 requests no reply. A queue token can precede delivery. The examined SE
@@ -281,7 +287,7 @@ handlers. TF-A's normal system reset requests a warm reset, and system
 resume has a separate SE mailbox path. The PM payloads contain DDR DFS
 and retention paths. An SE restart that runs DDR IRQ initialization can
 invalidate AP ownership. Reboot, kexec and driver reprobe do not prove
-restoration. [CIX TF-A reset and resume](https://github.com/cixtech/cix_opensource__arm-trusted-firmware/blob/114fb20577bcc4038025de4e12bca60e04dd5212/plat/cix/sky1/sky1_pm.c)
+restoration. [CIX TF-A reset and resume](https://github.com/orion-unofficial/edk2-cix/blob/114fb20577bcc4038025de4e12bca60e04dd5212/plat/cix/sky1/sky1_pm.c)
 
 ## CDOB and controller access
 
@@ -328,6 +334,9 @@ All three builds clear `+0x410[25:24]` on the disabled path, write mode
 controllers. The mode 1 / mode 3 instructions are `0x1fd38/0x1fd7a`
 (legacy), `0x20720/0x20762` (later Radxa) and `0x272cc/0x2730e`
 (MS-R1). Mode 2 at this offset remains undefined in the evidence.
+Model checks of the two retained Radxa SE generations reached mode 3 even
+when BIST priming failed or timed out. A mode-3 capture therefore needs
+independent evidence of successful priming.
 Qualify successful initialization, per-controller read access, codeword
 and correction guarantees, range coverage and validity after DFS,
 warm reset and resume before reporting effective protection. Basic

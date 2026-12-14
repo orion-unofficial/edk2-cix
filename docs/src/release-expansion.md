@@ -1,13 +1,13 @@
 # Unattended custom release expansion
 
-`scripts/integration/release_expansion.py` prepares custom source candidates and runs their
-real public `make build` commands without an active agent. It never publishes
-refs, changes the calling checkout's refs, or changes upstream build behaviour.
+`scripts/integration/release_expansion.py` prepares custom source candidates
+and runs public `make build` commands in an isolated batch. Publication,
+changes to the calling checkout and vendor replay are separate workflows.
 
 Each new plan freezes the EDK2 releases available at initialisation and
 the runner's selected Radxa releases. Its default Radxa list covers 1.2.1
 through 1.2.4, 1.3.0 and 1.3.1. This is a custom expansion batch with a
-different scope from [stock replay](build.md#replay-a-published-vendor-release).
+different scope from [stock replay](vendor-replay.md).
 Each pair gets four combinations of fixes and experimental menus per selected
 board. Both boards are selected by default. Logging uses `DEBUG_VERBOSE=false`
 and the targeted INIT/error mask `0x80000001`.

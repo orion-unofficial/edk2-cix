@@ -1,10 +1,13 @@
-# Repository Maintenance
+# Contribute to Orion firmware
 
 This guide is maintained on the default `build` branch so that every complete
 clone contains the information needed to integrate, qualify, and publish future
 source updates. [`README.md`](README.md) remains focused on selecting, building,
 staging, and understanding firmware; this document covers repository structure,
 source development, upstream uplifts, publication, CI, and maintainer validation.
+
+For CI, start with the [qualification guide](docs/src/maintenance-and-ci.md).
+For building and using firmware, use the [handbook](docs/src/features.md).
 
 ## How do I publish an ordinary change?
 
@@ -79,9 +82,11 @@ tree's existing deterministic inputs and strict validators.
 
 ## Source assembly and compatibility transformations
 
-The primary Radxa 1.3.2 / EDK2 202208 and 202608 Unofficial checkpoints own
-their StandaloneMM Make rules and helper files. The renderer only assembles
-pinned components and release metadata for these targets. Unrelated Makefile
+Maintained Unofficial checkpoints own their StandaloneMM Make rules and
+helper files. The renderer assembles pinned components and release
+metadata. Use `make help-source-targets` for the primary combinations
+selected by policy and the [trusted firmware guide](docs/src/standalone-mm.md)
+for the independent secure-world selection. Unrelated Makefile
 edits do not require changing a whole-recipe identity allowlist; trusted
 payload, signing-helper and communication-interface checks remain enforced.
 
@@ -101,12 +106,10 @@ check the inherited descriptor and its kernel lock. Setting an old
 The runner holds the workspace before the shared buildbox cache. Container Make
 commands acquire their own delegated lock while the host holds the outer locks.
 
-The supported custom matrix for Radxa 1.2.4 and 1.3.2 with EDK2 202208 and
-202608, and the promoted Radxa 1.3.1 / EDK2 202608 checkpoint, carry the
-verified workspace protocol. The two 1.2.4 checkpoints carry the reviewed
-shared StandaloneMM recipe and helper files in source. Rendering only
-assembles their pinned components. Render these checkpoints afresh before
-building. For a direct buildbox invocation in a rendered worktree, set
+The maintained targets use the verified workspace protocol. Some historical
+202608 checkpoints, including the 1.3.2 port and the promoted 1.3.1 checkpoint,
+also carry it. Render historical checkpoints afresh before building. For a
+direct buildbox invocation in a rendered worktree, set
 `EDK2_CIX_BUILD_INFRA_ROOT` to the matching build checkout.
 
 The current runner rejects worktrees with historical directory-lock wrappers
@@ -171,9 +174,9 @@ Example:
 
 ```bash
 make render-release-branch \
-  RELEASE=edk2-202608/cix-1.2/radxa-1.3.1/unofficial \
+  RELEASE=edk2-202611/radxa-1.3.3/unofficial \
   PERSIST=1
-git switch -c my-change source/cache/release/custom/edk2-202608/cix-1.2/radxa-1.3.1/unofficial
+git switch -c my-change source/cache/release/custom/edk2-202611/radxa-1.3.3/unofficial
 ```
 
 The supported workflows guard `source/base/**`, `source/vendor/**`, and
@@ -917,26 +920,26 @@ source target explicitly:
 
 ```bash
 make render-release-branch \
-  RELEASE=edk2-202608/cix-1.2/radxa-1.3.1/unofficial \
+  RELEASE=edk2-202611/radxa-1.3.3/unofficial \
   PERSIST=1
 ```
 
 The prefixless name shown by `make help-source-targets` is the documented input
 form. A full internal name such as
-`source/cache/release/custom/edk2-202608/cix-1.2/radxa-1.3.1/unofficial` is also
+`source/cache/release/custom/edk2-202611/radxa-1.3.3/unofficial` is also
 accepted. A persistent render creates or verifies the corresponding generated
 `source/cache/release/**` branch.
 
 Versioned aliases can be persisted in the same way. For example,
-`RELEASE=edk2-202608/cix-1.2/radxa-1.3.1/unofficial-1.3.1` creates or verifies
-`source/cache/release/custom/edk2-202608/cix-1.2/radxa-1.3.1/unofficial-1.3.1`.
+`RELEASE=edk2-202611/radxa-1.3.3/unofficial-1.3.3` creates or verifies
+`source/cache/release/custom/edk2-202611/radxa-1.3.3/unofficial-1.3.3`.
 
 If an explicit Unofficial import changes the rendered tree, rebuild and replace
 the persistent branch deliberately:
 
 ```bash
 make render-release-branch \
-  RELEASE=edk2-202608/cix-1.2/radxa-1.3.1/unofficial \
+  RELEASE=edk2-202611/radxa-1.3.3/unofficial \
   PERSIST=1 REBUILD=1 FORCE=1
 ```
 
@@ -947,7 +950,7 @@ Then validate it:
 
 ```bash
 make verify-release-branch \
-  RELEASE=edk2-202608/cix-1.2/radxa-1.3.1/unofficial
+  RELEASE=edk2-202611/radxa-1.3.3/unofficial
 ```
 
 Materialised refs are generated mechanically from `source/base/**`,
@@ -1106,9 +1109,9 @@ results are recorded in `config/`.
 
 ## How do I work when an upstream remote is unavailable?
 
-Ordinary builds do not require GitHub or any external upstream/vendor remote
-when the required source refs and manifests are present in this repository
-clone.
+The renderer can reconstruct source from a complete local ref set without an
+upstream source remote. Ordinary builds can still need access to container,
+build dependency and vendor-tool downloads.
 
 The fallback order is:
 
@@ -1317,5 +1320,5 @@ make ref-report
 For a materialised branch, also run:
 
 ```bash
-make verify-release-branch RELEASE=edk2-202608/cix-1.2/radxa-1.3.1/unofficial
+make verify-release-branch RELEASE=edk2-202611/radxa-1.3.3/unofficial
 ```

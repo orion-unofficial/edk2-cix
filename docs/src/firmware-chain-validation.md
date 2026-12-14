@@ -36,8 +36,8 @@ BL1 vendor-tool verification and exact upstream hash fallback remain independent
 
 `firmware-chain-validation.json` reports the selected reference, image hashes,
 verified payloads and counters. Host reports use the host-owned cache alongside
-BL1 reports, avoiding container ownership problems. They are copied beside
-published raw images. A failed check replaces any earlier successful report.
+BL1 reports, avoiding container ownership problems. The build mirrors them beside the local raw images under
+`dist/build/`. A failed check replaces any earlier successful report.
 
 ## Published CIX signing keys and source-built trusted firmware
 
@@ -46,8 +46,8 @@ CIX published the [full Sky1 PackageTool key set at commit
 The published `cix_privatekey.pem` has the same public-key SHA-256 fingerprint
 (`33d47f7435420b6216d5008fbf5ac1c2508d4326653d1550391172c68be09aa4`)
 as the trusted-world anchor pinned for the retained Radxa packages. This
-resolves the previous Stage 3 helper defect: it used the UEFI OEM key as the
-trusted-firmware root, which could never authenticate under stock BL1.
+is the trusted-world root for the admitted source-built components. The
+UEFI delegation uses a separate key.
 
 For custom `CIX_RELEASE=1.2`, the helper now uses the published CIX root,
 trusted-world delegation, BL31 and OP-TEE content keys for their respective
@@ -70,8 +70,8 @@ These private keys are public. A valid signature from them does not prove that
 only CIX produced the code. Offline validation also does not establish a
 particular board's fuse identity, rollback state or runtime compatibility.
 The [independent O6 BL1 re-signing report](https://github.com/Neol00/edk2-cix-unlocked/issues/12#issue-5555789220)
-is encouraging hardware evidence, but it does not by itself qualify a
-particular full-image build or other boards. Preserve a known-working
+covers the reported O6 experiment. A particular full-image build or
+other board still needs hardware evidence. Preserve a known-working
 programmer recovery image for any on-board experiment.
 
 ## Limits and further evidence

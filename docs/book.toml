@@ -1,10 +1,10 @@
 [book]
 authors = ["Radxa Limited"]
-description = ""
+description = "Build, verify and use UEFI firmware on the Radxa Orion O6 and O6N."
 language = "en"
 src = "src"
 text-direction = "ltr"
-title = "edk2-cix"
+title = "Orion O6 and O6N firmware handbook"
 
 [output.linkcheck2]
 

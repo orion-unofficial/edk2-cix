@@ -38,7 +38,7 @@ conditionals or macro-generated paths; real compilation remains necessary.
 The PCI option-ROM blacklist regression (`python3 -m unittest discover -s scripts -p test_pci_option_rom.py`)
 compiles the production enumeration function and blacklist with synthetic PCI
 topologies and a stub ROM loader. It checks opt-in per-function isolation and
-fixes-disabled vendor behaviour. The default input is the maintained Radxa 1.3.2 /
+fixes-disabled vendor behaviour. The default test fixture is the historical Radxa 1.3.2 /
 EDK2 202608 checkpoint; use `SOURCE_TEST_REPO` and `SOURCE_TEST_REF` to select an
 isolated candidate. Firmware builds and physical option-ROM qualification remain
 separate checks.

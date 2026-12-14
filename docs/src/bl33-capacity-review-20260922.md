@@ -1,4 +1,4 @@
-# BL33 loader and flash-layout constraints
+# BL33 loader evidence from Radxa 1.3.1
 
 ## Supported loader and scope
 
@@ -80,7 +80,7 @@ signatures, DDR mappings, decompression or the complete boot chain.
 
 The older public CIX TF-A headers are useful context but are not the authority
 for a later opaque BL2. The actual 1.3.1 binary above is the stronger evidence.
-Upstream describes the general [FIP loading model](https://trustedfirmware-a.readthedocs.io/en/latest/getting_started/tools-build.html);
+Upstream describes the general [FIP loading model](https://tf-a.docs.trustedfirmware.org/en/latest/getting_started/tools-build.html);
 platform loading limits still need checking separately.
 
 ## What signatures protect
@@ -89,7 +89,8 @@ The outer flash table is outside the signed BL1 payload and the signed FIP
 certificate contents. Changing its type-7 length does not intrinsically alter
 the byte-identical BL1/BL2 payloads or their signatures. The changed BL33 must
 still be packaged and signed through the existing delegated UEFI key chain.
-The private key for the trusted BL31/OP-TEE branch is still unavailable.
+The vendor trusted FIP can remain unchanged. Separate source-built
+trusted firmware uses the [retained CIX key chain](firmware-chain-validation.md).
 
 There is no identified later payload to relocate for this layout. Relocating
 other objects would not necessarily invalidate their content signatures, but

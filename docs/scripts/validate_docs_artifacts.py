@@ -10,7 +10,8 @@ import sys
 import urllib.parse
 
 
-ASSET_TAG_ATTRS = {
+REFERENCE_ATTRS = {
+    "a": "href",
     "iframe": "src",
     "img": "src",
     "link": "href",
@@ -23,10 +24,11 @@ ASSET_TAG_ATTRS = {
 SEARCH_INDEX_PATTERN = re.compile(r'path_to_searchindex_js\s*=\s*"([^"]+)"')
 
 
-class AssetReferenceParser(html.parser.HTMLParser):
+class ReferenceParser(html.parser.HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.references: list[tuple[str, str, str]] = []
+        self.anchors: set[str] = set()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self._collect_reference(tag, attrs)
@@ -35,73 +37,62 @@ class AssetReferenceParser(html.parser.HTMLParser):
         self._collect_reference(tag, attrs)
 
     def _collect_reference(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        attr_name = ASSET_TAG_ATTRS.get(tag)
-        if attr_name is None:
-            return
-        attr_map = dict(attrs)
-        ref = attr_map.get(attr_name)
-        if ref:
-            self.references.append((tag, attr_name, ref))
+        attributes = dict(attrs)
+        anchor = attributes.get("id") or (attributes.get("name") if tag == "a" else None)
+        if anchor:
+            self.anchors.add(anchor)
+        attr_name = REFERENCE_ATTRS.get(tag)
+        if attr_name:
+            ref = attributes.get(attr_name)
+            if ref:
+                self.references.append((tag, attr_name, ref))
 
 
-def should_skip_reference(ref: str) -> bool:
-    if not ref or ref.startswith("#"):
-        return True
-    parsed = urllib.parse.urlparse(ref)
-    if parsed.scheme or parsed.netloc:
-        return True
-    return ref.startswith(("data:", "javascript:", "mailto:", "tel:"))
+def read_references(html_path: pathlib.Path) -> ReferenceParser:
+    source = html_path.read_text(encoding="utf-8")
+    parser = ReferenceParser()
+    parser.feed(source)
+    for match in SEARCH_INDEX_PATTERN.finditer(source):
+        parser.references.append(("script-inline", "searchindex", match.group(1)))
+    return parser
 
 
-def resolve_reference(build_root: pathlib.Path, html_path: pathlib.Path, ref: str) -> pathlib.Path | None:
-    if should_skip_reference(ref):
-        return None
-
-    parsed = urllib.parse.urlparse(ref)
-    path = urllib.parse.unquote(parsed.path)
+def resolve_reference(build_root: pathlib.Path, html_path: pathlib.Path, path: str) -> pathlib.Path:
     if not path:
-        return None
-
+        return html_path
     if path.startswith("/"):
         candidate = build_root / path.lstrip("/")
     else:
         candidate = html_path.parent / path
-
-    if candidate.exists():
-        return candidate
+    candidate = candidate.resolve()
     if candidate.is_dir():
-        index_candidate = candidate / "index.html"
-        if index_candidate.exists():
-            return index_candidate
-    if not candidate.suffix:
-        index_candidate = candidate / "index.html"
-        if index_candidate.exists():
-            return index_candidate
-    return None
+        return candidate / "index.html"
+    return candidate
 
 
-def validate_html_file(build_root: pathlib.Path, html_path: pathlib.Path) -> list[str]:
-    text = html_path.read_text(encoding="utf-8")
-    parser = AssetReferenceParser()
-    parser.feed(text)
-
-    refs = list(parser.references)
-    for match in SEARCH_INDEX_PATTERN.finditer(text):
-        refs.append(("script-inline", "searchindex", match.group(1)))
-
+def validate_html_file(
+    build_root: pathlib.Path,
+    html_path: pathlib.Path,
+    pages: dict[pathlib.Path, ReferenceParser],
+) -> list[str]:
     errors: list[str] = []
-    for tag, attr, ref in refs:
-        if should_skip_reference(ref):
+    for tag, attribute, ref in pages[html_path].references:
+        parsed = urllib.parse.urlsplit(ref)
+        if parsed.scheme or parsed.netloc:
             continue
-        if resolve_reference(build_root, html_path, ref) is None:
-            rel_html = html_path.relative_to(build_root)
-            errors.append(f"{rel_html}: missing {tag} {attr}={ref!r}")
+        target = resolve_reference(build_root, html_path, urllib.parse.unquote(parsed.path))
+        location = f"{html_path.relative_to(build_root)}: {tag} {attribute}={ref!r}"
+        if not target.is_file():
+            errors.append(f"{location} targets a missing file")
+        elif tag == "a" and parsed.fragment and target in pages:
+            if urllib.parse.unquote(parsed.fragment) not in pages[target].anchors:
+                errors.append(f"{location} targets a missing anchor")
     return errors
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Validate that built mdBook HTML references only existing local asset files."
+        description="Validate that built mdBook HTML references existing local pages, anchors and assets."
     )
     parser.add_argument("build_dir", help="Path to the built documentation root")
     args = parser.parse_args()
@@ -114,12 +105,11 @@ def main() -> int:
     if not html_files:
         parser.error(f"{build_root} does not contain any HTML files")
 
-    errors: list[str] = []
-    for html_path in html_files:
-        errors.extend(validate_html_file(build_root, html_path))
+    pages = {path: read_references(path) for path in html_files}
+    errors = [error for path in pages for error in validate_html_file(build_root, path, pages)]
 
     if errors:
-        print("[docs-validate] Broken local asset references detected:", file=sys.stderr)
+        print("[docs-validate] Broken local references detected:", file=sys.stderr)
         for error in errors:
             print(f"  - {error}", file=sys.stderr)
         return 1

@@ -239,5 +239,10 @@ If enrollment succeeds but shim or Windows still fails:
 
 If flashing a different firmware does not change Secure Boot behaviour:
 
-1. Assume the variable store is being preserved.
-2. Clear keys or reset the variable store explicitly before re-testing.
+1. Compare read-only captures of `SecureBoot`, `SetupMode`, `PK`, `KEK`,
+   `db` and `dbx` to the pre-update baseline, including attributes and
+   digests. Unchanged boot behavior alone cannot establish preservation.
+2. If you need a fresh-enrollment control, follow the key-clearing procedure
+   above only with a verified backup, separately agreed scope and independent
+   SPI recovery. Clearing keys changes the boot trust policy. Erasing the
+   whole variable store also removes unrelated boot entries and settings.

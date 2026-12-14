@@ -6,7 +6,7 @@ them. The same checks cover staged firmware and distributable archives.
 Direct invocation of a historical firmware source tree's Makefile does not
 include this build-branch gate.
 
-## Build Policy
+## Build checks
 
 There are two checks:
 
@@ -48,7 +48,10 @@ worktree, board, and target. It reads the container's firmware outputs without
 modifying them; those directories can be owned by root on Linux. Output mirroring
 copies the host-owned report next to the exported firmware. Direct validator
 calls can select another host-writable location with `--report`.
-The `acceptance_basis` field explicitly records `approved-vendor-hash-fallback`
+The primary source-quality check can use the hash fallback when the
+execution environment is unavailable. Native supported-firmware
+qualification requires the tool to execute successfully. The report’s
+`acceptance_basis` field records `approved-vendor-hash-fallback`
 when execution was unavailable, together with the accepted payloads' provenance.
 
 These checks establish preservation of qualified vendor bytes and signature
@@ -56,10 +59,9 @@ validity against the recorded reference keys. **They do not read board eFuses
 or establish acceptance under a board's rollback, revocation, or lifecycle
 policy.**
 
-## Vendor Tool Investigation
+## Why both checks are needed
 
-On 2026-09-18, the x86-64 Linux tool was exercised in an emulated amd64
-container on an Arm Mac. The source is CIX's
+The executable is available from CIX’s
 [BL1 tool directory](https://github.com/cixtech/cix_proprietary__cix_firmware/tree/9162ccf45c71b309cf303ec93775f2ffb1ba25bc/common/cix_tools).
 It is distinct from this project's portable `cix_package_tool`, `fiptool`, and
 later-stage certificate tools. It reports source commit
@@ -87,7 +89,7 @@ The final two rows are why the vendor verifier alone is insufficient for the
 requirement that every modified BL1 file be rejected. Whole-file preservation
 and signature verification serve different purposes.
 
-## Reproducing Qualification
+## Repeat verification offline
 
 From the build-branch checkout:
 
