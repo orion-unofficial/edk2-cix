@@ -16,12 +16,12 @@ from integration.source_porting import git_blob_bytes_batch
 
 ROOT = Path(__file__).resolve().parents[2]
 HEADER = 'custom/overlay/edk2-platforms/Platform/CIX/Sky1/Include/AcpiGraph.h'
+SOC_TABLES = 'custom/overlay/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/'
+BOARD_CONFIG = 'custom/overlay/edk2-platforms/Platform/Radxa/Orion/{board}/Drivers/LinuxAcpiConfig.h'
 
 
 class CustomAslFlagsTests(unittest.TestCase):
-    def test_trilin_adapter_resources_and_port_ids(self):
-        paths = ('custom/overlay/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/Dsdt-Dpu.asl',
-                 'src/edk2-platforms/Silicon/CIX/Sky1/Include/MemoryMap.h', HEADER)
+    def asl_source_inputs(self, paths):
         _, lines = unofficial_line_policies(unofficial_source_policy(ROOT))
         active = {item['current_ref'] for item in lines.values()}
         records = ref_manifest_records(ROOT, 'refs-unofficial.json')
@@ -37,18 +37,42 @@ class CustomAslFlagsTests(unittest.TestCase):
         blobs = git_blob_bytes_batch(ROOT, ids)
         inputs = {tuple(ids[i:i + len(paths)]): row['ref']
                   for i, row in zip(range(0, len(ids), len(paths)), refs, strict=True)}
-        with tempfile.TemporaryDirectory() as tmp:
-            for (table, memory, header), ref in inputs.items():
-                Path(tmp, 'AcpiGraph.h').write_bytes(blobs[header])
-                for fixes in (False, True):
-                    with self.subTest(ref=ref, fixes=fixes):
-                        flags = ['-DENABLE_FIRMWARE_FIXES'] if fixes else []
-                        asl = subprocess.run(['cc', '-E', '-P', '-x', 'c', '-I', tmp, *flags, '-'],
-                                             input=blobs[memory] + b'\n' + blobs[table],
-                                             capture_output=True, check=True).stdout.decode()
-                        self.check_trilin_ports(asl, fixes)
+        for objects, ref in inputs.items():
+            yield ref, tuple(blobs[obj] for obj in objects)
 
-    def check_trilin_ports(self, asl, fixes):
+    def test_gpu_coherency_follows_firmware_fixes(self):
+        paths = (SOC_TABLES + 'Dsdt.asl', SOC_TABLES + 'Dsdt-GPU.asl')
+        for ref, (parent, table) in self.asl_source_inputs(paths):
+            self.assertEqual(parent.count(b'include("Dsdt-GPU.asl")'), 1, ref)
+            for fixes in (False, True):
+                with self.subTest(ref=ref, fixes=fixes):
+                    flags = ['-DENABLE_FIRMWARE_FIXES=1'] if fixes else []
+                    asl = subprocess.run(['cc', '-E', '-P', '-x', 'c', *flags, '-'],
+                                         input=table, capture_output=True, check=True).stdout
+                    devices = re.split(rb'(?m)^Device \((\w+)\)', asl)
+                    gpu, = [body for body in devices[2::2] if b'"CIXH5000"' in body]
+                    self.assertEqual(re.findall(rb'Name \(_CCA,\s*(\d+)\)', gpu),
+                                     [b'0' if fixes else b'1'])
+
+    def test_trilin_adapter_resources_and_port_ids(self):
+        boards = ('O6', 'O6N')
+        paths = (SOC_TABLES + 'Dsdt.asl', SOC_TABLES + 'Dsdt-Dpu.asl',
+                 'src/edk2-platforms/Silicon/CIX/Sky1/Include/MemoryMap.h', HEADER,
+                 *(BOARD_CONFIG.format(board=board) for board in boards))
+        with tempfile.TemporaryDirectory() as tmp:
+            for ref, (parent, table, memory, header, *board_configs) in self.asl_source_inputs(paths):
+                self.assertRegex(parent, rb'(?s)#include "LinuxAcpiConfig.h".*include\("Dsdt-Dpu.asl"\)')
+                Path(tmp, 'AcpiGraph.h').write_bytes(header)
+                for board, config in zip(boards, board_configs, strict=True):
+                    for fixes in (False, True):
+                        with self.subTest(ref=ref, board=board, fixes=fixes):
+                            flags = ['-DENABLE_FIRMWARE_FIXES=1'] if fixes else []
+                            asl = subprocess.run(['cc', '-E', '-P', '-x', 'c', '-I', tmp, *flags, '-'],
+                                                 input=b'\n'.join((memory, config, table)),
+                                                 capture_output=True, check=True).stdout.decode()
+                            self.check_trilin_ports(asl, fixes, panel=board == 'O6' or not fixes)
+
+    def check_trilin_ports(self, asl, fixes, panel):
         def ranges(text):
             return [(int(base, 16), int(size, 16)) for base, size in
                     re.findall(r'Memory32Fixed \(ReadWrite, (0x\w+), (0x\w+)', text)]
@@ -57,6 +81,13 @@ class CustomAslFlagsTests(unittest.TestCase):
         ports = [(name, body) for name, body in zip(devices[1::2], devices[2::2])
                  if name.startswith('DP0')]
         self.assertEqual([name for name, _ in ports], [f'DP0{i}' for i in range(5)])
+        if panel:
+            self.assertIn('Name (_HID, "CIXH5040")', asl)
+            self.assertIn('Name (_HID, "CIXH5041")', asl)
+            self.assertRegex(ports[2][1], r'"edp-panel",\s*\\_SB\.EDP0\b')
+        else:
+            self.assertNotRegex(asl, r'\b(?:EDP0|DPBL|CIXH5040|CIXH5041)\b')
+            self.assertNotIn('"edp-panel"', asl)
         self.assertEqual(asl.count('"cfg_adapter_port"'), 5 if fixes else 0)
         windows = ranges(asl)
         for i, (_, body) in enumerate(ports):
@@ -66,7 +97,7 @@ class CustomAslFlagsTests(unittest.TestCase):
             self.assertEqual(re.findall(r'"cfg_adapter_port",\s*(\d+)\s*}', props),
                              [str(i)] if fixes else [])
             if fixes:
-                self.assertEqual('"edp-panel"' in props, i == 2)
+                self.assertEqual('"edp-panel"' in props, panel and i == 2)
             # Trilin takes the fourth memory resource, after DP, DSC and PHY.
             resources = ranges(body)
             self.assertEqual(len(resources), 4)

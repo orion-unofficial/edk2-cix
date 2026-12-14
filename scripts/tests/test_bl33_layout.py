@@ -72,7 +72,7 @@ class Bl33LayoutTests(unittest.TestCase):
                     if size == 0x200000:
                         fn(*args)
                     else:
-                        with self.assertRaisesRegex(ChainError, "loader ceiling"):
+                        with self.assertRaisesRegex(ChainError, r"loader ceiling 0x200000.*DEBUG_ALLOW_LARGE_IMAGE.*RELEASE.*1\.3\.3"):
                             fn(*args)
 
     def test_larger_control_and_cix_loader_on_same_board(self):
@@ -82,9 +82,9 @@ class Bl33LayoutTests(unittest.TestCase):
             check_ota(control.ota_fixture(), control.selected)
             selected = dict(control.selected, output_bl1_sha256=CIX_2M_BL1, allow_large_bl33=True)
             self.assertEqual(limits(selected)["maximum_fd_size"], 0x200000)
-            with self.assertRaisesRegex(ChainError, "loader ceiling"):
+            with self.assertRaisesRegex(ChainError, r"loader ceiling 0x200000.*DEBUG_ALLOW_LARGE_IMAGE.*RELEASE.*1\.3\.3"):
                 check_ota(control.ota_fixture(), selected)
-            with self.assertRaisesRegex(ChainError, "loader ceiling"):
+            with self.assertRaisesRegex(ChainError, r"loader ceiling 0x200000.*DEBUG_ALLOW_LARGE_IMAGE.*RELEASE.*1\.3\.3"):
                 validate_uefi(control.uefi, selected)
 
     def test_size_selection_rebuilds_padded_fdf_without_changing_features(self):

@@ -213,6 +213,25 @@ int main(void) {
   starts=0; authentication_denied=0;
   assert(ProcessOpRomImage(&pci)==(EXPECTED==15?0:EFI_NOT_FOUND));
   assert(starts==(EXPECTED==15?1:0) && !writes && !outstanding);
+  if(PcdCustomFirmwareFixesEnable) {
+    pci.PciIo.RomSize=511;
+    assert(ProcessOpRomImage(&pci)==EFI_NOT_FOUND);
+    assert(LocalLoadFile2(&pci,&node.Header,&size,out)==EFI_INVALID_PARAMETER);
+    pci.PciIo.RomSize=512;
+    node.EndingOffset=10;
+    assert(LocalLoadFile2(&pci,&node.Header,&size,out)==EFI_NOT_FOUND);
+    node.EndingOffset=511;
+    PCI_DATA_STRUCTURE *record=(void*)(rom+32);
+    for(int i=0;i<4;i++) {
+      image(rom,IMAGE_FILE_MACHINE_ARM64,IMAGE_FILE_MACHINE_ARM64,0,0);
+      if(i==0) record->ImageLength=0;
+      if(i==1) record->ImageLength=2;
+      if(i==2) record->Signature=0;
+      if(i==3) ((EFI_PCI_EXPANSION_ROM_HEADER*)rom)->PcirOffset=510;
+      assert(ProcessOpRomImage(&pci)==EFI_NOT_FOUND);
+      assert(LocalLoadFile2(&pci,&node.Header,&size,out)==EFI_NOT_FOUND);
+    }
+  }
   UINT8 data[80]={'M','Z'}; UINT32 offset=65;
   memcpy(data+60,&offset,4); memcpy(data+65,"PE\0\0\x64\x86",6);
   for(UINTN n=0;n<=sizeof(data);n++) assert(IsX64OpRomPayload(data,n)==(n>=71));
