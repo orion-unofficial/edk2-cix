@@ -419,6 +419,36 @@ class BuildboxLockTests(unittest.TestCase):
         return subprocess.run([str(ROOT / 'scripts/run_in_buildbox.sh'), 'true'],
                               env={**self.env, **values}, capture_output=True, text=True, timeout=5)
 
+    def test_private_stage_returns_directory_ownership_even_on_failure(self):
+        (self.workspace / 'Makefile').touch()
+        engine = fake_buildbox_engine(self.root)
+        cache = self.root / 'cache'
+        stage = self.workspace / 'dist/.orion-A1234567'
+        stage.mkdir(parents=True)
+        values = dict(EDK2_CIX_CONTAINER_RUNTIME=str(engine), FIRMWARE_CACHE_ROOT=str(cache),
+                      EDK2_CIX_BUILD_LOCK_ROOT=str(cache / 'buildbox-source/locks'))
+        result = self.run_runner(**values, ORION_STAGE_DIR=str(stage))
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = [json.loads(line) for line in engine.with_name('engine.jsonl').read_text().splitlines()]
+        build, = [args for args in calls if 'ORION_STAGE_DIR=/workspaces/firmware/dist/.orion-A1234567' in args]
+        script = build[build.index('-lc') + 1]
+        self.assertIn('trap restore_stage_owner EXIT', script)
+        if sys.platform.startswith('linux'):
+            for status in (0, 17):
+                # Reuse the container EXIT handler without the log mirroring or container lock.
+                path = stage / str(status)
+                path.mkdir()
+                (path / 'link').symlink_to(self.root)
+                run = subprocess.run(['bash', '-c', script.split('mirror_stdout=')[0] + f'exit {status}'],
+                                     env={**os.environ, 'ORION_STAGE_DIR': str(stage)})
+                self.assertEqual(run.returncode, status)
+                self.assertTrue((path / 'link').is_symlink())
+        outside = self.root / stage.name
+        outside.mkdir()
+        result = self.run_runner(**values, ORION_STAGE_DIR=str(outside))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Invalid private staging directory', result.stderr)
+
     def test_runner_mounts_git_objects_read_only_and_replaces_mismatched_containers(self):
         (self.workspace / 'Makefile').touch()
         common = self.root / 'external git'

@@ -567,6 +567,28 @@ if [[ "$(command -v iasl)" != "$iasl_path" ]]; then
 fi
 '
         fi
+        # The host creates this private directory, but rootful containers
+        # create the nested export directories. Return just those directories
+        # to the invoking owner before the host EXIT trap, even on errors.
+        if [[ -n "${ORION_STAGE_DIR:-}" ]]; then
+            local leaf="${ORION_STAGE_DIR##*/}"
+            if [[ ! "$leaf" =~ ^[.]orion-[[:alnum:]]{8}$ ||
+                  ! "$ORION_STAGE_DIR" -ef "$repo_root/dist/$leaf" || -L "$ORION_STAGE_DIR" ]]; then
+                printf '%s\n' '[buildbox] Invalid private staging directory' >&2
+                return 2
+            fi
+            exec_args+=(-e "ORION_STAGE_DIR=$workspace_path/dist/$leaf")
+            # shellcheck disable=SC2016
+            setup_script+='
+restore_stage_owner() {
+    local owner
+    [[ -d "$ORION_STAGE_DIR" && ! -L "$ORION_STAGE_DIR" ]] || return 1
+    owner="$(stat -c %u -- "$ORION_STAGE_DIR")"
+    find "$ORION_STAGE_DIR" -xdev -mindepth 1 -type d ! -uid "$owner" -exec chown -h "$owner" -- {} +
+}
+trap restore_stage_owner EXIT
+'
+        fi
         mirror_logs=1
     fi
 
