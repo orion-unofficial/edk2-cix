@@ -24,6 +24,8 @@ from build.validate_bootloader1 import check_payload, extract_bl1, load_catalog
 
 ROOT = Path(__file__).resolve().parents[2]
 PIN = ROOT / "config/firmware-emulator.json"
+EXTENDED_PATCH = Path(__file__).with_name("sky1emu-spsel.patch")
+CPU_SOURCE = Path("emu/src/a64/cpu.rs")
 
 
 def command(*args, **kwargs):
@@ -60,6 +62,29 @@ def pinned_archive(cache: Path, pin: dict) -> Path:
                 raise ValueError("emulator archive differs from the reviewed archive")
             fresh.replace(archive)
     return archive
+
+
+def apply_extended_overlay(scratch: Path, patch: Path, overlay: dict) -> str:
+    """Apply and verify the extended overlay in a disposable archive extraction."""
+    cpu = scratch / CPU_SOURCE
+    if hashlib.sha256(patch.read_bytes()).hexdigest() != overlay["patch_sha256"]:
+        raise ValueError("extended emulator patch differs from the reviewed patch")
+    if hashlib.sha256(cpu.read_bytes()).hexdigest() != overlay["cpu_preimage_sha256"]:
+        raise ValueError("extended emulator CPU source differs from the exact pinned preimage")
+    # The extraction may be under the project's cache. Give Git its own index.
+    command("git", "init", "--quiet", "--template=", scratch)
+    command("git", "apply", "--check", f"--include={CPU_SOURCE}", patch, cwd=scratch)
+    command("git", "apply", f"--include={CPU_SOURCE}", patch, cwd=scratch)
+    if hashlib.sha256(cpu.read_bytes()).hexdigest() != overlay["cpu_postimage_sha256"]:
+        raise ValueError("extended emulator CPU source differs from the reviewed postimage")
+
+    command("git", "-C", scratch, "-c", "core.autocrlf=false", "-c", "core.filemode=true",
+            "-c", "core.attributesFile=/dev/null", "add", "--force", "emu")
+    root_tree = text("git", "-C", scratch, "write-tree")
+    tree = text("git", "-C", scratch, "rev-parse", f"{root_tree}:emu")
+    if tree != overlay["tree"]:
+        raise ValueError("extended emulator worktree differs from the reviewed subtree")
+    return tree
 
 
 def prepare_image(args, scratch: Path) -> tuple[Path, Path, dict]:
@@ -134,16 +159,26 @@ def run(args, pin: dict) -> None:
     with tempfile.TemporaryDirectory(dir=cache) as path:
         scratch = Path(path)
         command("tar", "-xf", archive, "-C", scratch)
+        tree = pin["tree"]
+        patch_sha256 = None
         target = cache / "target" / key
+        if args.image and args.profile == "extended":
+            overlay = pin["extended_overlay"]
+            tree = apply_extended_overlay(scratch, EXTENDED_PATCH, overlay)
+            patch_sha256 = overlay["patch_sha256"]
+            target = cache / "target" / tree / key
         env = {**os.environ, "CARGO_NET_OFFLINE": "true", "CARGO_TARGET_DIR": str(target)}
-        print(f"[emulator] sky1emu {pin['commit']} ({toolchain.splitlines()[0]})",
+        print(f"[emulator] sky1emu {pin['commit']} tree {tree} ({toolchain.splitlines()[0]})",
               file=sys.stderr, flush=True)
         if args.image:
             snapshot, bl2, report = prepare_image(args, scratch)
         command(cargo, "build" if args.image else "test", "--release", "--locked", "--offline",
                 "--manifest-path", scratch / "emu/Cargo.toml", env=env)
         if args.image:
-            report.update(emulator=pin["commit"], toolchain=toolchain.splitlines()[0])
+            report.update(emulator=pin["commit"], emulator_pinned_tree=pin["tree"],
+                          emulator_tree=tree, toolchain=toolchain.splitlines()[0])
+            if patch_sha256:
+                report["emulator_overlay_sha256"] = patch_sha256
             qualify_image(target / "release/sky1emu", snapshot, bl2, report, args.profile)
 
 
