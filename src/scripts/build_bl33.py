@@ -11,7 +11,7 @@ import re
 import subprocess
 import sys
 
-from bl33_layout import CIX_2M_BL1, limits
+from bl33_layout import SIZE_GUIDANCE, CIX_2M_BL1, limits
 from debug_build_policy import fd_size
 
 OVERFLOW = re.compile(r"the required fv image size (0x[0-9a-f]+) exceeds the set fv image size (0x[0-9a-f]+)", re.I)
@@ -70,7 +70,8 @@ def build(command: list[str], fdf: Path, target: str, workspace: Path, maximum: 
     for attempt in range(1, 9):
         if size > maximum:
             raise ValueError(f"compressed BL33 needs an FD of at least 0x{size:x}; "
-                             f"the selected loader, RAM and flash permit only 0x{maximum:x}, before FIP overhead")
+                             f"the selected loader, RAM and flash permit only 0x{maximum:x}, before FIP overhead. "
+                             f"DEBUG_ALLOW_LARGE_IMAGE cannot override this limit. {SIZE_GUIDANCE}")
         args = list(command)
         if size != original_size:
             generated = root / f"{fdf.stem}-{size:x}.fdf"
