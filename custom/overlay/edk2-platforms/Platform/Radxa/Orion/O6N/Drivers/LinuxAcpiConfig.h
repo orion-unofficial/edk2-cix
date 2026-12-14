@@ -1,6 +1,11 @@
 #ifndef __LINUX_ACPI_CONFIG_H__
 #define __LINUX_ACPI_CONFIG_H__
 
+// Orion O6N has no eDP panel connector or backlight (schematic sheet 6).
+#ifdef ENABLE_FIRMWARE_FIXES
+#define ORION_NO_EDP_PANEL
+#endif
+
 #define USBC_PHY_MODE_USB    0x1
 #define USBC_PHY_MODE_DP     0x2
 #define USBC_PHY_MODE_COMBO  0x3 // USB and DP
