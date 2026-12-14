@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import struct
 import subprocess
@@ -193,7 +194,9 @@ def check_outputs(worktree: Path, board: str, firmware_target: str, target: str,
         # dist/ can contain several legitimate variants from this source tree.
         # Every copied variant must retain one of this tree's vendor payloads.
         distribution_expected = source_payloads(worktree, catalog, "custom", "", "build-all")
-        for path in sorted((worktree / "dist").rglob("*")):
+        current = os.environ.get("ORION_STAGE_DIR") if target == "buildbox-firmware-stage" else None
+        distribution = Path(current) if current else worktree / "dist"
+        for path in sorted(distribution.rglob("*")):
             if not path.is_file():
                 continue
             if path.name == "cix_flash_all.bin":

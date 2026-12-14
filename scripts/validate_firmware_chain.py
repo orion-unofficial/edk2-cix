@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import struct
@@ -226,7 +227,9 @@ def check_outputs(worktree: Path, selected: dict, board: str, target: str, build
         if ota.exists():
             records.append({"path": str(ota), **check_ota(read(ota), selected)})
     if build_target in {"build-all", "buildbox-zip", "buildbox-targz", "buildbox-firmware-stage"}:
-        for path in sorted((worktree / "dist").rglob("*")):
+        current = os.environ.get("ORION_STAGE_DIR") if build_target == "buildbox-firmware-stage" else None
+        distribution = Path(current) if current else worktree / "dist"
+        for path in sorted(distribution.rglob("*")):
             if path.is_file() and path.name == "cix_flash_all.bin":
                 records.append({"path": str(path), **check_flash(read(path), selected)})
             elif path.is_file() and path.name == "cix_flash_ota.bin":

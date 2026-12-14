@@ -4,87 +4,114 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import os
+import re
 import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from reconstruction_common import ReconstructionError, main_wrapper, truthy
+from build.mirror_build_outputs import find_firmware_build_root, safe_path_components
+from reconstruction_common import ReconstructionError, firmware_chain_report_path, main_wrapper
 
 
-HELP = """install-release-payload
-
-The build-branch Makefile stages firmware through the rendered branch buildbox first,
-then this helper copies the staged payload to the selected boot filesystem.
-
-Defaults:
-  INSTALL_ROOT=/boot/efi
-
-Safety checks:
-  - install root exists and is writable
-  - containing filesystem is mounted read/write
-  - free space is sufficient for the staged payload
-  - existing destination files are not overwritten unless --force or FORCE=1
-"""
+ROOT = Path(__file__).resolve().parents[2]
+FULL, OTA = "cix_flash_all.bin", "cix_flash_ota.bin"
+START = "startup.nsh"
+RECEIPT = "payload-manifest.json"
+REQUIRED = {FULL, START, "BuildOptions", "FlashUpdate.efi", "BurnImage.efi",
+            "VariableInfo.efi", "Shell.efi", "EnrollFromDefaultKeysApp.efi"}
+OPTIONS = ("FIRMWARE_BOARD FIRMWARE_TARGET ARTEFACT_MODE ENABLE_FIRMWARE_FIXES "
+           "ENABLE_CORE_ORDER ENABLE_EXPERIMENTAL_UEFI_SETTINGS CIX_RELEASE STMM STMM_SERVICES SFH "
+           "ENABLE_TF_A_FIXES FIRMWARE_NETWORK RTL8126_UNDI X86_OPROM_EMULATOR DEBUG_ON_UART3 "
+           "UART3_ENABLE DEBUG_VERBOSE DEBUG_PRINT_ERROR_LEVEL DEBUG_ALLOW_LARGE_IMAGE FIRMWARE_DISTRO").split()
 
 
-def parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(
-        description=__doc__,
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=HELP,
-    )
-    p.add_argument("--worktree", type=Path, required=True, help="rendered release worktree")
-    p.add_argument("--install-root", type=Path, default=Path(os.environ.get("INSTALL_ROOT", "/boot/efi")))
-    p.add_argument("--source", default=os.environ.get("INSTALL_SOURCE", ""), help="optional staged payload path or path relative to dist/firmware")
-    p.add_argument("--force", action="store_true", default=truthy(os.environ.get("FORCE", "0")), help="allow existing destination files to be replaced")
-    p.add_argument("--v", default=os.environ.get("V", "0"))
-    return p
+def require(ok, message):
+    if not ok:
+        raise ReconstructionError(message)
 
 
-def staged_firmware_root(worktree: Path) -> Path:
-    root = worktree / "dist" / "firmware"
-    if not root.is_dir():
-        raise ReconstructionError(
-            f"no staged firmware payload found at {root}; run the buildbox firmware-stage step first"
-        )
-    return root
+def digest(path):
+    require(path.is_file() and not path.is_symlink() and path.stat().st_size, f"missing or unsafe payload file: {path}")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def resolve_source(worktree: Path, source: str) -> Path:
-    firmware_root = staged_firmware_root(worktree)
-    if source:
-        candidate = Path(source)
-        if not candidate.is_absolute():
-            candidate = firmware_root / candidate
-        if not candidate.is_dir():
-            raise ReconstructionError(f"requested staged payload does not exist: {candidate}")
-        return candidate
-
-    candidates = [
-        path
-        for path in firmware_root.rglob("*")
-        if path.is_dir() and (path / "cix_flash_all.bin").is_file() and (path / "cix_flash_ota.bin").is_file()
-    ]
-    if not candidates:
-        raise ReconstructionError(f"no installable staged payload was found below {firmware_root}")
-    if len(candidates) != 1:
-        listed = "\n".join(f"  - {path.relative_to(firmware_root)}" for path in candidates[:20])
-        raise ReconstructionError(
-            "multiple staged payloads are present; set INSTALL_SOURCE to select one:\n" + listed
-        )
-    return candidates[0]
-
-
-def path_size(path: Path) -> int:
-    total = 0
-    for item in path.rglob("*"):
-        if item.is_file() or item.is_symlink():
-            total += item.lstat().st_size
-    return total
+def inspect_stage(worktree, stage, options, report):
+    """Only this invocation's fresh export may supply the complete payload."""
+    board, target = options["FIRMWARE_BOARD"], options["FIRMWARE_TARGET"]
+    custom = options["ARTEFACT_MODE"] == "custom"
+    require(board in ("O6", "O6N") and target in ("RELEASE", "DEBUG"), "invalid board or target")
+    require(custom or options["ARTEFACT_MODE"] == "upstream", "invalid artefact mode")
+    version = (worktree / "VERSION").read_text().strip()
+    require(re.fullmatch(r"[0-9]+(?:[.][0-9]+){2}(?:-[0-9]+)?", version), "invalid release version")
+    prefix = Path("edk2/radxa") / ("orion-" + board.lower()) / version
+    entries = list(stage.rglob("*"))
+    require(not stage.is_symlink() and all(not p.is_symlink() for p in entries), "symlink in payload")
+    images = [p for p in entries if p.name == FULL]
+    require(len(images) == 1, "expected exactly one current full image")
+    source = images[0].parent
+    rel = source.relative_to(stage)
+    # Ask the selected release for its layout, including any variant suffix.
+    keys = ("FIRMWARE_TARGET", "ARTEFACT_MODE", "ENABLE_FIRMWARE_FIXES", "ENABLE_CORE_ORDER",
+            "ENABLE_EXPERIMENTAL_UEFI_SETTINGS", "CIX_RELEASE", "STMM", "ENABLE_TF_A_FIXES",
+            "DEBUG_ON_UART3", "UART3_ENABLE", "DEBUG_VERBOSE", "DEBUG_PRINT_ERROR_LEVEL")
+    query = [sys.executable, str(worktree / "scripts/firmware_layout.py"), "leaf-path"]
+    for key in keys:
+        if options[key]:
+            query.extend(["--" + key.lower().replace("_", "-"), options[key]])
+    leaf = subprocess.check_output(query, text=True).strip()
+    for name, key in (("network", "FIRMWARE_NETWORK"), ("undi", "RTL8126_UNDI"), ("x86", "X86_OPROM_EMULATOR")):
+        if options[key] not in ("", "auto"):
+            leaf += f"+{name}_{options[key]}"
+    require(rel == prefix / leaf, f"wrong board, version or options: expected {prefix / leaf}, found {rel}")
+    resolved = find_firmware_build_root(worktree, board, target)
+    require(resolved, f"missing current raw build for {board} {target}")
+    raw, _ = resolved
+    files = {str(p.relative_to(source)): digest(p) for p in entries if not p.is_dir() and p.is_relative_to(source)}
+    require(all(p.is_dir() or p.is_relative_to(source) for p in entries), "mixed staged payloads")
+    expected = REQUIRED.copy()
+    full_only = False
+    if custom:
+        expected.add("bl33-layout.json")
+        if board == "O6":
+            expected.add("tools/LoadOpRom.efi")
+        require(report.get("status") == "verified", "missing current chain validation")
+        records = {r["path"]: r for r in report["images"]}
+        record = records.get(str(source / FULL), {})
+        full_only = record.get("bl33_layout", {}).get("full_image_only")
+        require(type(full_only) is bool, "missing validated flash layout")
+        require(digest(source / "bl33-layout.json") == digest(raw / "bl33-layout.json")
+                and json.loads((source / "bl33-layout.json").read_text())["full_image_only"] is full_only,
+                "staged layout disagrees with validated full image")
+    if not full_only:
+        expected.add(OTA)
+    require(set(files) == expected, f"missing or unexpected payload files: {sorted(set(files) ^ expected)}")
+    for name in (FULL, OTA):
+        if name not in expected:
+            require(not (raw / name).exists(), "full-only layout has stale OTA")
+            continue
+        require(files[name] == digest(raw / name), f"staged {name} differs from current build")
+        if custom:
+            for directory in (raw, source):
+                require(records.get(str(directory / name), {}).get("image_sha256") == files[name],
+                        f"unverified {name} for {directory}")
+            if name == OTA:
+                require(records[str(source / name)]["uefi"] == record["uefi"], "OTA and full UEFI differ")
+    for name in ("BuildOptions", "Shell.efi", "VariableInfo.efi", "EnrollFromDefaultKeysApp.efi"):
+        origin = raw if name == "BuildOptions" else raw / "AARCH64"
+        require(files[name] == digest(origin / name), f"wrong build for {name}")
+    require(files[START] == digest(worktree / ("custom" if custom else "src") / "scripts" / START),
+            "staged startup script differs from selected source")
+    # GenFw normalises the custom flash utilities during the fresh export.
+    # Pin the exported bytes, not their unnormalised vendor counterparts.
+    return source, rel, files, full_only
 
 
 def mountinfo_mounts() -> list[tuple[Path, bool]]:
@@ -155,66 +182,79 @@ def check_install_root(install_root: Path, required_bytes: int) -> None:
         )
 
 
-def existing_destination_files(source: Path, destination: Path) -> list[Path]:
-    conflicts: list[Path] = []
-    for item in sorted(source.rglob("*")):
-        rel = item.relative_to(source)
-        target = destination / rel
-        if item.is_dir():
-            if target.exists() and not target.is_dir():
-                conflicts.append(target)
-            continue
-        if target.exists() or target.is_symlink():
-            conflicts.append(target)
-    return conflicts
-
-
-def copy_payload(source: Path, destination: Path, force: bool) -> None:
-    for item in sorted(source.rglob("*")):
-        rel = item.relative_to(source)
-        target = destination / rel
-        if item.is_dir():
-            target.mkdir(parents=True, exist_ok=True)
-            continue
-        target.parent.mkdir(parents=True, exist_ok=True)
-        if target.exists() or target.is_symlink():
-            if target.is_dir():
-                raise ReconstructionError(f"cannot replace directory with file: {target}")
-            if force:
-                target.unlink()
-        if item.is_symlink():
-            os.symlink(os.readlink(item), target)
-        else:
-            shutil.copy2(item, target)
+def deliver(source, root, relative, manifest, force):
+    """Verify a private copy first and publish the entry script last."""
+    files = manifest["sha256"]
+    root = root.resolve()
+    check_install_root(root, sum((source / name).stat().st_size for name in files))
+    dest = root / relative
+    names = set(files) | {RECEIPT}
+    for name in names | {OTA, "tools/LoadOpRom.efi", "bl33-layout.json"}:
+        target = dest / name
+        for parent in target.parents:
+            if parent == root:
+                break
+            require(not parent.is_symlink() and (not parent.exists() or parent.is_dir()),
+                    f"unsafe destination directory: {parent}")
+        require(not target.is_symlink(), f"unsafe destination file: {target}")
+        if target.exists():
+            require(target.is_file() and name in names, f"stale or conflicting payload: {target}; use an empty directory")
+            require(force, f"install would overwrite {target}; review it before using FORCE=1")
+    with tempfile.TemporaryDirectory(dir=root, prefix=".orion-copy-") as tmp:
+        copy = Path(tmp)
+        for name, expected in files.items():
+            path = copy / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source / name, path)
+            require(digest(path) == expected, f"digest mismatch copying {name}")
+        (copy / RECEIPT).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+        # Never leave a previous launch script next to a partially updated kit.
+        if force:
+            (dest / START).unlink(missing_ok=True)
+        for name in [*sorted(names - {START}), START]:
+            path = dest / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not force:
+                require(not path.exists(), f"destination appeared during copy: {path}")
+            os.replace(copy / name, path)
+    return dest
 
 
 def main() -> None:
-    args = parser().parse_args()
-    verbose = truthy(args.v)
-    worktree = args.worktree.resolve()
-    source = resolve_source(worktree, args.source)
-    firmware_root = staged_firmware_root(worktree)
-    relative_payload = source.relative_to(firmware_root)
-    destination = args.install_root.resolve() / relative_payload
-    required = path_size(source)
-
-    check_install_root(args.install_root, required)
-    conflicts = existing_destination_files(source, destination)
-    if conflicts and not args.force:
-        sample = "\n".join(f"  - {path}" for path in conflicts[:20])
-        extra = "" if len(conflicts) <= 20 else f"\n  ... and {len(conflicts) - 20} more"
-        raise ReconstructionError(
-            "install would overwrite existing file(s); no data was changed. "
-            "Review the destination and rerun with FORCE=1 if replacement is intended.\n"
-            + sample
-            + extra
-        )
-
-    if verbose:
-        print(f"Installing {source} -> {destination}", file=sys.stderr)
-    copy_payload(source, destination, args.force)
-    mode = "updated" if conflicts else "installed"
-    print(f"[install] Firmware payload {mode} at {destination}")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--worktree", type=Path, required=True)
+    parser.add_argument("--stage", type=Path, required=True)
+    parser.add_argument("--release", required=True)
+    parser.add_argument("--dist-root", type=Path, required=True)
+    parser.add_argument("--install-root", type=Path)
+    parser.add_argument("--force", action="store_true")
+    args = parser.parse_args()
+    wt = args.worktree.resolve()
+    options = {key: os.environ.get(key, "") for key in OPTIONS}
+    board, target = options["FIRMWARE_BOARD"], options["FIRMWARE_TARGET"]
+    require(args.stage.parent == wt / "dist" and args.stage.name.startswith(".orion-"), "invalid invocation directory")
+    report = {}
+    if options["ARTEFACT_MODE"] == "custom":
+        report = json.loads(firmware_chain_report_path(ROOT, wt, board, target).read_text())
+    source, rel, files, full_only = inspect_stage(wt, args.stage, options, report)
+    selection = os.environ.get("INSTALL_SOURCE")
+    if selection:
+        require(Path(selection) == rel, f"INSTALL_SOURCE must match the current relative payload path: {rel}")
+    render = subprocess.check_output(["git", "-C", str(wt), "rev-parse", "HEAD"], text=True).strip()
+    build = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True).strip()
+    manifest = dict(schema=1, release=args.release, options=options, full_image_only=full_only,
+                    build_commit=build, render_commit=render,
+                    payload=rel.as_posix(), sha256=files)
+    mirror = args.dist_root / "staged" / Path(*safe_path_components(args.release)) / board / target
+    mirror /= hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()[:16]
+    require(mirror.resolve().is_relative_to(args.dist_root.resolve()), "staged path escapes dist")
+    mirror.mkdir(parents=True, exist_ok=True)
+    path = deliver(source, mirror, rel, manifest, True)
+    print(f"[stage] Current verified payload: {path}")
+    print(f"[stage] Manifest: {path / RECEIPT}")
+    if args.install_root is not None:
+        installed = deliver(path, args.install_root, rel, manifest, args.force)
+        print(f"[install] Copied verified payload to {installed}")
 
 
 if __name__ == "__main__":

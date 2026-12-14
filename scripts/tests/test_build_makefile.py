@@ -98,7 +98,7 @@ print('fixture helper: ' + script, file=sys.stderr)
 
     def test_make_preserves_delegated_failure_diagnostics(self):
         for verbose in ("0", "1"):
-            for target in ("build", "deterministic-replay"):
+            for target in ("build", "install", "deterministic-replay"):
                 with self.subTest(target=target, verbose=verbose), rendering_fixture() as repo:
                     before = fixture_source_state(repo)
                     result = self.run_rendered_fixture(repo, target, verbose, exit_code=37)
@@ -106,6 +106,8 @@ print('fixture helper: ' + script, file=sys.stderr)
                     self.assertIn("Error 37", result.stderr)
                     self.assertIn("fixture delegate stderr", result.stderr)
                     self.assertNotIn("fixture helper: scripts/build/mirror_build_outputs.py", result.stderr)
+                    self.assertFalse((repo / ".cache/install-intercepted").exists())
+                    self.assertFalse((repo / ".cache/never-install").exists())
                     self.assertEqual(fixture_source_state(repo), before)
 
     def test_make_stops_before_delegation_on_render_failure(self):

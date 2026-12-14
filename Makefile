@@ -222,7 +222,7 @@ help:
 	print_help_line 'make realclean' 'Remove all filesystem cache entries.'; \
 	print_section 'Buildbox Targets'; \
 	print_help_line 'make buildbox-firmware-build' 'Delegate firmware build through the rendered firmware tree buildbox wrapper.'; \
-	print_help_line 'make buildbox-firmware-stage' 'Delegate firmware staging through the rendered firmware tree buildbox wrapper.'; \
+	print_help_line 'make buildbox-firmware-stage' 'Build and verify one complete payload under BUILD_DIST_ROOT/staged. Print its path and payload-manifest.json.'; \
 	print_section 'Help Targets'; \
 	print_help_line 'make help' 'Show this help.'; \
 	print_help_line 'make help-vars' 'Show common build variables.'; \
@@ -591,14 +591,11 @@ endef
 
 BUILDBOX_RUNNER ?= scripts/run_in_buildbox.sh
 
-define install_locked_payload
-	force_arg=""; \
-	if [ "$(FORCE)" = "1" ]; then force_arg="--force"; fi; \
-	DEBUG="$(DEBUG)" INSTALL_SOURCE="$(INSTALL_SOURCE)" FORCE="$(FORCE)" V="$(V)" $(PYTHON) scripts/build/install_release_payload.py \
-		--worktree "$$wt" \
-		--install-root "$(INSTALL_ROOT)" \
-		$$force_arg \
-		--v "$(V)"
+define finish_locked_stage
+	$(BUILD_VARIABLE_ENV) INSTALL_SOURCE="$(INSTALL_SOURCE)" $(PYTHON) scripts/build/install_release_payload.py \
+		--worktree "$$wt" --stage "$$ORION_STAGE_DIR" --release "$$release_label" \
+		--dist-root "$(BUILD_DIST_ROOT)" \
+		$(if $(filter install,$(LOCKED_INSTALL)),--install-root "$(INSTALL_ROOT)" $(if $(filter 1,$(FORCE)),--force),)
 endef
 
 define run_release_make
@@ -621,6 +618,13 @@ __locked-release-make:
 	wt="$(LOCKED_WORKTREE)"; \
 	release_label="$(LOCKED_RELEASE_LABEL)"; \
 	scripts/with_repo_lock.sh --workspace="$$wt" --held; \
+	unset ORION_STAGE_DIR; \
+	if [ "$(LOCKED_BUILD_TARGET)" = buildbox-firmware-stage ]; then \
+		mkdir -p "$$wt/dist"; \
+		ORION_STAGE_DIR="$$(mktemp -d "$$wt/dist/.orion-XXXXXXXX")"; \
+		export ORION_STAGE_DIR; \
+		trap 'rm -rf -- "$$ORION_STAGE_DIR"' EXIT; \
+	fi; \
 	ci_render_commit=; \
 	if [ "$(CI_FIRMWARE_EVIDENCE)" = 1 ]; then \
 		ci_render_commit="$$(git -C "$$wt" rev-parse --verify HEAD)"; \
@@ -666,6 +670,7 @@ __locked-release-make:
 	EDK2_CIX_FIRMWARE_DISTRO="$(or $(FIRMWARE_DISTRO),trixie)" \
 	EDK2_CIX_BUILDBOX_IMAGE="$(if $(BUILDBOX_IMAGE),$(BUILDBOX_IMAGE),mcr.microsoft.com/devcontainers/base:$(or $(FIRMWARE_DISTRO),trixie))" \
 	$(BUILDBOX_RUNNER) $(MAKE) --no-print-directory $(patsubst buildbox-%,%,$(LOCKED_BUILD_TARGET)) $(DELEGATED_BUILD_ARGS) $$signing_cert_arg \
+		$(if $(filter buildbox-firmware-stage,$(LOCKED_BUILD_TARGET)),FIRMWARE_STAGE_ROOT='$$(REPO_ROOT)/dist/'"$${ORION_STAGE_DIR##*/}"'/edk2/radxa/$$(FIRMWARE_PRODUCT)/$$(FIRMWARE_VERSION)/$$(FIRMWARE_LAYOUT_RELATIVE_LEAF)',) \
 		BUILDBOX_HOST_TMPDIR="$$buildbox_root" \
 		BUILDBOX_CONTAINER_TMPDIR="$$container_cache_root" \
 		CCACHE_DIR="$$container_cache_root/ccache" \
@@ -698,7 +703,7 @@ __locked-release-make:
 		$(PYTHON) scripts/ci/qualify_firmware_emulator.py --cache "$$cache_root/sky1emu" \
 		    --image "$$1" --sha256 "$$digest" --profile "$(EMULATOR_AFTER_BUILD)"; \
 	fi; \
-	$(if $(filter install,$(LOCKED_INSTALL)),$(install_locked_payload),:)
+	$(if $(filter buildbox-firmware-stage,$(LOCKED_BUILD_TARGET)),$(finish_locked_stage),:)
 
 build:
 	$(call run_release_make,buildbox-firmware-build)
