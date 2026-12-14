@@ -400,6 +400,21 @@ jobs:
             --release "$release" --board O6 --fixes true --experimental false "${verify[@]}" \
             | tee "${RUNNER_TEMP}/loader.json"
           jq -e '.bl33_fd_bytes > 0 and .bl33_fd_bytes <= 2097152' "${RUNNER_TEMP}/loader.json"
+      - name: Exercise real DEBUG with the legacy cap and an empty install root
+        if: ${{ matrix.radxa == '1.2.4' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          media="$(mktemp -d)"
+          if make install INSTALL_ROOT="$media" RELEASE=edk2-202611/radxa-1.2.4/unofficial \
+              ARTEFACT_MODE=custom ENABLE_FIRMWARE_FIXES=true FIRMWARE_BOARD=O6 FIRMWARE_DISTRO=trixie \
+              FIRMWARE_TARGET=DEBUG DEBUG_ALLOW_LARGE_IMAGE=1 CIX_RELEASE= 2>&1 | tee "$RUNNER_TEMP/debug.log"; then
+            test "$(find "$media" -name payload-manifest.json | wc -l)" -eq 1
+            jq -e '.options.FIRMWARE_TARGET == "DEBUG"' "$(find "$media" -name payload-manifest.json)"
+          else
+            grep -E 'BL33 .*0x[[:xdigit:]]+.*0x200000.*DEBUG_ALLOW_LARGE_IMAGE.*RELEASE' "$RUNNER_TEMP/debug.log"
+            test -z "$(ls -A "$media")"
+          fi
       - name: Upload the loader receipt only
         uses: actions/upload-artifact@v7
         with:
@@ -522,6 +537,43 @@ jobs:
             --experimental "${ENABLE_EXPERIMENTAL_UEFI_SETTINGS}" | tee .cache/edk2-cix/qualification/firmware.json
           python3 scripts/ci/check_orion_network_inventory.py --output dist/build --board "${FIRMWARE_BOARD}" \
             --receipt .cache/edk2-cix/qualification/firmware.json >.cache/edk2-cix/qualification/network-inventory.json
+      - name: Verify fresh installation to temporary media for staged primary builds
+        if: >-
+          ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'qualification/orion-160-') &&
+              !matrix.experimental &&
+              (contains(matrix.release, '/radxa-1.2.4/') || contains(matrix.release, '/radxa-1.3.3/')) }}
+        shell: bash
+        env:
+          RELEASE: ${{ matrix.release }}
+          FIRMWARE_BOARD: ${{ matrix.board }}
+          ENABLE_FIRMWARE_FIXES: ${{ matrix.firmware_fixes }}
+          EDK2_CIX_WORKTREE_NAMESPACE: ${{ matrix.key }}
+        run: |
+          set -euo pipefail
+          media="$(mktemp -d)"
+          make install INSTALL_ROOT="$media" BUILD_DIST_ROOT="$RUNNER_TEMP/install-check" \
+            RELEASE="$RELEASE" FIRMWARE_BOARD="$FIRMWARE_BOARD" ENABLE_FIRMWARE_FIXES="$ENABLE_FIRMWARE_FIXES" \
+            ARTEFACT_MODE=custom FIRMWARE_TARGET=RELEASE FIRMWARE_DISTRO=trixie ENABLE_CORE_ORDER=cix \
+            ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false DEBUG_VERBOSE=false CIX_RELEASE=
+          python3 - "$media" <<'PYTHON'
+          import hashlib, json, os, sys
+          from pathlib import Path
+          root = Path(sys.argv[1])
+          manifest, = root.rglob("payload-manifest.json")
+          data = json.loads(manifest.read_text())
+          receipts = Path(".cache/edk2-cix/qualification")
+          verified = json.loads((receipts / "firmware.json").read_text())
+          if (data["build_commit"] != os.environ["GITHUB_SHA"] or data["release"] != os.environ["RELEASE"] or
+                  data["options"]["FIRMWARE_BOARD"] != os.environ["FIRMWARE_BOARD"] or
+                  data["options"]["ENABLE_FIRMWARE_FIXES"] != os.environ["ENABLE_FIRMWARE_FIXES"] or
+                  root / data["payload"] != manifest.parent or
+                  data["sha256"]["cix_flash_all.bin"] != verified["sha256"]):
+              raise SystemExit("installed firmware differs from the current qualified build")
+          for name, digest in data["sha256"].items():
+              if hashlib.sha256((manifest.parent / name).read_bytes()).hexdigest() != digest:
+                  raise SystemExit(f"wrong installed bytes for {name}")
+          (receipts / manifest.name).write_bytes(manifest.read_bytes())
+          PYTHON
       - name: Emulate the primary O6 vendor-backed EL3 control
         if: >-
           ${{ matrix.release == 'edk2-202611/radxa-1.3.3/unofficial' &&
@@ -534,6 +586,30 @@ jobs:
             --cache .cache/edk2-cix/firmware/sky1emu \
             --receipt .cache/edk2-cix/qualification/firmware.json --output dist/build \
             | tee .cache/edk2-cix/qualification/emulator.json
+      - name: Check the extended vendor handoff on staged O6 primary firmware
+        if: >-
+          ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'qualification/orion-160-') &&
+              (matrix.release == 'edk2-202611/radxa-1.2.4/unofficial' ||
+               matrix.release == 'edk2-202611/radxa-1.3.3/unofficial') &&
+              matrix.board == 'O6' && matrix.firmware_fixes && !matrix.experimental }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.85.1 --profile minimal
+          RUSTUP_TOOLCHAIN=1.85.1 python3 scripts/ci/qualify_firmware_emulator.py \
+            --profile extended --cache .cache/edk2-cix/firmware/sky1emu \
+            --receipt .cache/edk2-cix/qualification/firmware.json --output dist/build \
+            | tee .cache/edk2-cix/qualification/emulator-extended.json
+          python3 -m venv "$RUNNER_TEMP/inline"
+          cat > "$RUNNER_TEMP/inline.txt" <<'REQ'
+          unicorn==2.1.4 \
+            --hash=sha256:9d6e6dea140560de4ebd8446661f7ef84a357d428c14a3ef09dacd306ec8c239 \
+            --hash=sha256:bd1fb0c9af5f57e356d8a96928b4fe045b2e18f308ef23b481d5f970008aa722
+          REQ
+          "$RUNNER_TEMP/inline/bin/pip" install --only-binary=:all: --require-hashes -r "$RUNNER_TEMP/inline.txt"
+          "$RUNNER_TEMP/inline/bin/python" scripts/ci/probe_vendor_inline_ecc.py \
+            --receipt .cache/edk2-cix/qualification/firmware.json --output dist/build \
+            | tee .cache/edk2-cix/qualification/vendor-inline-ecc.json
       - name: Upload build evidence
         if: ${{ always() && env.ACT != 'true' }}
         uses: actions/upload-artifact@v7
