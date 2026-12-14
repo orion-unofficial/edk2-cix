@@ -140,6 +140,7 @@ LocalLoadFile2 (
   VOID                                     *Scratch;
   EFI_DECOMPRESS_PROTOCOL                  *Decompress;
   UINT32                                   InitializationSize;
+  UINT64                                   ImageExtent;
 
   EfiOpRomImageNode = (MEDIA_RELATIVE_OFFSET_RANGE_DEVICE_PATH *)FilePath;
   if ((EfiOpRomImageNode == NULL) ||
@@ -148,11 +149,19 @@ LocalLoadFile2 (
       (DevicePathNodeLength (FilePath) != sizeof (MEDIA_RELATIVE_OFFSET_RANGE_DEVICE_PATH)) ||
       (!IsDevicePathEnd (NextDevicePathNode (FilePath))) ||
       (EfiOpRomImageNode->StartingOffset > EfiOpRomImageNode->EndingOffset) ||
-      (EfiOpRomImageNode->EndingOffset >= PciIoDevice->RomSize) ||
+      (EfiOpRomImageNode->EndingOffset >= (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) ?
+                                          PciIoDevice->PciIo.RomSize : PciIoDevice->RomSize)) ||
       (BufferSize == NULL)
       )
   {
     return EFI_INVALID_PARAMETER;
+  }
+
+  // Bound every access to this device-path image, not the PCI BAR aperture.
+  ImageExtent = EfiOpRomImageNode->EndingOffset - EfiOpRomImageNode->StartingOffset + 1;
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) &&
+      ((PciIoDevice->PciIo.RomImage == NULL) || (ImageExtent < sizeof (*EfiRomHeader)))) {
+    return EFI_NOT_FOUND;
   }
 
   EfiRomHeader = (EFI_PCI_EXPANSION_ROM_HEADER *)(
@@ -162,7 +171,19 @@ LocalLoadFile2 (
     return EFI_NOT_FOUND;
   }
 
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) &&
+      ((EfiRomHeader->PcirOffset < sizeof (*EfiRomHeader)) ||
+       ((UINT64)EfiRomHeader->PcirOffset + sizeof (*Pcir) > ImageExtent))) {
+    return EFI_NOT_FOUND;
+  }
+
   Pcir = (PCI_DATA_STRUCTURE *)((UINT8 *)EfiRomHeader + EfiRomHeader->PcirOffset);
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) &&
+      ((Pcir->Signature != PCI_DATA_STRUCTURE_SIGNATURE) ||
+       ((UINT32)Pcir->ImageLength * 512 < EfiRomHeader->PcirOffset + sizeof (*Pcir)) ||
+       ((UINT32)Pcir->ImageLength * 512 > ImageExtent))) {
+    return EFI_NOT_FOUND;
+  }
   ASSERT (Pcir->Signature == PCI_DATA_STRUCTURE_SIGNATURE);
 
   if ((Pcir->CodeType == PCI_CODE_TYPE_EFI_IMAGE) &&
@@ -766,6 +787,8 @@ ProcessOpRomImage (
   VOID                                     *Buffer;
   UINTN                                    BufferSize;
 
+  UINT64                                   Remaining;
+
   Indicator = 0;
 
   //
@@ -779,16 +802,38 @@ ProcessOpRomImage (
     return RetStatus;
   }
 
-  ASSERT (((EFI_PCI_EXPANSION_ROM_HEADER *)RomBarOffset)->Signature == PCI_EXPANSION_ROM_HEADER_SIGNATURE);
+  // The copied ROM may end before the reported BAR size. Walk whole blocks
+  // only, and require a non-empty image before advancing to its successor.
+  Remaining = PciDevice->PciIo.RomSize;
+  if (!FixedPcdGetBool (PcdCustomFirmwareFixesEnable)) {
+    ASSERT (((EFI_PCI_EXPANSION_ROM_HEADER *)RomBarOffset)->Signature == PCI_EXPANSION_ROM_HEADER_SIGNATURE);
+  }
 
   do {
+    if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) && (Remaining < 512)) {
+      break;
+    }
+
     EfiRomHeader = (EFI_PCI_EXPANSION_ROM_HEADER *)RomBarOffset;
     if (EfiRomHeader->Signature != PCI_EXPANSION_ROM_HEADER_SIGNATURE) {
+      Remaining -= 512;
       RomBarOffset += 512;
       continue;
     }
 
+    if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) &&
+        ((EfiRomHeader->PcirOffset < sizeof (*EfiRomHeader)) ||
+         ((UINT64)EfiRomHeader->PcirOffset + sizeof (*Pcir) > Remaining))) {
+      break;
+    }
+
     Pcir = (PCI_DATA_STRUCTURE *)(RomBarOffset + EfiRomHeader->PcirOffset);
+    if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) &&
+        ((Pcir->Signature != PCI_DATA_STRUCTURE_SIGNATURE) ||
+         ((UINT32)Pcir->ImageLength * 512 < EfiRomHeader->PcirOffset + sizeof (*Pcir)) ||
+         ((UINT32)Pcir->ImageLength * 512 > Remaining))) {
+      break;
+    }
     ASSERT (Pcir->Signature == PCI_DATA_STRUCTURE_SIGNATURE);
     ImageSize = (UINT32)(Pcir->ImageLength * 512);
     Indicator = Pcir->Indicator;
@@ -868,8 +913,11 @@ ProcessOpRomImage (
     FreePool (PciOptionRomImageDevicePath);
 
 NextImage:
+    Remaining    -= ImageSize;
     RomBarOffset += ImageSize;
-  } while (((Indicator & 0x80) == 0x00) && (((UINTN)RomBarOffset - (UINTN)RomBar) < PciDevice->RomSize));
+  } while (((Indicator & 0x80) == 0x00) &&
+           (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) ?
+            (Remaining != 0) : (((UINTN)RomBarOffset - (UINTN)RomBar) < PciDevice->RomSize)));
 
   return RetStatus;
 }
