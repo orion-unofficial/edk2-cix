@@ -585,8 +585,10 @@ define check_bootloader1
 $(PYTHON) scripts/build/validate_bootloader1.py --worktree "$$wt" --phase "$(1)" --build-target "$(2)" --artefact-mode "$(3)" --cix-release "$(4)" --board "$(FIRMWARE_BOARD)" --firmware-target "$(FIRMWARE_TARGET)"
 endef
 
+# Verify raw stage inputs here. The installer binds each exported full/OTA file
+# to those verified bytes without scanning payloads from earlier invocations.
 define check_firmware_chain
-$(if $(filter custom,$(3)),$(PYTHON) scripts/validate_firmware_chain.py --worktree "$$wt" --phase "$(1)" --build-target "$(2)" --artefact-mode "$(3)" --cix-release "$(4)" --board "$(FIRMWARE_BOARD)" --firmware-target "$(FIRMWARE_TARGET)" --allow-large-bl33 "$(or $(DEBUG_ALLOW_LARGE_IMAGE),0)",:)
+$(if $(filter custom,$(3)),$(PYTHON) scripts/validate_firmware_chain.py --worktree "$$wt" --phase "$(1)" --build-target "$(if $(filter buildbox-firmware-stage,$(2)),buildbox-firmware-build,$(2))" --artefact-mode "$(3)" --cix-release "$(4)" --board "$(FIRMWARE_BOARD)" --firmware-target "$(FIRMWARE_TARGET)" --allow-large-bl33 "$(or $(DEBUG_ALLOW_LARGE_IMAGE),0)",:)
 endef
 
 BUILDBOX_RUNNER ?= scripts/run_in_buildbox.sh

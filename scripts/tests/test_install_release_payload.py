@@ -1,6 +1,5 @@
 """Exercise signed full, OTA and intentionally full-only staging without an ESP."""
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -9,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from build.install_release_payload import (FULL, OTA, OPTIONS, RECEIPT, REQUIRED, START,
-                                           deliver, digest, inspect_stage)
+                                           deliver, digest, inspect_stage, verify_staged_utilities)
 from reconstruction_common import ReconstructionError
 from tests.test_firmware_chain import SignedFirmwareFixture
 from validate_firmware_chain import check_outputs
@@ -39,6 +38,27 @@ class PayloadTests(unittest.TestCase):
         path.parent.mkdir(exist_ok=True, parents=True)
         path.write_bytes(content)
 
+    def stage_tools(self, ref):
+        # All five retained images have one contiguous CodeView directory and
+        # record. Reproduce the observed GenFw --zero edits on real inputs.
+        base = "src/edk2-non-osi/"
+        flash = base + "Platform/CIX/Sky1/FlashTool/"
+        paths = {name: flash + name for name in ("FlashUpdate.efi", "BurnImage.efi")}
+        paths["tools/LoadOpRom.efi"] = base + "Emulator/X86EmulatorDxe/AArch64/LoadOpRom.efi"
+        exported = {}
+        for name, path in paths.items():
+            raw = subprocess.check_output(["git", "show", f"{ref}:{path}"], cwd=Path(__file__).resolve().parents[2])
+            self.write(self.wt / path, raw)
+            debug = int.from_bytes(raw[0xf10:0xf14], "little")
+            self.assertEqual(int.from_bytes(raw[0xf14:0xf18], "little"), 28)
+            length = int.from_bytes(raw[debug + 16:debug + 20], "little")
+            self.assertEqual(int.from_bytes(raw[debug + 24:debug + 28], "little"), debug + 28)
+            data = bytearray(raw)
+            data[0xf10:0xf18] = bytes(8)
+            data[debug:debug + 28 + length] = bytes(28 + length)
+            exported[name] = bytes(data)
+        return exported
+
     def stage_build(self, enlarged=False):
         signed = SignedFirmwareFixture(self.root / "pkg", payload=bytes(0x220000 if enlarged else 512))
         full, end = signed.flash_fixture()
@@ -47,7 +67,7 @@ class PayloadTests(unittest.TestCase):
         files = {name: name.encode() for name in REQUIRED}
         files[FULL] = full
         files["bl33-layout.json"] = json.dumps({"full_image_only": enlarged}).encode()
-        files["tools/LoadOpRom.efi"] = b"utility"
+        files.update(self.stage_tools("source/unofficial/1.3.1/edk2-stable202611"))
         if not enlarged:
             files[OTA] = signed.ota_fixture()
         for name, data in files.items():
@@ -58,9 +78,8 @@ class PayloadTests(unittest.TestCase):
                 self.write(self.raw / "AARCH64" / name, data)
             elif not name.endswith(".efi"):
                 self.write(self.raw / name, data)
-        with patch.dict(os.environ, ORION_STAGE_DIR=str(self.stage)):
-            records = check_outputs(self.wt, dict(signed.selected, allow_large_bl33=enlarged),
-                                    "O6", "RELEASE", "buildbox-firmware-stage")
+        records = check_outputs(self.wt, dict(signed.selected, allow_large_bl33=enlarged),
+                                "O6", "RELEASE", "buildbox-firmware-build")
         self.report = {"status": "verified", "images": records}
 
     def inspect(self):
@@ -111,6 +130,45 @@ class PayloadTests(unittest.TestCase):
         self.write(self.raw / FULL, b"wrong")
         self.write(self.source / FULL, b"wrong")
         with self.assertRaisesRegex(ReconstructionError, "unverified"):
+            self.inspect()
+
+    def test_legacy_layout_does_not_need_modern_selector_flags(self):
+        self.stage_build()
+        self.write(self.wt / "scripts/firmware_layout.py", subprocess.check_output(
+            ["git", "show", "source/unofficial/1.2.1/edk2-stable202208:scripts/firmware_layout.py"],
+            cwd=Path(__file__).resolve().parents[2]))
+        self.options.update(STMM="vendor", SFH="vendor", ENABLE_TF_A_FIXES="false")
+        self.assertEqual(self.inspect()[1], self.rel)
+        self.options.update(SFH="source")
+        with self.assertRaisesRegex(ReconstructionError, "source SFH"):
+            self.inspect()
+
+    def test_real_utilities_follow_source_and_export_mode(self):
+        self.stage_build()
+        for name in ("BurnImage.efi", "FlashUpdate.efi", "tools/LoadOpRom.efi"):
+            with self.subTest(name=name):
+                path = self.source / name
+                original = path.read_bytes()
+                path.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
+                with self.assertRaisesRegex(ReconstructionError, "wrong staged utility"):
+                    self.inspect()
+                path.write_bytes(original)
+        legacy = self.stage_tools("source/unofficial/1.2.1/edk2-stable202208")
+        with self.assertRaisesRegex(ReconstructionError, "wrong staged utility"):
+            self.inspect()
+        for name, data in legacy.items():
+            self.write(self.source / name, data)
+        self.inspect()
+        flash = self.wt / "src/edk2-non-osi/Platform/CIX/Sky1/FlashTool"
+        raw = {name: digest(flash / name) for name in ("BurnImage.efi", "FlashUpdate.efi")}
+        zeroed = {name: digest(self.source / name) for name in raw}
+        verify_staged_utilities(self.wt, raw, "O6", False)
+        verify_staged_utilities(self.wt, zeroed, "O6N", True)
+        for custom, files in ((True, raw), (False, zeroed)):
+            with self.assertRaisesRegex(ReconstructionError, "wrong staged utility"):
+                verify_staged_utilities(self.wt, files, "O6N", custom)
+        (flash / "FlashUpdate.efi").write_bytes(b"unreviewed")
+        with self.assertRaisesRegex(ReconstructionError, "unreviewed GenFw input"):
             self.inspect()
 
     def test_overwrite_requires_consent_and_digest_and_stays_in_root(self):

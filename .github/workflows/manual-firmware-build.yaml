@@ -106,9 +106,9 @@ jobs:
             "${release_arg[@]}"
 
       - name: Upload generated firmware artefacts
-        if: ${{ env.ACT != 'true' && always() && hashFiles('dist/**') != '' }}
+        if: ${{ env.ACT != 'true' && success() }}
         uses: actions/upload-artifact@v7
         with:
-          if-no-files-found: warn
+          if-no-files-found: error
           name: firmware-${{ inputs.board }}-${{ inputs.firmware_target }}-${{ inputs.make_target }}
-          path: dist/**
+          path: ${{ inputs.make_target == 'buildbox-firmware-stage' && 'dist/staged/**' || 'dist/**' }}

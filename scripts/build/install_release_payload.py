@@ -43,12 +43,50 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# Exact vendor SHA-256 -> GenFw --zero SHA-256, verified across the retained
+# 202208..202611 tools. A new input must be reviewed against its matching GenFw.
+GENFW_ZERO = {
+    "BurnImage.efi": {
+        "bdf4900f4627c2b3f4369745d526b4e5b9aadf1fe6fbf3956d7d9c4f86600769":
+            "744aa3087629362b3782db5814ba1690ef341d42d4013cc31d010ca3ade05a53",
+        "45b518013f8bb7aedd2ce3942764d48b71502cd8d30fce77c0d0a0ced651da2a":
+            "c1d03d0706ebebe9faacdca85c914c243e136a79442e3a49876cf7e60e61fe47",
+    },
+    "FlashUpdate.efi": {
+        "159551827527b866bd7681e9233b5558227ac8749ab9654399bb672200286efd":
+            "fa086671ddcc037e7a97203e47b0e2074e33de7bd0a1d1e819c66ca5ef9edadd",
+        "bb75273d604da80daa694b612108cba9e2c6931b9ad0f684ca96c9bc18c27e34":
+            "39febb97ccc4393fb502ba6b502d39f7faa8bcc9301dd517a47be95a74f1c79f",
+    },
+    "tools/LoadOpRom.efi": {
+        "cc7ea954a014176d25b559d2a1c1dbd1f73fd899949a04a91e2eb12e465f75f5":
+            "69918312b59cf70386a8eb723c09e51bd8b8dd473b2271134fbad5c0cf701448",
+    },
+}
+
+
+def verify_staged_utilities(worktree, files, board, custom):
+    """Verify copied tools and the exact debug-stripped custom exports."""
+    base = worktree / "src/edk2-non-osi"
+    flash = base / "Platform/CIX/Sky1/FlashTool"
+    tools = {name: flash / name for name in ("BurnImage.efi", "FlashUpdate.efi")}
+    if custom and board == "O6":
+        tools["tools/LoadOpRom.efi"] = base / "Emulator/X86EmulatorDxe/AArch64/LoadOpRom.efi"
+    for name, origin in tools.items():
+        expected = digest(origin)
+        if custom:
+            expected = GENFW_ZERO[name].get(expected)
+            require(expected, f"unreviewed GenFw input for {name}")
+        require(files.get(name) == expected, f"wrong staged utility for {name}")
+
+
 def inspect_stage(worktree, stage, options, report):
     """Only this invocation's fresh export may supply the complete payload."""
     board, target = options["FIRMWARE_BOARD"], options["FIRMWARE_TARGET"]
     custom = options["ARTEFACT_MODE"] == "custom"
     require(board in ("O6", "O6N") and target in ("RELEASE", "DEBUG"), "invalid board or target")
     require(custom or options["ARTEFACT_MODE"] == "upstream", "invalid artefact mode")
+    require(options["SFH"] in ("", "vendor"), "source SFH is restricted to full-image builds")
     version = (worktree / "VERSION").read_text().strip()
     require(re.fullmatch(r"[0-9]+(?:[.][0-9]+){2}(?:-[0-9]+)?", version), "invalid release version")
     prefix = Path("edk2/radxa") / ("orion-" + board.lower()) / version
@@ -64,6 +102,12 @@ def inspect_stage(worktree, stage, options, report):
             "DEBUG_ON_UART3", "UART3_ENABLE", "DEBUG_VERBOSE", "DEBUG_PRINT_ERROR_LEVEL")
     query = [sys.executable, str(worktree / "scripts/firmware_layout.py"), "leaf-path"]
     for key in keys:
+        # Older release tools predate these switches. Do not send their
+        # defaults, and never drop an explicitly requested implementation.
+        if key == "STMM" and options[key] == "vendor":
+            continue
+        if key == "ENABLE_TF_A_FIXES" and options[key].lower() in ("false", "off", "0", "no"):
+            continue
         if options[key]:
             query.extend(["--" + key.lower().replace("_", "-"), options[key]])
     leaf = subprocess.check_output(query, text=True).strip()
@@ -84,7 +128,8 @@ def inspect_stage(worktree, stage, options, report):
             expected.add("tools/LoadOpRom.efi")
         require(report.get("status") == "verified", "missing current chain validation")
         records = {r["path"]: r for r in report["images"]}
-        record = records.get(str(source / FULL), {})
+        require(len(records) == len(report["images"]), "duplicate chain validation records")
+        record = records.get(str(raw / FULL), {})
         full_only = record.get("bl33_layout", {}).get("full_image_only")
         require(type(full_only) is bool, "missing validated flash layout")
         require(digest(source / "bl33-layout.json") == digest(raw / "bl33-layout.json")
@@ -99,18 +144,21 @@ def inspect_stage(worktree, stage, options, report):
             continue
         require(files[name] == digest(raw / name), f"staged {name} differs from current build")
         if custom:
-            for directory in (raw, source):
-                require(records.get(str(directory / name), {}).get("image_sha256") == files[name],
-                        f"unverified {name} for {directory}")
+            # The same digest must hold for the exact raw path in this invocation's
+            # chain report, the staged payload, and the copy delivered to the ESP.
+            require(records.get(str(raw / name), {}).get("image_sha256") == files[name],
+                    f"unverified {name} for {raw}")
             if name == OTA:
-                require(records[str(source / name)]["uefi"] == record["uefi"], "OTA and full UEFI differ")
+                require(records[str(raw / name)]["uefi"] == record["uefi"], "OTA and full UEFI differ")
+    if custom:
+        required_images = {str(raw / name) for name in expected & {FULL, OTA}}
+        require(set(records) == required_images, "unexpected chain validation records")
     for name in ("BuildOptions", "Shell.efi", "VariableInfo.efi", "EnrollFromDefaultKeysApp.efi"):
         origin = raw if name == "BuildOptions" else raw / "AARCH64"
         require(files[name] == digest(origin / name), f"wrong build for {name}")
     require(files[START] == digest(worktree / ("custom" if custom else "src") / "scripts" / START),
             "staged startup script differs from selected source")
-    # GenFw normalises the custom flash utilities during the fresh export.
-    # Pin the exported bytes, not their unnormalised vendor counterparts.
+    verify_staged_utilities(worktree, files, board, custom)
     return source, rel, files, full_only
 
 
