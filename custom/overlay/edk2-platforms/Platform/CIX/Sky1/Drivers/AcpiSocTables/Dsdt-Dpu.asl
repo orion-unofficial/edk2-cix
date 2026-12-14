@@ -456,7 +456,9 @@ Device (DP02) {
   })
 
   //DP_PORT_INIT(\_SB.DPU2, "pipeline@0", "port@0", "endpoint@0", 1, 540000, 200, EMPTY_STR, \_SB.EDP0)
-#ifdef ENABLE_FIRMWARE_FIXES
+#ifdef ORION_NO_EDP_PANEL
+  DP_PORT_INIT(\_SB.DPU2, "pipeline@0", "port@0", "endpoint@0", \_SB.DPU2, "pipeline@1", "port@1", "endpoint@1", 1, 540000, 200, EMPTY_STR, EMPTY_STR, 2)
+#elif defined (ENABLE_FIRMWARE_FIXES)
   EDP_PORT_INIT(\_SB.DPU2, "pipeline@0", "port@0", "endpoint@0", \_SB.DPU2, "pipeline@1", "port@1", "endpoint@1", 1, 540000, 200, EMPTY_STR, \_SB.EDP0, 2)
 #else
   DP_PORT_INIT(\_SB.DPU2, "pipeline@0", "port@0", "endpoint@0", \_SB.DPU2, "pipeline@1", "port@1", "endpoint@1", 1, 540000, 200, EMPTY_STR, \_SB.EDP0, 2)
@@ -1022,6 +1024,7 @@ Device (AEU4) {
   })
 }
 
+#ifndef ORION_NO_EDP_PANEL
 //DP2 backlight
 Device (DPBL) {
   Name (_HID, "CIXH5041")
@@ -1114,6 +1117,7 @@ Device (EDP0) {
     Package() {\_SB.DPBL, \_SB.EDP0, 0},
   })
 }
+#endif
 
 Device (CGFX) {
   Name (_HID, "CIXH5050")
