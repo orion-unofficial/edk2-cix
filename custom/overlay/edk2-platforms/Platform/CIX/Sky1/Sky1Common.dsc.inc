@@ -375,6 +375,9 @@
 
 [BuildOptions]
   GCC:*_*_*_CC_FLAGS          = -fno-common
+!if $(ENABLE_FIRMWARE_FIXES) == TRUE
+  GCC:*_*_*_CC_FLAGS          = -DORION_FIRMWARE_FIXES=1
+!endif
 !if $(PI_TEST_SUPPORT) == TRUE
   GCC:*_*_*_CC_FLAGS          = -DPI_TEST_SUPPORT
 !endif
