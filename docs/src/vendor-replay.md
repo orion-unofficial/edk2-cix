@@ -45,5 +45,4 @@ need network access on a fresh host.
 The replay coverage is listed by `make help-source-targets`. Radxa 1.2.0-1
 is retained for replay only. Selecting `ARTEFACT_MODE=upstream` for an explicit `make build` uses the
 vendor-style build and packaging recipe in the selected tree. Reproducing
-the original bytes needs the recorded inputs used by the replay workflow. The separate
-`rolling-bookworm-replay` target is a toolchain comparison for maintainers.
+the original bytes needs the recorded inputs used by the replay workflow.

@@ -211,7 +211,6 @@ help:
 	print_help_line 'make PROFILE=latest' 'Build from the maintained EDK2 $(word 2,$(POLICY_RELEASE_DEFAULTS))/Radxa $(word 3,$(POLICY_RELEASE_DEFAULTS)) source stack. Opinionated fixes remain disabled unless ENABLE_FIRMWARE_FIXES=true is also set.'; \
 	print_help_line 'make build' 'Build one firmware image in buildbox for the selected board and source target.'; \
 	print_help_line 'make deterministic-replay' 'Render the replay-capable vendor source target and run byte-identical replay for the selected board.'; \
-	print_help_line 'make rolling-bookworm-replay' 'Run the same byte checks in an isolated experiment with current Bookworm packages.'; \
 	print_help_line 'make install' 'Build one firmware payload in buildbox, safety-check it on the local host, then install it for the selected board and source target.'; \
 	print_help_line 'make build-all' 'Build a distributable archive in buildbox containing all supported firmware build variants for the selected board and source target.'; \
 	print_help_note 'See make help-source-targets for the available and default source targets.'; \
