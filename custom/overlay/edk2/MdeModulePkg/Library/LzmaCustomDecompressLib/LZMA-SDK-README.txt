@@ -1,1 +1,0 @@
-../../../../../../src/edk2/MdeModulePkg/Library/LzmaCustomDecompressLib/LZMA-SDK-README.txt
