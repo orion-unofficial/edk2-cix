@@ -45,6 +45,27 @@ profile includes it, set `KERNEL_ACPI_MPAM` to its paired `MPAM.aml`.
 Confirm both files exist before testing. An unset variable requests native
 coverage only for that comparison.
 
+For a compiled four-profile kernel export, run the following from a pinned
+firmware checkout with the matching source refs. Use the kernel ebuild's
+`cix-acpi-table-upgrade` directory and omit `--mpam` for topology-only packages.
+
+```sh
+python3 scripts/ci/compare_orion_acpi.py --profiles "$profiles" --mpam
+```
+
+The check disassembles full and supplemental compositions, exercises the
+firmware producers and compares the CPU tables. For signed-image checks add
+`--native "$root"` with the selected raw FV tables named `DSDT.aml`, `SSDT.aml`
+(board), and `IORT.aml` under each `{o6,o6n}/{1.2,1.3}/` directory. Supply
+the default translated IORT. Setup-dependent alternatives, NVS addresses,
+hardware presence and early memory ownership require separate checks.
+
+The generated FAST_CHANNEL CPU SSDT uses CNTFRQ and each SCMI domain's
+sustained kHz/performance ratio for reference performance. Invalid input
+withholds that domain's `_CPC`. The PCC path retains its register descriptors.
+Run `python3 -m unittest discover -s scripts -p test_firmware_cppc_runtime.py`
+to exercise both paths with controlled SCMI data.
+
 Native revision-3 PPTT models a socket-owned 12 MiB DSU cache with Cache ID
 1, as well as private caches for each core type. The native MPAM table
 binds the DSU allocation controller to that cache. Firmware tables do
