@@ -11,7 +11,7 @@ import re
 import subprocess
 import sys
 
-from bl33_layout import SIZE_GUIDANCE, CIX_2M_BL1, limits
+from bl33_layout import CIX_2M_BL1, REDUCE, check_fd, limits
 from debug_build_policy import fd_size
 
 OVERFLOW = re.compile(r"the required fv image size (0x[0-9a-f]+) exceeds the set fv image size (0x[0-9a-f]+)", re.I)
@@ -53,7 +53,8 @@ def required_size(output: str, current: int) -> int | None:
     return (needed + 0xFFF) & ~0xFFF
 
 
-def build(command: list[str], fdf: Path, target: str, workspace: Path, maximum: int) -> int:
+def build(command: list[str], fdf: Path, target: str, workspace: Path, maximum: int,
+          selected: dict | None = None) -> int:
     text = fdf.read_text()
     original_size = fd_size(text, target)
     # DEBUG retains all DEBUG code, but its fixed 4MiB padding is not a minimum
@@ -69,9 +70,11 @@ def build(command: list[str], fdf: Path, target: str, workspace: Path, maximum: 
     # single resize suffices. Each retry grows by at least one 4KiB block.
     for attempt in range(1, 9):
         if size > maximum:
+            if selected is not None:
+                check_fd(size, selected)
             raise ValueError(f"compressed BL33 needs an FD of at least 0x{size:x}; "
-                             f"the selected loader, RAM and flash permit only 0x{maximum:x}, before FIP overhead. "
-                             f"DEBUG_ALLOW_LARGE_IMAGE cannot override this limit. {SIZE_GUIDANCE}")
+                             f"the selected loader layout permits at most 0x{maximum:x} for the signed FIP "
+                             f"including certificates and headers. No larger allocation is available. {REDUCE}")
         args = list(command)
         if size != original_size:
             generated = root / f"{fdf.stem}-{size:x}.fdf"
@@ -123,7 +126,7 @@ def main() -> None:
         if args.cix_release:
             selected["output_bl1_sha256"] = CIX_2M_BL1
         sys.exit(build(command, fdf, args.target, Path(os.environ["WORKSPACE"]),
-                       limits(selected)["maximum_fd_size"]))
+                       limits(selected)["maximum_fd_size"], selected))
     except (ChainError, OSError, ValueError) as exc:
         parser.exit(2, f"[bl33-size] REJECTED: {exc}\n")
 
