@@ -125,10 +125,19 @@ def probe(driver: Path, edk2: Path, bios: Path) -> None:
     path = Path("esp.img")
     offset = disk(path)
     before = media_digest(path, offset)
+    # The packaged DebugLib constructor waits for PL011 TXFE before
+    # Ext4EntryPoint. QEMU virt maps UART2's Sky1 address into its second
+    # flash bank, which otherwise reads zero. Model only an idle TX FIFO
+    # in a disposable guest bank. No board storage or driver bytes change.
+    with open("uart-status.fd", "wb") as bank:
+        bank.truncate(64 * MIB)
+        bank.seek(0x040D0000 + 0x18 - 64 * MIB)
+        bank.write(struct.pack("<I", 0x90))  # TXFE, RXFE
     command = [
         "qemu-system-aarch64", "-machine", "virt", "-cpu", "cortex-a72",
         "-accel", "tcg", "-m", "256", "-bios", bios, "-nodefaults", "-nic", "none",
         "-display", "none", "-serial", "stdio", "-monitor", "none", "-no-reboot",
+        "-drive", "if=pflash,unit=1,file=uart-status.fd,format=raw",
         "-drive", "file=esp.img,if=none,format=raw,id=esp",
         "-device", "virtio-blk-pci,drive=esp",
     ]
