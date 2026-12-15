@@ -1,7 +1,7 @@
 # PCIe SMMUv3 qualification on Orion O6/O6N
 
-Keep translation and fault reporting enabled. Flashing, boot changes,
-reboots and stress tests require separate approval. Offline checks
+Keep translation and fault reporting enabled. Coordinate exclusive access
+before testing and preserve verified recovery entries. Offline checks
 cannot establish physical PCIe isolation or reliability.
 
 ## Verify the active route
@@ -72,7 +72,10 @@ sudo python3 scripts/diagnostics/diagnose_pcie_smmu.py --collect > before.json
 
 The command records topology, RIDs, effective IORT bytes, calculated
 RID mappings, groups/domain type, ATS/ASPM/L1SS/ACS configuration (`lspci -vv`),
-interrupts, boot identity and faults. Permission failures remain explicit.
+interrupts, boot identity and faults. It also records active ACPI root
+associations, table digests, BAR resources, logical ports, per-device disk
+counters and network interfaces. Keep captures private. Permission failures
+remain explicit.
 The optional drgn reader inspects kernel RAM for alias quirks,
 calculated alias walks, observed fwspec IDs, installed-master stream IDs,
 SMMU identity and STE words, including EATS. It recognises ARM64
@@ -93,6 +96,16 @@ python3 -m unittest discover -s scripts -p test_diagnose_pcie_smmu.py
 ```
 
 ## Staged hardware gate
+
+On stock O6 1.2.4 with Linux 7.2.15-cix and DSDT, ORIONO6, IORT and PPTT
+overrides, all five generic roots had physical nodes. No PRC did. In PCI0
+through PCI4 order the devices were SAS3008, Samsung 980, RTL8852BE and two
+RTL8126s. All five UEFI low BAR placements in the first MiB moved beyond
+the first two MiB. Three network port BARs initially used PCI addresses
+`0x1000`, `0x2000` and `0x3000`. All five bridge quirks ran. The HBA
+operated with I/O decode disabled. Later passive collection showed HBA
+and NVMe reads and traffic on one Ethernet port. These observations do
+not qualify PCI port transactions or the whole MMIO span.
 
 First record exact board/revision, switch and endpoint IDs/revisions/firmware,
 physical slots, firmware image hash and build receipt/payload pins, kernel

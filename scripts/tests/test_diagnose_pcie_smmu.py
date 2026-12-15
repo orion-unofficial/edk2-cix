@@ -151,7 +151,26 @@ class DecoderTests(unittest.TestCase):
             p = root / "sys/firmware/acpi/tables/IORT"
             p.parent.mkdir(parents=True)
             p.write_bytes(table())
+            acpi = root / "sys/bus/acpi/devices/PNP0A08:00"
+            acpi.mkdir(parents=True)
+            (acpi / "status").write_text("15\n")
+            (acpi / "path").write_text(r"\_SB_.PCI0")
+            bridge = root / "sys/devices/pci0000:c0"
+            endpoint = bridge / "0000:c1:00.0"
+            disk = endpoint / "block/sda"
+            disk.mkdir(parents=True)
+            (disk / "stat").write_text("4 0 32\n")
+            (endpoint / "resource").write_text("0x60200000 0x602fffff 0x200\n")
+            (acpi / "physical_node").symlink_to(bridge)
+            for relative, target in (("sys/block", disk), ("sys/bus/pci/devices", endpoint)):
+                parent = root / relative
+                parent.mkdir(parents=True)
+                (parent / target.name).symlink_to(target)
             result = collect(root)
+            self.assertEqual(result["acpi_roots"]["PNP0A08:00"]["physical"], ["pci0000:c0"])
+            self.assertEqual(result["devices"][0]["resource"], "0x60200000 0x602fffff 0x200")
+            self.assertEqual(result["devices"][0]["disk_stats"], {"sda": "4 0 32"})
+            self.assertIn("IORT", result["acpi_sha256"])
             self.assertTrue(result["iort"]["checksum_valid"])
             self.assertNotIn("dmesg", result)
             self.assertTrue(result["errors"])

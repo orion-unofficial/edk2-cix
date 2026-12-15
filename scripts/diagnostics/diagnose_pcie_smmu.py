@@ -169,7 +169,7 @@ def collect(root: Path) -> dict:
         if not BDF.fullmatch(path.name):
             continue
         rec = dict(bdf=path.name, rid=requester_id(path.name), sysfs_path=str(path.resolve()))
-        for attr in ("vendor", "device", "class", "revision", "enable", "power/runtime_status"):
+        for attr in ("vendor", "device", "class", "revision", "enable", "power/runtime_status", "resource"):
             rec[attr] = read(str(path.relative_to(root) / attr))
         for attr in ("driver", "iommu_group"):
             link = path / attr
@@ -177,6 +177,11 @@ def collect(root: Path) -> dict:
         group = path / "iommu_group"
         rec["group_members"] = sorted(p.name for p in (group / "devices").glob("*"))
         rec["group_type"] = read(str(path.relative_to(root) / "iommu_group/type")) if group.is_symlink() else None
+        rec["interfaces"] = sorted(p.name for p in (path / "net").glob("*"))
+        rec["disk_stats"] = {
+            disk.name: read(str(disk.relative_to(root) / "stat"))
+            for disk in (root / "sys/block").glob("*") if path.resolve() in disk.resolve().parents
+        }
         rec["dma_aliases"] = "unavailable via standard sysfs; collect kernel-state separately"
         devices.append(rec)
     result = dict(captured_at_utc=datetime.now(timezone.utc).isoformat(),
@@ -185,6 +190,24 @@ def collect(root: Path) -> dict:
                   interrupts=read("proc/interrupts"), errors=errors)
     result["firmware"] = {key: read(f"sys/class/dmi/id/{key}") for key in
                           ("board_name", "board_version", "bios_version", "bios_date")}
+    result["release"] = read("proc/sys/kernel/osrelease")
+    result["ioports"] = read("proc/ioports")
+    result["acpi_roots"] = {
+        dev.name: dict(path=read(str(dev.relative_to(root) / "path")),
+                       status=read(str(dev.relative_to(root) / "status")),
+                       physical=sorted(p.resolve().name for p in dev.glob("physical_node*") if p.is_symlink()))
+        for hid in ("PNP0A08", "CIXH2020") for dev in (root / "sys/bus/acpi/devices").glob(hid + ":*")
+    }
+    result["acpi_sha256"] = {}
+    for table in sorted((root / "sys/firmware/acpi/tables").glob("*")):
+        if table.name in ("DSDT", "IORT", "MCFG", "PPTT") or table.name.startswith("SSDT"):
+            try:
+                raw = table.read_bytes()
+                result["acpi_sha256"][table.name] = dict(
+                    id=raw[16:24].decode("ascii", "replace").strip(" \0"),
+                    sha256=hashlib.sha256(raw).hexdigest())
+            except OSError as exc:
+                errors.append(dict(path=str(table), error=str(exc)))
     try:
         raw = (root / "sys/firmware/acpi/tables/IORT").read_bytes()
         result["iort_raw_base64"] = base64.b64encode(raw).decode("ascii")
@@ -202,6 +225,10 @@ def collect(root: Path) -> dict:
         result["dmesg"] = command(["dmesg", "--color=never"])
         result["events"] = (decode_log(result["dmesg"]["stdout"])
                             if result["dmesg"].get("returncode") == 0 else None)
+        result["links"] = command(["ip", "-json", "-stats", "link", "show"])
+        result["block_devices"] = command(["lsblk", "--json", "-o", "NAME,TYPE,SIZE,TRAN,FSTYPE,MOUNTPOINTS"])
+    if read("proc/sys/kernel/random/boot_id") != result["boot_id"]:
+        raise ValueError("boot changed during collection")
     return result
 
 
