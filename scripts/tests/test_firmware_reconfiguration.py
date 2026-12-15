@@ -146,6 +146,7 @@ class FirmwareReconfigurationTests(unittest.TestCase):
             stale = output / "cix_flash_all.bin"
             for option, value, canonical in (("FIRMWARE_NETWORK", "NO-BoOt", "no-boot"),
                                              ("RTL8126_UNDI", "nO", "off"),
+                                             ("ENABLE_EXT4", "YES", "true"),
                                              ("X86_OPROM_EMULATOR", "1", "on")):
                 stale.write_bytes(b"previous")
                 _, changed = self.configure({option: value}, board)

@@ -47,6 +47,7 @@ class SourceWarningPolicyTests(unittest.TestCase):
                             script = recipe.replace("$(ARTEFACT_MODE)", mode).replace("$(UEFI_TARGET)", target)
                             has_selectors = "ORION_FIRMWARE_NETWORK=" in recipe
                             script = (script.replace("$(ORION_NET_DEFINE)", "NO_BOOT")
+                                      .replace("$(ORION_EXT4)", "true" if mode == "custom" else "false")
                                       .replace("$(ORION_UNDI_DEFINE)", "FALSE")
                                       .replace("$(call orion_x86_define,$*)", "TRUE"))
                             self.assertNotIn("$(", script)
@@ -56,6 +57,8 @@ class SourceWarningPolicyTests(unittest.TestCase):
                             self.assertEqual(result.returncode, 0, result.stderr)
                             arguments = result.stdout.splitlines()
                             self.assertEqual(arguments.count("-w"), int(mode == "custom"))
+                            for flag in ("EXT4_DRIVER_SUPPORT=TRUE", "EXT4_ENABLE=TRUE"):
+                                self.assertEqual(arguments.count(flag), int(mode == "custom" and "$(ORION_EXT4)" in recipe))
                             if has_selectors:
                                 for flag in ("ORION_FIRMWARE_NETWORK=NO_BOOT", "ORION_RTL8126_UNDI=FALSE",
                                              "ORION_X86_OPROM_EMULATOR=TRUE"):

@@ -114,7 +114,7 @@ def sha(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def bl33_payload(image: bytes) -> bytes:
+def signed_bl33(image: bytes) -> bytes:
     require(len(image) == FLASH_SIZE, "expected an 8 MiB complete flash image")
     extract_bl1(image, FULL_IMAGE)  # Check the header, table and entry bounds.
     header, = [h for h in FLASH_HEADERS if image[h:h + 4] == b"\xaa\x55\xaa\x55"]
@@ -123,8 +123,12 @@ def bl33_payload(image: bytes) -> bytes:
     slots = [(offset, size) for kind, offset, size, _ in entries if kind == 7]
     require(len(slots) == 1, "expected exactly one BL33 FIP")
     offset, size = slots[0]
+    return image[offset:offset + size]
+
+
+def bl33_payload(image: bytes) -> bytes:
     try:
-        bl33 = parse_fip(image[offset:offset + size]).get("nt-fw")
+        bl33 = parse_fip(signed_bl33(image)).get("nt-fw")
     except ChainError as exc:
         raise ReconstructionError(f"invalid BL33 FIP: {exc}") from exc
     require(bool(bl33), "BL33 FIP is missing nt-fw")
@@ -206,6 +210,19 @@ def arm64_executable(pe: bytes, name: str) -> None:
     for i in range(count):
         size, start = struct.unpack_from("<II", pe, table + i * 40 + 16)
         require(start + size <= len(pe), f"{name}: incomplete PE section")
+
+
+def ext4_driver(image: bytes, enabled: bool) -> bytes:
+    drivers = [(kind, data) for guid, kind, data in files(main_volume(bl33_payload(image)))
+               if guid == "75f2b676-d73b-45cb-b7c1-303c7f4e6fd6"]
+    require(len(drivers) == int(enabled), "Ext4Dxe count disagrees with ENABLE_EXT4")
+    if not enabled:
+        return b""
+    kind, data = drivers[0]
+    images = [pe for section, pe in sections(data) if section == 16]
+    require(kind == 7 and len(images) == 1, "expected one Ext4Dxe PE32 driver")
+    arm64_executable(images[0], "Ext4Dxe")
+    return images[0]
 
 
 def shell_ping_marker(pe: bytes) -> bool:

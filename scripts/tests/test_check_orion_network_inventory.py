@@ -105,6 +105,17 @@ class InventoryTests(unittest.TestCase):
         binaries.start()
         self.addCleanup(binaries.stop)
 
+    def test_ext4_driver_selection_matches_packaged_code(self):
+        guid = "75f2b676-d73b-45cb-b7c1-303c7f4e6fd6"
+        module = ffs(guid, 7, section(16, OTHER))
+        entries = list(profile().values())
+        self.assertEqual(inv.ext4_driver(flash(entries), False), b"")
+        self.assertEqual(inv.ext4_driver(flash(entries + [module]), True), OTHER)
+        for enabled, extra in [(False, [module]), (True, []), (True, [module, module]),
+                               (True, [ffs(guid, 7, section(16, b"not a driver"))])]:
+            with self.assertRaises(inv.ReconstructionError):
+                inv.ext4_driver(flash(entries + extra), enabled)
+
     def test_custom_defaults_and_independent_switches(self):
         for board in ("O6", "O6N"):
             result = inv.check(flash(profile(emulator=board == "O6").values()), board, "auto", "auto", "auto")

@@ -279,7 +279,7 @@ class PayloadTests(unittest.TestCase):
             self.inspect()
         (self.stage / "other" / FULL).unlink()
         for key, value in (("FIRMWARE_BOARD", "O6N"), ("ENABLE_FIRMWARE_FIXES", "false"),
-                           ("RTL8126_UNDI", "off"), ("FIRMWARE_TARGET", "DEBUG")):
+                           ("ENABLE_EXT4", "true"), ("RTL8126_UNDI", "off"), ("FIRMWARE_TARGET", "DEBUG")):
             with patch.dict(self.options, {key: value}), self.assertRaises(ReconstructionError):
                 self.inspect()
         self.write(self.raw / FULL, b"wrong")

@@ -128,6 +128,12 @@ def validate_release(repo: Path, problems: list[str], target: str = "") -> None:
     try:
         _branch, entry = release_entry(repo, selected or None)
         validate_sfh_selection(repo, entry, target, problems)
+        if env("ENABLE_EXT4").lower() in TRUE_TOKENS:
+            if target.endswith("build-all") or not entry.get("unofficial_delta"):
+                problems.append("ENABLE_EXT4=true requires one maintained custom Unofficial target")
+            elif show_file(repo, entry["source_ref"], "scripts/orion-options.mk", check=False) != (
+                    repo / "scripts/orion-options.mk").read_bytes():
+                problems.append("Selected checkpoint lacks ENABLE_EXT4 support")
         if any(env(key) not in ("", "auto") for key in ("FIRMWARE_NETWORK", "RTL8126_UNDI", "X86_OPROM_EMULATOR")):
             if target.endswith("build-all"):
                 problems.append("Use a single custom target for explicit network or Option ROM selections")
@@ -293,6 +299,7 @@ def validate_feature_relationships(repo: Path, problems: list[str]) -> None:
         "DEBUG_VERBOSE",
         "ENABLE_TF_A_FIXES",
         "ENABLE_FIRMWARE_FIXES",
+        "ENABLE_EXT4",
         "ENABLE_EXPERIMENTAL_UEFI_SETTINGS",
     )
     if artefact_mode != "custom":
@@ -305,6 +312,8 @@ def validate_feature_relationships(repo: Path, problems: list[str]) -> None:
             if env(name):
                 problems.append(f"{name} is only supported with ARTEFACT_MODE=custom")
 
+    if env("ENABLE_EXT4").lower() in TRUE_TOKENS and firmware_fixes not in TRUE_TOKENS:
+        problems.append("ENABLE_EXT4=true requires ENABLE_FIRMWARE_FIXES=true")
     if core_order and core_order != "cix" and firmware_fixes not in TRUE_TOKENS:
         problems.append(f"ENABLE_CORE_ORDER={core_order} requires ENABLE_FIRMWARE_FIXES=true")
     if env("ENABLE_TF_A_FIXES").lower() in TRUE_TOKENS and env("CIX_RELEASE").lower().removeprefix("v") not in {"1.2", "unofficial"}:
@@ -343,6 +352,7 @@ def validate() -> None:
     for name in (
         "FIRMWARE_VALIDATE_ON_BUILD",
         "ENABLE_FIRMWARE_FIXES",
+        "ENABLE_EXT4",
         "ENABLE_EXPERIMENTAL_UEFI_SETTINGS",
         "DEBUG_ON_UART3",
         "UART3_ENABLE",

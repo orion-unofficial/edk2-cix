@@ -38,6 +38,16 @@ class PrebootSelectionTests(unittest.TestCase):
             self.assertEqual(args["RTL8126_UNDI"], "off")
             self.assertEqual(args["X86_OPROM_EMULATOR"], "on")
 
+    def test_ext4_is_an_explicit_independent_selection(self):
+        self.assertEqual(self.probe()[1]["ENABLE_EXT4"], "false")
+        for option in ("TRUE", "yes", "1", "on"):
+            suffix, args = self.probe("ENABLE_FIRMWARE_FIXES=true", "ENABLE_EXT4=" + option, "FIRMWARE_NETWORK=off")
+            self.assertEqual(suffix, "+network_off+ext4")
+            self.assertEqual(args["ENABLE_EXT4"], "true")
+        for bad in ("auto", "", "read-write"):
+            self.assertIn("ENABLE_EXT4", self.probe("ENABLE_EXT4=" + bad, reject=True))
+        self.assertIn("custom", self.probe("ARTEFACT_MODE=upstream", "ENABLE_EXT4=true", reject=True))
+
     def test_reject_invalid_or_incompatible(self):
         self.assertIn("requires firmware networking",
                       self.probe("FIRMWARE_NETWORK=Off", "RTL8126_UNDI=yes", reject=True))
