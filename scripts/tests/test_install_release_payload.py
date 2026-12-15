@@ -2,16 +2,18 @@
 import json
 from pathlib import Path
 import shutil
-import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from build.install_release_payload import (FULL, OTA, OPTIONS, RECEIPT, REQUIRED, START,
                                            deliver, digest, inspect_stage, verify_staged_utilities)
-from reconstruction_common import ReconstructionError
+from reconstruction_common import ReconstructionError, show_file
 from tests.test_firmware_chain import SignedFirmwareFixture
 from validate_firmware_chain import check_outputs
+
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class PayloadTests(unittest.TestCase):
@@ -30,9 +32,8 @@ class PayloadTests(unittest.TestCase):
         self.options.update(FIRMWARE_BOARD="O6", FIRMWARE_TARGET="RELEASE",
                             ENABLE_FIRMWARE_FIXES="true", ARTEFACT_MODE="custom")
         self.write(self.wt / "VERSION", b"1.3.1\n")
-        self.write(self.wt / "scripts/firmware_layout.py", subprocess.check_output(
-            ["git", "show", "source/unofficial/1.3.1/edk2-stable202611:scripts/firmware_layout.py"],
-            cwd=Path(__file__).resolve().parents[2]))
+        self.write(self.wt / "scripts/firmware_layout.py", show_file(
+            ROOT, "source/unofficial/1.3.1/edk2-stable202611", "scripts/firmware_layout.py"))
 
     def write(self, path, content):
         path.parent.mkdir(exist_ok=True, parents=True)
@@ -47,7 +48,7 @@ class PayloadTests(unittest.TestCase):
         paths["tools/LoadOpRom.efi"] = base + "Emulator/X86EmulatorDxe/AArch64/LoadOpRom.efi"
         exported = {}
         for name, path in paths.items():
-            raw = subprocess.check_output(["git", "show", f"{ref}:{path}"], cwd=Path(__file__).resolve().parents[2])
+            raw = show_file(ROOT, ref, path)
             self.write(self.wt / path, raw)
             debug = int.from_bytes(raw[0xf10:0xf14], "little")
             self.assertEqual(int.from_bytes(raw[0xf14:0xf18], "little"), 28)
@@ -134,9 +135,8 @@ class PayloadTests(unittest.TestCase):
 
     def test_legacy_layout_does_not_need_modern_selector_flags(self):
         self.stage_build()
-        self.write(self.wt / "scripts/firmware_layout.py", subprocess.check_output(
-            ["git", "show", "source/unofficial/1.2.1/edk2-stable202208:scripts/firmware_layout.py"],
-            cwd=Path(__file__).resolve().parents[2]))
+        self.write(self.wt / "scripts/firmware_layout.py", show_file(
+            ROOT, "source/unofficial/1.2.1/edk2-stable202208", "scripts/firmware_layout.py"))
         self.options.update(STMM="vendor", SFH="vendor", ENABLE_TF_A_FIXES="false")
         self.assertEqual(self.inspect()[1], self.rel)
         self.options.update(SFH="source")
