@@ -31,13 +31,16 @@ class PciIoApertureTests(unittest.TestCase):
 #include <stdint.h>
 #define MAX_UINT64 UINT64_MAX
 #define FixedPcdGetBool(token) fixes
+#define EFI_PCI_ATTRIBUTE_VGA_MEMORY 8
 struct aperture { uint64_t IoBase, IoSize; };
-struct bridge { struct { uint64_t Base, Limit; } Io; };
+struct bridge { uint64_t Supports, Attributes; struct { uint64_t Base, Limit; } Io; };
 
 static bool matches(struct aperture *Appeture, bool fixes, uint64_t base, uint64_t limit)
 {
-    struct bridge value, *Bridge = &value;
+    struct bridge value = { .Supports = 15, .Attributes = 15 }, *Bridge = &value;
 ''' + block[0] + r'''
+    assert(Bridge->Supports == (base > limit ? 8 : 15));
+    assert(Bridge->Attributes == Bridge->Supports);
     return Bridge->Io.Base == base && Bridge->Io.Limit == limit;
 }
 

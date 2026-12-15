@@ -60,6 +60,44 @@ firmware producers and compares the CPU tables. For signed-image checks add
 the default translated IORT. Setup-dependent alternatives, NVS addresses,
 hardware presence and early memory ownership require separate checks.
 
+### PCIe resource ownership
+
+With firmware fixes enabled, the generic roots use the full low memory
+windows in the retained DXE outbound table. The platform library gives
+each root zero port space and the same bounds for ordinary and
+prefetchable memory. These share GCD space. The vendor fallback of
+`0..0xffff` explains how UEFI could assign low port BARs without a
+proven transaction route. The early device map covers the full low
+windows. ECAM ends below them. No separate generic message consumer
+or prefix reservation was identified.
+
+[HeyMeco patch 0009](https://github.com/HeyMeco/edk2-cix-sky1/commit/166f3e46fce57ee35fbe84bb9b506ea347187084)
+documents a skipped bridge when a port BAR cannot be allocated. The
+CIX allocator here suppresses requests for unroutable port BARs before
+resource submission, retaining their metadata. A memory grant can make
+a mixed device eligible. A port-only device cannot qualify as a device
+with no BARs. Firmware rejects port access and attempts to enable port
+decode. The legacy failure paths for genuine resource exhaustion still
+apply. Check the actual grants and registered children even when the
+allocator reports success.
+
+Keep the Cadence model separate. Its driver programs outbound regions
+and consumes the message and identity I/O prefix. PRC0 inherits an end
+of `0x6fffffff`. That narrower policy has no equivalent in the generic
+x8 recipe. PRC2–4 also describe 48 buses each where generic MCFG
+describes 32. Preserve these differences until the alternate driver's
+ECAM and outbound behaviour have been qualified together.
+
+Use `--legacy-native` with earlier fixes-enabled FV extractions and
+`--legacy-o6` for the older O6 1.2 full replacement. Neither applies to
+the new memory-only descriptions. Supplemental upgrades inherit the
+native roots. Run `python3 -m unittest discover -s scripts -p test_pci_mmio_allocator.py`
+to exercise both CIX allocation paths and the host driver's address scan.
+The test simulates GCD grants and device responses. It cannot establish
+PXE, successful device transactions or physical aperture coverage.
+
+### CPU tables
+
 The generated FAST_CHANNEL CPU SSDT uses CNTFRQ and each SCMI domain's
 sustained kHz/performance ratio for reference performance. Invalid input
 withholds that domain's `_CPC`. The PCC path retains its register descriptors.
