@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -40,6 +41,158 @@ class CustomAslFlagsTests(unittest.TestCase):
         for objects, ref in inputs.items():
             yield ref, tuple(blobs[obj] for obj in objects)
 
+    def test_dma_supplier_domains(self):
+        inc = 'src/edk2-platforms/Silicon/CIX/Sky1/Include/Protocol/'
+        paths = (SOC_TABLES + 'Dsdt-Dma.asl', SOC_TABLES + 'Dsdt-Audss.asl',
+                 inc + 'ClockId.h', inc + 'sky1-audss.h')
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, 'Protocol').mkdir()
+            for ref, (dma, audio, scmi, audss) in self.asl_source_inputs(paths):
+                Path(tmp, 'Protocol/sky1-audss.h').write_bytes(audss)
+                for fixes in (True, False):
+                    with self.subTest(ref=ref, fixes=fixes):
+                        flags = ['-DENABLE_FIRMWARE_FIXES'] if fixes else []
+                        cmd = ['cc', '-E', '-P', '-x', 'c', '-I', tmp, *flags, '-']
+                        d, a = [re.sub(rb'\s+', b'', subprocess.check_output(cmd, input=scmi + b'\n' + src))
+                                for src in (dma, audio)]
+                        self.assertIn(rb'Name(CLKT,Package(){Package(){239,"",\_SB.DMA0},})', d)
+                        name = b'axiclk' if fixes else b''
+                        self.assertEqual(a.count(b'Package(){9,"' + name + rb'",\_SB.DMA1}'), 1)
+                        for key in (b'dma-channels', b'dma-requests'):
+                            self.assertEqual(d.count(key), 0 if fixes else 2)
+                        self.assertEqual(b'arm,ram-map' in d, not fixes)
+                        self.assertEqual(b'Name(_DMA,' in d, fixes)
+                        self.assertIn(b'arm,reg-map', d)
+                        self.assertIn(rb'"arm,remote-ctrl",\_SB.ACRU', d)
+
+    @unittest.skipUnless(shutil.which('iasl') and shutil.which('acpiexec'), 'requires ACPICA iasl and acpiexec')
+    def test_linlon_presence_masks(self):
+        paths = (SOC_TABLES + 'Dsdt-Dpu.asl', HEADER,
+                 'src/edk2-platforms/Platform/CIX/Sky1/Include/AcpiRamVariable.h')
+        head = """DefinitionBlock ("", "DSDT", 2, "CIXTEK", "LINLON", 1) {
+        Scope (_SB) {
+          Name (MASK, Zero)
+          Method (GETV, 1) { Return ((MASK >> (Arg0 - 0x23)) & One) }
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            for ref, (dpu, graph, nvs) in self.asl_source_inputs(paths):
+                Path(tmp, 'AcpiGraph.h').write_bytes(graph)
+                offsets = re.findall(rb'(?m)^#define ARV_DPU_0\d_SUPPORT_OFFSET.*', nvs)
+                self.assertEqual(len(offsets), 5, ref)
+                text = subprocess.check_output(['cc', '-E', '-P', '-x', 'c', '-I', tmp,
+                                                '-DENABLE_FIRMWARE_FIXES', '-'],
+                                               input=b'\n'.join(offsets + [dpu])).decode()
+                parts = re.split(r'(?m)^Device \((\w+)\)', text)
+                devices = dict(zip(parts[1::2], parts[2::2], strict=True))
+                body = 'Device (LNCL)' + devices['LNCL']
+                self.assertIn(','.join(rf'\\_SB.DPU{i}' for i in range(5)), body)
+                for i in range(5):
+                    status = devices[f'DPU{i}'].split('Name (_CCA')[0]
+                    body += f'Device (DPU{i})' + status + '}\n'
+                Path(tmp, 'lncl.asl').write_text(head + body + '\n}}\n')
+                subprocess.run(['iasl', '-we', 'lncl.asl'], cwd=tmp, stdout=subprocess.PIPE, check=True)
+                commands, expected = [], []
+                for mask in range(32):
+                    commands += [f'set N _SB.MASK 0x{mask:X}', 'execute _SB.LNCL._STA']
+                    commands.extend(f'execute _SB.DPU{i}._STA' for i in range(5))
+                    expected += [11 if mask else 0] + [15 if mask & (1 << i) else 0 for i in range(5)]
+                out = subprocess.check_output(['acpiexec', '-di', '-dt', 'lncl.aml'], cwd=tmp,
+                                              input='\n'.join(commands + ['quit', '']), text=True,
+                                              stderr=subprocess.STDOUT, timeout=20)
+                self.assertEqual([int(v, 16) for v in re.findall(r'\[Integer\] = (\w+)', out)], expected, ref)
+
+    def thermal_sources(self):
+        silicon = 'src/edk2-platforms/Silicon/CIX/Sky1/Include/'
+        boards = ('O6', 'O6N')
+        paths = (SOC_TABLES + 'Dsdt.asl', SOC_TABLES + 'Dsdt-Thermal.asl',
+                 silicon + 'MemoryMap.h', silicon + 'AcpiScmi.h',
+                 *(BOARD_CONFIG.format(board=board) for board in boards))
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, 'Include').mkdir()
+            for ref, (parent, table, memory, scmi, *configs) in self.asl_source_inputs(paths):
+                self.assertRegex(parent, rb'(?s)#include "LinuxAcpiConfig.h".*include\("Dsdt-Thermal.asl"\)')
+                Path(tmp, 'Include/AcpiScmi.h').write_bytes(scmi)
+                for board, config in zip(boards, configs, strict=True):
+                    for fixes in (False, True):
+                        flags = ['-DENABLE_FIRMWARE_FIXES=1'] if fixes else []
+                        asl = subprocess.check_output(['cc', '-E', '-P', '-x', 'c', '-I', tmp, *flags, '-'],
+                                                      input=b'\n'.join((memory, config, table)))
+                        yield ref, board, fixes, asl.decode()
+
+    def test_thermal_sensor_ownership(self):
+        for ref, board, fixes, asl in self.thermal_sources():
+            with self.subTest(ref=ref, board=board, fixes=fixes):
+                expected = dict(TZB0=11, TZB1=9, TZM0=10, TZM1=8, TZGT=13)
+                if fixes:
+                    expected.update(TZVP=0, TZGB=1, TZGP=2, TZBR=3, TZD0=4, TZD1=5, TZCI=6, TZNP=7, TZTR=12)
+                    if board == 'O6':
+                        expected.update(TZN0=14, TZN1=15)
+                parts = re.split(r'ThermalZone\s*\((\w+)\)', asl)
+                self.assertCountEqual(parts[1::2], expected.keys())
+                for zone, body in zip(parts[1::2], parts[2::2]):
+                    self.assertEqual(re.findall(r'\\_SB\.PMMX\.SENG\((\d+),\s*0\)', body),
+                                     [str(expected[zone])], zone)
+                    self.assertRegex(body, r'Return\s*\((Ones|0xFFFFFFFFFFFFFFFF)\)')
+                    if zone in ('TZN0', 'TZN1'):
+                        self.assertIn('Local1 = 3', body)
+                        self.assertIn('While ((Local0 == Zero) && (Local1 > Zero))', body)
+                        self.assertIn('Local1--', body)
+                        self.assertIn('If (Local0 == Zero) { Return (Ones) }', body)
+
+    @unittest.skipUnless(shutil.which('iasl') and shutil.which('acpiexec'), 'requires ACPICA iasl and acpiexec')
+    def test_thermal_aml_readings(self):
+        # Compile the actual producers. Model only the dependencies of this
+        # isolated scope, including SENG's four-byte transport error response.
+        head = """DefinitionBlock ("", "DSDT", 2, "CIXTEK", "THERMAL", 1) {
+        Scope (_SB) {
+          Device (GPU) { Name (_HID, "CIXH5000") }
+          Device (PMMX) {
+            Name (_HID, "TEST0001")
+            Method (SFMD, 1) { Return (Arg0) }
+            Name (CNT0, Zero)
+            Name (ERR0, Zero)
+            Name (ZRCT, Zero)
+            Method (SENG, 2, Serialized) {
+              CNT0++
+              If (Arg1 || Arg0 > 15) { Return (Buffer (4) {2}) }
+              If (CNT0 <= ZRCT) { Return (Buffer (12) {}) }
+              If (ERR0) { Return (Buffer (4) {11}) }
+              Return (Buffer (12) {0,0,0,0,25})
+            }
+          }
+        """
+        seen = set()
+        with tempfile.TemporaryDirectory() as tmp:
+            for ref, board, fixes, asl in self.thermal_sources():
+                if not fixes or asl in seen:
+                    continue
+                seen.add(asl)
+                with self.subTest(ref=ref, board=board):
+                    Path(tmp, 'test.asl').write_text(head + asl + '\n}}\n')
+                    compiled = subprocess.run(['iasl', '-we', 'test.asl'], cwd=tmp,
+                                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                    self.assertEqual(compiled.returncode, 0, compiled.stdout)
+                    commands, expected = [], []
+                    failed = (1 << 64) - 1
+                    for zone in re.findall(r'ThermalZone\s*\((\w+)\)', asl):
+                        cases = [(0, 0, 2982, 1), (0, 1, failed, 1)]
+                        if zone in ('TZN0', 'TZN1'):
+                            cases += [(3, 0, 2982, 4), (4, 0, failed, 4), (1, 1, failed, 2)]
+                        else:
+                            cases.append((1, 0, 2732, 1))
+                        for zeros, error, result, count in cases:
+                            commands += ['set N _SB.PMMX.CNT0 0', f'set N _SB.PMMX.ZRCT {zeros}',
+                                         f'set N _SB.PMMX.ERR0 {error}', f'execute _SB.{zone}._TMP',
+                                         'execute _SB.PMMX.CNT0']
+                            expected.extend((result, count))
+                    output = subprocess.check_output(['acpiexec', '-di', '-dt', 'test.aml'], cwd=tmp,
+                                                     input='\n'.join(commands + ['quit', '']), text=True,
+                                                     stderr=subprocess.STDOUT, timeout=20)
+                    self.assertNotRegex(output, 'ACPI Error|ACPI Warning|failed with status')
+                    self.assertEqual([int(x, 16) for x in re.findall(r'\[Integer\] = ([0-9A-Fa-f]+)', output)],
+                                     expected)
+        self.assertTrue(seen)
+
     def test_gpu_coherency_follows_firmware_fixes(self):
         paths = (SOC_TABLES + 'Dsdt.asl', SOC_TABLES + 'Dsdt-GPU.asl')
         for ref, (parent, table) in self.asl_source_inputs(paths):
@@ -70,6 +223,9 @@ class CustomAslFlagsTests(unittest.TestCase):
                             asl = subprocess.run(['cc', '-E', '-P', '-x', 'c', '-I', tmp, *flags, '-'],
                                                  input=b'\n'.join((memory, config, table)),
                                                  capture_output=True, check=True).stdout.decode()
+                            present = fixes or '/1.2.' not in ref
+                            self.assertEqual(asl.count('Device (LNCL)'), int(present))
+                            self.assertEqual(asl.count('"cix,linlon-dpu-slave"'), 5 if present else 0)
                             self.check_trilin_ports(asl, fixes, panel=board == 'O6' or not fixes)
 
     def check_trilin_ports(self, asl, fixes, panel):
@@ -153,7 +309,7 @@ class CustomAslFlagsTests(unittest.TestCase):
                          'no kernel ACPI source snapshot selected')
     def test_kernel_profile_contracts_match_native_scope(self):
         root = Path(os.environ['KERNEL_ACPI_PROFILE_ROOT'])
-        profile_paths = ['o6/1.2', 'o6/1.3', 'o6n/1.2']
+        profile_paths = ['o6/1.2', 'o6/1.3', 'o6n/1.2', 'o6n/1.3']
         replacements = sorted(str(p.parent.parent.relative_to(root))
                               for p in root.glob('*/*/dsdt/DSDT.asl'))
         self.assertEqual(replacements, profile_paths)

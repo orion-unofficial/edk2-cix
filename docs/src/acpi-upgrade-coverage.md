@@ -34,7 +34,10 @@ namespaces, including a fixes-disabled O6 1.3.3 table with an inactive
 `DSUP` object. Full profiles have additional topology and firmware memory
 checks. Older builds can lack part or all of this protection. The
 1.2 full profiles can replace PPTT and optionally IORT, and can supply
-MPAM on supported 7.x configurations. The O6N 1.3 profile uses supplements.
+MPAM on supported 7.x configurations. Those kernels use supplements
+on O6N 1.3. Newer packages may also provide a guarded full profile and
+independently admit CPU tables on both families. Verify the active tables
+before attributing behavior to a particular profile.
 
 ## Check which tables Linux used
 
@@ -65,11 +68,16 @@ reporting a missing device or comparing configurations.
   IORT; a replacement table can override it.
 - **CPU and management.** Describes shared and private caches in PPTT, aligns
   CPU and SCMI domains, adds applicable DSU PMU and MPAM descriptions, and
-  corrects thermal data. Maintained CIX kernels have separate patches for
+  corrects thermal data. Both boards expose the shared SoC zones. Only O6
+  exposes `TZN0` and `TZN1` (SCMI 14 and 15). Their physical placement is
+  unconfirmed. A failed reading returns all ones and needs kernel handling. Maintained CIX kernels have separate patches for
   cross-level CPU cache sharing. Linux 7.4 also needs a compatible driver
   for the CIX legacy SCMI mailbox and performance-device discovery.
 - **Audio and display.** Corrects DMA1 clock and address descriptions, DSP
   mailbox resources, active endpoints and selected display metadata.
+  SCMI supplies DMA0 clock 239. AUDSS supplies DMA1 `axiclk` 9. DMA1
+  requires a consumer supporting standard `_DMA` ranges. The Linlon cluster
+  is present when at least one of its five DPU paths is enabled.
   O6N omits the internal eDP panel and backlight description and retains
   its DP02 route. Fixes-enabled 1.2 firmware reserves the complete 34 MiB HiFi5/audio
   aperture. The 1.3 family retains the vendor 50 MiB audio reservation.
