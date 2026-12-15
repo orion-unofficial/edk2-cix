@@ -220,6 +220,48 @@ SpiNorRead (
 }
 
 /**
+  Busy clear can also mean that the flash ignored the command. Verify the
+  changed range before updating the RAM copy or committing an FV signature.
+  Keep the readback separate from the block being merged in ShadowBuffer.
+**/
+STATIC
+EFI_STATUS
+VerifyFlash (
+  IN UINTN        Address,
+  IN UINT32       Length,
+  IN CONST UINT8  *Expected OPTIONAL
+  )
+{
+  EFI_STATUS  Status;
+  UINT8       Page[NOR_PAGE_SIZE];
+  UINT32      Chunk;
+  UINT32      Index;
+
+  while (Length != 0) {
+    Chunk  = MIN (Length, sizeof (Page));
+    Status = SpiNorRead (Address, Chunk, Page);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
+    for (Index = 0; Index < Chunk; Index++) {
+      if (Page[Index] != ((Expected == NULL) ? MAX_UINT8 : Expected[Index])) {
+        return EFI_DEVICE_ERROR;
+      }
+    }
+
+    if (Expected != NULL) {
+      Expected += Chunk;
+    }
+
+    Address += Chunk;
+    Length  -= Chunk;
+  }
+
+  return EFI_SUCCESS;
+}
+
+/**
   Program, page by page.  The range must be erased, or only clear bits.
 **/
 EFI_STATUS
@@ -245,6 +287,10 @@ SpiNorWrite (
 
     if (!EFI_ERROR (Status)) {
       Status = SpiNorWaitReady ();
+    }
+
+    if (!EFI_ERROR (Status)) {
+      Status = VerifyFlash (Address, Chunk, Buffer);
     }
 
     if (EFI_ERROR (Status)) {
@@ -287,6 +333,10 @@ SpiNorErase (
 
     if (!EFI_ERROR (Status)) {
       Status = SpiNorWaitReady ();
+    }
+
+    if (!EFI_ERROR (Status)) {
+      Status = VerifyFlash (Address, NOR_BLOCK_SIZE, NULL);
     }
 
     if (EFI_ERROR (Status)) {
