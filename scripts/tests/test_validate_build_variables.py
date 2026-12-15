@@ -86,10 +86,12 @@ class ValidateBuildVariableTests(unittest.TestCase):
             validate_feature_relationships(REPO_ROOT, problems)
             return problems
 
-    def test_ext4_requires_custom_fixes(self):
-        self.assertIn("ENABLE_EXT4=true requires ENABLE_FIRMWARE_FIXES=true", self.problems_for(ENABLE_EXT4="true"))
-        self.assertEqual(self.problems_for(ENABLE_EXT4="true", ENABLE_FIRMWARE_FIXES="true"), [])
-        self.assertTrue(self.problems_for(ENABLE_EXT4="true", ENABLE_FIRMWARE_FIXES="true", ARTEFACT_MODE="upstream"))
+    def test_ext4_is_independent_and_custom_only(self):
+        for fixes in ("", "false", "true"):
+            options = dict(ENABLE_EXT4="true", ENABLE_FIRMWARE_FIXES=fixes)
+            self.assertEqual(self.problems_for(**options), [])
+            self.assertIn("ENABLE_EXT4 is only supported with ARTEFACT_MODE=custom",
+                          self.problems_for(**options, ARTEFACT_MODE="upstream"))
 
     def test_upstream_mode_accepts_explicit_false_custom_booleans(self) -> None:
         problems = self.problems_for(

@@ -312,8 +312,6 @@ def validate_feature_relationships(repo: Path, problems: list[str]) -> None:
             if env(name):
                 problems.append(f"{name} is only supported with ARTEFACT_MODE=custom")
 
-    if env("ENABLE_EXT4").lower() in TRUE_TOKENS and firmware_fixes not in TRUE_TOKENS:
-        problems.append("ENABLE_EXT4=true requires ENABLE_FIRMWARE_FIXES=true")
     if core_order and core_order != "cix" and firmware_fixes not in TRUE_TOKENS:
         problems.append(f"ENABLE_CORE_ORDER={core_order} requires ENABLE_FIRMWARE_FIXES=true")
     if env("ENABLE_TF_A_FIXES").lower() in TRUE_TOKENS and env("CIX_RELEASE").lower().removeprefix("v") not in {"1.2", "unofficial"}:

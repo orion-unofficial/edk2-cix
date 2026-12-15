@@ -126,8 +126,7 @@ def inspect_stage(worktree, stage, options, report):
             leaf += f"+{name}_{options[key]}"
     require(options["ENABLE_EXT4"] in ("", "true", "false"), "expected canonical ENABLE_EXT4 selection")
     if options["ENABLE_EXT4"] == "true":
-        require(custom and options["ENABLE_FIRMWARE_FIXES"].lower() in {"true", "1", "yes", "on"},
-                "ext4 requires custom firmware fixes")
+        require(custom, "ext4 requires a custom build")
         leaf += "+ext4"
     require(rel == prefix / leaf, f"wrong board, version or options: expected {prefix / leaf}, found {rel}")
     if options["ENABLE_EXT4"] == "true":

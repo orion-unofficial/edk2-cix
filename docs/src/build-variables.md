@@ -24,7 +24,7 @@ Keep the same arguments when producing a staged directory or archive.
 | `ENABLE_EXPERIMENTAL_UEFI_SETTINGS` | Off. Exposes additional [Setup controls](platform-settings.md) in custom O6/O6N builds. Some controls also require firmware fixes. |
 | `ENABLE_CORE_ORDER` | Unset preserves the vendor order (`cix`). With firmware fixes, `performance` orders the actual boot CPU first, then prefers the A720 pairs before the A520 cores in ACPI enumeration. Hardware IDs and ACPI processor UIDs remain stable. Linux assigns logical CPU0 to the boot CPU. |
 | `O6_SMBIOS_ASSET_TAG=<text>` | Unset. In a custom O6 build, supplies a common SMBIOS asset tag. The separate `O6_SMBIOS_BASEBOARD_ASSET_TAG` and `O6_SMBIOS_CHASSIS_ASSET_TAG` can override it for SMBIOS Types 2 and 3. |
-| `ENABLE_EXT4` | Off. With `ENABLE_FIRMWARE_FIXES=true`, add read-only Ext4Dxe to one custom target. |
+| `ENABLE_EXT4` | Off. Add read-only Ext4Dxe to one custom target with either firmware fixes setting. Exact vendor replay requires it off. |
 | `FIRMWARE_NETWORK` | `auto` follows the board defaults. `on` includes the stack and network boot, `no-boot` keeps the stack without built-in PXE and HTTP boot, and `off` omits the stack and onboard UNDI. |
 | `RTL8126_UNDI` | `auto` follows networking. `on` requires the network stack. The driver supports RTL8125 and RTL8126. |
 | `X86_OPROM_EMULATOR` | `auto` includes the x64 UEFI Option ROM emulator on O6 and omits it on O6N. Automatic dispatch also depends on the applicable Setup policy. |
@@ -37,7 +37,7 @@ no qualified Wake-on-LAN setting for wake from shutdown.
 ### Optional ext4 boot media
 
 ```sh
-make build RELEASE=edk2-202611/radxa-1.3.3/unofficial FIRMWARE_BOARD=O6 ENABLE_FIRMWARE_FIXES=true ENABLE_EXT4=true
+make build RELEASE=edk2-202611/radxa-1.3.3/unofficial FIRMWARE_BOARD=O6 ENABLE_FIRMWARE_FIXES=false ENABLE_EXT4=true
 ```
 
 Use the same options for staging or installation. Look for `+ext4` in the

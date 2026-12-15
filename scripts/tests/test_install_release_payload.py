@@ -100,6 +100,20 @@ class PayloadTests(unittest.TestCase):
     def inspect(self):
         return inspect_stage(self.wt, self.stage, self.options, self.report)
 
+    def test_ext4_without_fixes_has_a_distinct_leaf_and_checks_the_driver(self):
+        self.options.update(ENABLE_EXT4="true", ENABLE_FIRMWARE_FIXES="false")
+        self.rel = self.rel.parent.with_name("custom+ext4")
+        self.source = self.stage / self.rel
+        self.stage_build()
+        with patch("ci.check_orion_network_inventory.ext4_driver") as verify:
+            source, rel, _, _ = self.inspect()
+            self.assertEqual((source, rel), (self.source, self.rel))
+            verify.assert_called_once_with((source / FULL).read_bytes(), True)
+        with self.assertRaises(ReconstructionError):
+            self.inspect()  # The fixture has no filesystem driver.
+        with patch.dict(self.options, ENABLE_EXT4="false"), self.assertRaises(ReconstructionError):
+            self.inspect()
+
     def test_full_only_does_not_borrow_old_ota_or_select_other_board(self):
         old = self.wt / "dist/firmware/edk2/radxa/orion-o6n/1.3.1"
         for name in (FULL, OTA):

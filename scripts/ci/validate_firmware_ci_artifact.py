@@ -252,7 +252,9 @@ def validate_install(root: Path, report: dict, source: dict, board: str, version
         require(data.get("offline_only", False) is full_only and data["options"].get("DEBUG_ALLOW_LARGE_IMAGE") == "1",
                 "missing offline DEBUG layout consent")
     if fixes:
-        relative /= "fixes+ext4" if ext4 else "fixes"
+        relative /= "fixes"
+    if ext4:
+        relative = relative.with_name(relative.name + "+ext4")
     require(data["options"].get("ENABLE_EXT4", "") in ({"true"} if ext4 else {"", "false"}),
             "installed ext4 selection differs from the requested build")
     if full_only:
@@ -409,7 +411,6 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     else:
         require(undi == emulator == "auto", "explicit driver selections require a network policy")
     if ext4:
-        require(fixes, "ext4 requires firmware fixes")
         mode += "+ext4"
         selectors = {**(selectors or {}), "EXT4_DRIVER_SUPPORT": "TRUE", "EXT4_ENABLE": "TRUE"}
     expected_parent = output / release / mode / board

@@ -157,6 +157,21 @@ class FirmwareReconfigurationTests(unittest.TestCase):
                 self.assertFalse(stale.exists())
                 self.assertEqual(initial, restored)
 
+    def test_ext4_does_not_select_other_corrections(self):
+        for fixes in ("false", "true"):
+            settings = {"ENABLE_FIRMWARE_FIXES": fixes}
+            output, control = self.configure(settings)
+            self.assertEqual(control["ENABLE_FIRMWARE_FIXES"], fixes.upper())
+            stale = output / "cix_flash_all.bin"
+            stale.write_bytes(b"control")
+            _, selected = self.configure(settings | {"ENABLE_EXT4": "true"})
+            self.assertFalse(stale.exists())
+            self.assertEqual(selected, control | {"ENABLE_EXT4": "true"})
+            stale.write_bytes(b"ext4")
+            _, restored = self.configure(settings | {"ENABLE_EXT4": "false"})
+            self.assertFalse(stale.exists())
+            self.assertEqual(restored, control)
+
     def test_custom_payload_metadata_changes_invalidate_cached_images(self):
         for key, value in (("MEM_CFG_MEMFREQ", "2750"), ("SOURCE_DATE_EPOCH", "1700000000"),
                            ("PM_CONFIG_SOURCE_DATE_EPOCH", "1700000001")):

@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
       ext4_qualification:
-        description: Pair both staged fixes-enabled 1.3.3/202611 RELEASE rows with read-only ext4
+        description: Pair both boards and fixes settings on staged 1.3.3/202611 RELEASE with read-only ext4
         required: false
         type: boolean
         default: false
@@ -127,8 +127,10 @@ jobs:
             [[ "$PREBOOT_QUALIFICATION" != true && "$SFH_QUALIFICATION" != true && "$SOURCE_QUALITY_ONLY" != true ]]
             test -z "$SECURE_WORLD_CASES"
             for board in O6 O6N; do
-              key="edk2-202611_radxa-1.3.3_unofficial-$board-fixes-true-settings-false"
-              jq -e --arg key "$key" '[.include[] | select(.key == $key)] | length == 1' <<< "$builds"
+              for fixes in false true; do
+                key="edk2-202611_radxa-1.3.3_unofficial-$board-fixes-$fixes-settings-false"
+                jq -e --arg key "$key" '[.include[] | select(.key == $key)] | length == 1' <<< "$builds"
+              done
             done
           fi
           controls="$(PYTHONPATH=scripts python3 - <<'PY'
@@ -638,10 +640,11 @@ jobs:
         if: >-
           ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'qualification/orion-160-') &&
               matrix.release == 'edk2-202611/radxa-1.3.3/unofficial' &&
-              matrix.firmware_fixes && !matrix.experimental && inputs.ext4_qualification }}
+              !matrix.experimental && inputs.ext4_qualification }}
         env:
           RELEASE: ${{ matrix.release }}
           FIRMWARE_BOARD: ${{ matrix.board }}
+          ENABLE_FIRMWARE_FIXES: ${{ matrix.firmware_fixes }}
           EDK2_CIX_WORKTREE_NAMESPACE: ${{ matrix.key }}-ext4
         shell: bash
         run: |
@@ -652,10 +655,11 @@ jobs:
           mkdir -p "$evidence"
           make install CI_FIRMWARE_EVIDENCE=1 INSTALL_ROOT="$media" BUILD_DIST_ROOT="$output" \
             RELEASE="$RELEASE" ARTEFACT_MODE=custom FIRMWARE_BOARD="$FIRMWARE_BOARD" \
-            FIRMWARE_DISTRO=trixie ENABLE_FIRMWARE_FIXES=true ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
+            FIRMWARE_DISTRO=trixie ENABLE_FIRMWARE_FIXES="$ENABLE_FIRMWARE_FIXES" \
+            ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
             ENABLE_EXT4=true FIRMWARE_TARGET=RELEASE ENABLE_CORE_ORDER=cix DEBUG_VERBOSE=false CIX_RELEASE=
           python3 scripts/ci/validate_firmware_ci_artifact.py --output "$output/build" \
-            --release "$RELEASE" --board "$FIRMWARE_BOARD" --fixes true --experimental false \
+            --release "$RELEASE" --board "$FIRMWARE_BOARD" --fixes "$ENABLE_FIRMWARE_FIXES" --experimental false \
             --installed "$media" --ext4 | tee "$evidence/firmware-ext4.json"
           cp "$(find "$media" -name payload-manifest.json)" "$evidence/ext4-manifest.json"
           sudo apt-get -o APT::Update::Error-Mode=any update
