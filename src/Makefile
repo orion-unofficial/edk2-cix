@@ -438,7 +438,7 @@ CUSTOM_EDK2_BUILD_INPUTS := $(if $(filter custom,$(ARTEFACT_MODE)),$(CUSTOM_RELE
 	$(if $(filter custom,$(ARTEFACT_MODE)),$(ACTIVE_EXPERIMENTAL_UEFI_SETTINGS_OVERLAY_SOURCES) $(CUSTOM_EDK2_OVERLAY_SOURCES) $(MICROSOFT_SECURE_BOOT_PAYLOADS))
 CUSTOM_EDK2_BUILD_INPUTS += $(if $(filter custom,$(ARTEFACT_MODE)), \
 	$(REPO_ROOT)/scripts/orion-options.mk \
-	$(if $(filter true,$(ORION_EXT4)),$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Features/Ext4Pkg/Ext4Dxe/* edk2-platforms/Features/Ext4Pkg/*.inc edk2/RedfishPkg/Library/BaseUcs2Utf8Lib/*)) \
+	$(if $(filter true,$(ORION_EXT4)),$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Features/Ext4Pkg/*.inc $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Features/Ext4Pkg/Ext4Dxe/* edk2-platforms/Features/Ext4Pkg/*.inc edk2/RedfishPkg/Library/BaseUcs2Utf8Lib/*)) \
 	edk2-platforms/Silicon/CIX/Sky1/CixPkg.dec \
 	edk2-platforms/Silicon/CIX/Sky1/Include/OrionX86OpRomSetup.h \
 	$(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/CIX/Sky1/Drivers/Pci/PciBusDxe/OrionPciOptionRomSupport.c \
