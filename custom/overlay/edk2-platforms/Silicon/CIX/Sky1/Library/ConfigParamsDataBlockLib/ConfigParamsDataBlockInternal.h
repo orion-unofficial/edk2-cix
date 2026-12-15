@@ -1,1 +1,0 @@
-../../../../../../../../src/edk2-platforms/Silicon/CIX/Sky1/Library/ConfigParamsDataBlockLib/ConfigParamsDataBlockInternal.h
