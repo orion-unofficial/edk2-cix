@@ -45,10 +45,14 @@ def table(path, signature, native=False):
 
 def disassemble(path, iasl):
     with tempfile.TemporaryDirectory() as tmp:
-        subprocess.run([iasl, '-d', '-p', str(Path(tmp, 'table')), str(path.resolve())],
+        subprocess.run([iasl, '-db', '-d', '-p', str(Path(tmp, 'table')), str(path.resolve())],
                        check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         text = Path(tmp, 'table.dsl').read_text()
     text = re.sub(r'/\*.*?\*/|//[^\n]*', '', text, flags=re.S)
+    # Some ACPICA versions print an additional separator after a
+    # package NameString reference. It is not an extra AML element.
+    text = re.sub(r'(?<=[A-Z0-9_]),[ \t]*,', ',', text)
+    text = re.sub(r'(?<=[A-Z0-9_]),(?=\s*})', '', text)
     text = re.sub(r'\bZero\b', '0', text)
     text = re.sub(r'\bOne\b', '1', text)
     return re.sub(r'\b0x[0-9A-Fa-f]+\b', lambda m: str(int(m[0], 16)), text)
@@ -103,17 +107,17 @@ def display(dsdt, board):
 def suppliers(dsdt):
     d0, d1 = device(dsdt, 'DMA0'), device(dsdt, 'DMA1')
     require('"CIXHA014"' in d0 and '"CIXH1006"' in d1, 'DMA identities')
-    require('RST1,,11,DMA0,,"dma_reset"' in d0 and 'ADSS.ARST,,15,DMA1,,"dma_reset"' in d1,
+    require('RST1,11,DMA0,"dma_reset"' in d0 and 'ADSS.ARST,15,DMA1,"dma_reset"' in d1,
             'DMA reset supplier')
     require('"arm,reg-map",Package(2){117506048,536870912}' in d1 and '"arm,remote-ctrl",ACRU' in d1,
             'DMA1 register map or remote control')
     for prop in ('dma-channels', 'dma-requests', 'arm,ram-map'):
         require(prop not in d0 + d1, f'redundant {prop}')
-    require(device(dsdt, 'ACRU') and 'Name(CLKT,Package(1){Package(3){239,"",DMA0,' in d1,
+    require(device(dsdt, 'ACRU') and 'Name(CLKT,Package(1){Package(3){239,"",DMA0}}' in d1,
             'DMA0 SCMI supplier')
     audio = device(dsdt, 'ADSS')
     require('Device(ACLK)' in audio and 'Name(CLKA,' in audio
-            and audio.count('9,"axiclk",DMA1,') == 1, 'DMA1 AUDSS supplier')
+            and audio.count('9,"axiclk",DMA1}') == 1, 'DMA1 AUDSS supplier')
     for name, hid, protocol in [('DVFS', 'CIXHA008', 19), ('CLKS', 'CIXHA009', 20)]:
         child = device(dsdt, name)
         require(hid in child and f'"reg",{protocol}' in child, f'{name}: SCMI child')
