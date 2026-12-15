@@ -10,6 +10,7 @@
 #include <IndustryStandard/MemoryMappedConfigurationSpaceAccessTable.h>
 #include <IndustryStandard/SerialPortConsoleRedirectionTable.h>
 #include <Library/ArmLib.h>
+#include <Library/ArmGenericTimerCounterLib.h>
 #include <Library/DebugLib.h>
 #include <Library/IoLib.h>
 #include <Library/PcdLib.h>
@@ -240,6 +241,118 @@ GetCpuPerfData (
   return EFI_SUCCESS;
 }
 
+/** Refresh FAST_CHANNEL integer capabilities once per physical SCMI domain.
+    A zero revision means that no valid package could be produced. PCC
+    capabilities are registers supplied by the platform, not these integers.
+**/
+STATIC
+VOID
+UpdateFastChannelDomains (
+  IN OUT CM_ARCH_COMMON_CPC_INFO  *Info,
+  IN     UINT32                CoreMask
+  )
+{
+  CIX_AML_PSD_INFO                    Psd[PLAT_CPU_COUNT] = PLAT_PSD_INFO;
+  SCMI_PERFORMANCE_PROTOCOL           *Perf;
+  SCMI_PERFORMANCE_DOMAIN_ATTRIBUTES  Scale;
+  SCMI_PERFORMANCE_LEVEL              *Levels;
+  EFI_STATUS                          Status;
+  UINT32                              Count;
+  UINT32                              Domain;
+  UINT32                              Core;
+  UINT32                              Index;
+  UINT32                              Members;
+  UINT32                              Lowest;
+  UINT32                              Highest;
+  UINT64                              CounterHz;
+  UINT64                              Reference;
+  UINT64                              LowestMHz;
+  UINT64                              NominalMHz;
+
+  for (Core = 0; Core < PLAT_CPU_COUNT; Core++) {
+    Info[Core].Revision = 0;
+  }
+
+  Perf      = NULL;
+  CounterHz = ArmGenericTimerGetTimerFreq ();
+  Status    = gBS->LocateProtocol (&gArmScmiPerformanceProtocolGuid, NULL, (VOID **)&Perf);
+  if (EFI_ERROR (Status) || (Perf == NULL) || (CounterHz == 0) || (CounterHz > MAX_UINT32)) {
+    DEBUG ((DEBUG_ERROR, "CPPC: missing SCMI performance protocol or invalid CNTFRQ\n"));
+    return;
+  }
+
+  for (Core = 0; Core < PLAT_CPU_COUNT; Core++) {
+    if ((CoreMask & (1U << Core)) != 0) {
+      continue;
+    }
+
+    Domain  = Psd[Core].Domain;
+    Members = 0;
+    for (Index = Core; Index < PLAT_CPU_COUNT; Index++) {
+      if ((Psd[Index].Domain == Domain) && ((CoreMask & (1U << Index)) == 0)) {
+        Members |= 1U << Index;
+      }
+    }
+
+    CoreMask                 |= Members;
+    Scale.SustainedFreq       = 0;
+    Scale.SustainedPerfLevel  = 0;
+    Status                    = Perf->GetDomainAttributes (Perf, Domain, &Scale);
+    if (EFI_ERROR (Status) || (Scale.SustainedFreq == 0) || (Scale.SustainedPerfLevel == 0)) {
+      DEBUG ((DEBUG_ERROR, "CPPC: invalid scale for domain %u\n", Domain));
+      continue;
+    }
+
+    Count  = 0;
+    Levels = NULL;
+    Status = GetPerfDomainLevelArra (Domain, &Levels, &Count);
+    if (EFI_ERROR (Status) || (Levels == NULL) || (Count == 0) || (Count > MAX_UINT16)) {
+      DEBUG ((DEBUG_ERROR, "CPPC: no performance levels for domain %u\n", Domain));
+      continue;
+    }
+
+    for (Index = 0; Index < Count; Index++) {
+      if ((Levels[Index].Level == 0) ||
+          ((Index != 0) && (Levels[Index].Level <= Levels[Index - 1].Level)))
+      {
+        break;
+      }
+    }
+
+    if (Index != Count) {
+      DEBUG ((DEBUG_ERROR, "CPPC: invalid level order for domain %u\n", Domain));
+      continue;
+    }
+
+    // Preserve the platform's highest-as-nominal policy. FFH counters 1
+    // and 0 count system and core cycles respectively. Convert CNTFRQ to
+    // whole performance units using the SCMI kHz ratio, without passing
+    // through rounded MHz or truncated Hz/level. Products are 32 x 32.
+    Lowest     = Levels[0].Level;
+    Highest    = Levels[Count - 1].Level;
+    Reference  = (CounterHz * Scale.SustainedPerfLevel) / ((UINT64)Scale.SustainedFreq * 1000);
+    LowestMHz  = ROUND_DIVISION ((UINT64)Lowest * Scale.SustainedFreq, (UINT64)Scale.SustainedPerfLevel * 1000);
+    NominalMHz = ROUND_DIVISION ((UINT64)Highest * Scale.SustainedFreq, (UINT64)Scale.SustainedPerfLevel * 1000);
+    if ((Reference == 0) || (Reference > MAX_UINT32) || (LowestMHz == 0) || (NominalMHz > MAX_UINT32)) {
+      DEBUG ((DEBUG_ERROR, "CPPC: unrepresentable scale for domain %u\n", Domain));
+      continue;
+    }
+
+    for (Index = Core; Index < PLAT_CPU_COUNT; Index++) {
+      if ((Members & (1U << Index)) != 0) {
+        Info[Index].HighestPerformanceInteger         = Highest;
+        Info[Index].NominalPerformanceInteger         = Highest;
+        Info[Index].LowestNonlinearPerformanceInteger = Lowest;
+        Info[Index].LowestPerformanceInteger          = Lowest;
+        Info[Index].ReferencePerformanceInteger       = (UINT32)Reference;
+        Info[Index].LowestFrequencyInteger            = (UINT32)LowestMHz;
+        Info[Index].NominalFrequencyInteger           = (UINT32)NominalMHz;
+        Info[Index].Revision                          = 3;
+      }
+    }
+  }
+}
+
 /** Initialize the CPU CPC interface information in platform configuration repository.
 
   @param [in]  This     Pointer to the Configuration Manager Protocol.
@@ -266,6 +379,11 @@ InitializeCmArmCpcInfo (
   GetCpuCoreMask (&CpuCoreMask, &MaxCpuCoreNum);
 
   CpuCpcInfo = This->PlatRepoInfo->CpuCpcInfo;
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable)) {
+    UpdateFastChannelDomains (CpuCpcInfo, CpuCoreMask);
+    return EFI_SUCCESS;
+  }
+
   for (i = 0; i < PLAT_CPU_COUNT; i++) {
     // If a cluster of cpu is masked, then get core performace of this cpu cluster will fail
     if (((CpuCoreMask>>i)&BIT0) == 1) {
