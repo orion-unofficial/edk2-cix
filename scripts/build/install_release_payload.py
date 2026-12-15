@@ -17,12 +17,13 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from build.mirror_build_outputs import find_firmware_build_root, safe_path_components
+from build.mirror_build_outputs import OFFLINE, find_firmware_build_root, safe_path_components
 from reconstruction_common import ReconstructionError, firmware_chain_report_path, main_wrapper
 
 
 ROOT = Path(__file__).resolve().parents[2]
 FULL, OTA = "cix_flash_all.bin", "cix_flash_ota.bin"
+OFFLINE_FILES = {OFFLINE, "BuildOptions", "bl33-layout.json"}
 START = "startup.nsh"
 RECEIPT = "payload-manifest.json"
 REQUIRED = {FULL, START, "BuildOptions", "FlashUpdate.efi", "BurnImage.efi",
@@ -80,6 +81,15 @@ def verify_staged_utilities(worktree, files, board, custom):
         require(files.get(name) == expected, f"wrong staged utility for {name}")
 
 
+def offline_updaters(worktree):
+    """Identify the original tools without exporting any executable."""
+    flash = worktree / "src/edk2-non-osi/Platform/CIX/Sky1/FlashTool"
+    inputs = {name: digest(flash / name) for name in ("FlashUpdate.efi", "BurnImage.efi")}
+    for name, value in inputs.items():
+        require(value in GENFW_ZERO[name], f"unreviewed offline updater input: {name}")
+    return inputs
+
+
 def inspect_stage(worktree, stage, options, report):
     """Only this invocation's fresh export may supply the complete payload."""
     board, target = options["FIRMWARE_BOARD"], options["FIRMWARE_TARGET"]
@@ -92,7 +102,7 @@ def inspect_stage(worktree, stage, options, report):
     prefix = Path("edk2/radxa") / ("orion-" + board.lower()) / version
     entries = list(stage.rglob("*"))
     require(not stage.is_symlink() and all(not p.is_symlink() for p in entries), "symlink in payload")
-    images = [p for p in entries if p.name == FULL]
+    images = [p for p in entries if p.name in (FULL, OFFLINE)]
     require(len(images) == 1, "expected exactly one current full image")
     source = images[0].parent
     rel = source.relative_to(stage)
@@ -132,16 +142,21 @@ def inspect_stage(worktree, stage, options, report):
         record = records.get(str(raw / FULL), {})
         full_only = record.get("bl33_layout", {}).get("full_image_only")
         require(type(full_only) is bool, "missing validated flash layout")
+        layout = json.loads((raw / "bl33-layout.json").read_text())
         require(digest(source / "bl33-layout.json") == digest(raw / "bl33-layout.json")
-                and json.loads((source / "bl33-layout.json").read_text())["full_image_only"] is full_only,
+                and layout["full_image_only"] is full_only and layout.get("offline_only", False) is full_only,
                 "staged layout disagrees with validated full image")
-    if not full_only:
-        expected.add(OTA)
+        if full_only:
+            require(options["DEBUG_ALLOW_LARGE_IMAGE"] == "1", "missing offline sizing consent")
+            require(set(files) == OFFLINE_FILES, "unexpected offline payload files")
+            require(not (raw / OTA).exists() and not (raw / OTA).is_symlink(), "full-only layout has stale OTA")
+            require(files[OFFLINE] == digest(raw / FULL) == record.get("image_sha256")
+                    and len(records) == 1, "unverified offline image")
+            require(files["BuildOptions"] == digest(raw / "BuildOptions"), "wrong offline BuildOptions")
+            return source, Path("offline-only") / rel.relative_to("edk2/radxa"), files, True
+    expected.add(OTA)
     require(set(files) == expected, f"missing or unexpected payload files: {sorted(set(files) ^ expected)}")
     for name in (FULL, OTA):
-        if name not in expected:
-            require(not (raw / name).exists(), "full-only layout has stale OTA")
-            continue
         require(files[name] == digest(raw / name), f"staged {name} differs from current build")
         if custom:
             # The same digest must hold for the exact raw path in this invocation's
@@ -236,6 +251,7 @@ def require_temporary_root(root: Path) -> None:
     scratch = Path(tempfile.gettempdir()).resolve()
     require(target != scratch and target.is_relative_to(scratch)
             and not any(target.is_relative_to(Path(name).resolve()) for name in ("/boot", "/efi"))
+            and target.is_dir() and not any(target.iterdir())
             and not any((parent / "EFI").is_dir() for parent in (target, *target.parents) if parent != scratch),
             "Enlarged BL33 images are offline only. Use a new INSTALL_ROOT=$(mktemp -d) on temporary storage.")
 
@@ -243,6 +259,15 @@ def require_temporary_root(root: Path) -> None:
 def deliver(source, root, relative, manifest, force):
     """Verify a private copy first and publish the entry script last."""
     files = manifest["sha256"]
+    offline = manifest.get("offline_only", False)
+    require(type(offline) is bool and offline is manifest.get("full_image_only", False),
+            "inconsistent deployment flags")
+    if offline:
+        require(relative.parts[0] == "offline-only" and set(files) == OFFLINE_FILES,
+                "refusing mixed offline and deployable payloads")
+    else:
+        require(relative.parts[0] == "edk2" and REQUIRED | {OTA} <= set(files) and OFFLINE not in files,
+                "incomplete or offline deployment payload")
     root = root.resolve()
     check_install_root(root, sum((source / name).stat().st_size for name in files))
     dest = root / relative
@@ -258,6 +283,9 @@ def deliver(source, root, relative, manifest, force):
         if target.exists():
             require(target.is_file() and name in names, f"stale or conflicting payload: {target}; use an empty directory")
             require(force, f"install would overwrite {target}; review it before using FORCE=1")
+    if offline and dest.exists():
+        require(all(p.is_file() and p.name in names and not p.is_symlink() for p in dest.iterdir()),
+                "unexpected files in offline destination")
     with tempfile.TemporaryDirectory(dir=root, prefix=".orion-copy-") as tmp:
         copy = Path(tmp)
         for name, expected in files.items():
@@ -267,9 +295,10 @@ def deliver(source, root, relative, manifest, force):
             require(digest(path) == expected, f"digest mismatch copying {name}")
         (copy / RECEIPT).write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
         # Never leave a previous launch script next to a partially updated kit.
-        if force:
+        if force and not offline:
             (dest / START).unlink(missing_ok=True)
-        for name in [*sorted(names - {START}), START]:
+        last = RECEIPT if offline else START
+        for name in [*sorted(names - {last}), last]:
             path = dest / name
             path.parent.mkdir(parents=True, exist_ok=True)
             if not force:
@@ -305,19 +334,22 @@ def main() -> None:
                     payload=rel.as_posix(), sha256=files)
     if full_only:
         manifest["offline_only"] = True
-        print("[stage] Offline qualification only. Do not flash: vendor secure NOR storage may overlap BL33.")
-    mirror = args.dist_root / "staged" / Path(*safe_path_components(args.release)) / board / target
+        manifest["updater_input_sha256"] = offline_updaters(wt)
+        print("[stage] Offline only. No update script or utilities. Do not flash: secure NOR may overlap BL33.")
+    mirror = args.dist_root / ("offline" if full_only else "staged") / Path(*safe_path_components(args.release)) / board / target
     mirror /= hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()[:16]
     require(mirror.resolve().is_relative_to(args.dist_root.resolve()), "staged path escapes dist")
     mirror.mkdir(parents=True, exist_ok=True)
     path = deliver(source, mirror, rel, manifest, True)
-    print(f"[stage] Current verified payload: {path}")
+    label = "Offline evidence" if full_only else "Current verified payload"
+    print(f"[stage] {label}: {path}")
     print(f"[stage] Manifest: {path / RECEIPT}")
     if args.install_root is not None:
         if full_only:
             require_temporary_root(args.install_root)
         installed = deliver(path, args.install_root, rel, manifest, args.force)
-        print(f"[install] Copied verified payload to {installed}")
+        kind = "offline evidence" if full_only else "verified payload"
+        print(f"[install] Copied {kind} to {installed}")
 
 
 if __name__ == "__main__":

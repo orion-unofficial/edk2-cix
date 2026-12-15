@@ -38,8 +38,12 @@ components are `O6N` and `orion-o6n`. Keep the complete directory, including
 the Shell script, the EFI utilities and the manifest.
 
 **Stop if the manifest says `offline_only` or `full_image_only`.**
-Keep enlarged BL33 images on temporary host storage. They are for
-[offline layout testing](debug-layout.md) only.
+An enlarged image goes under `dist/offline/` as `bl33-offline.spi`.
+Only the signed image, `BuildOptions`, layout and manifest are exported.
+There is no Shell script, EFI executable or OTA payload. The manifest
+records the SHA-256 digests of the original vendor updater inputs for
+offline comparison. Never rename the image or supply an updater from
+another build. See [offline layout testing](debug-layout.md).
 
 ### Verify the update kit
 

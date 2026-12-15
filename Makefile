@@ -222,7 +222,7 @@ help:
 	print_help_line 'make realclean' 'Remove all filesystem cache entries.'; \
 	print_section 'Buildbox Targets'; \
 	print_help_line 'make buildbox-firmware-build' 'Delegate firmware build through the rendered firmware tree buildbox wrapper.'; \
-	print_help_line 'make buildbox-firmware-stage' 'Build and verify one complete payload under BUILD_DIST_ROOT/staged. Print its path and payload-manifest.json.'; \
+	print_help_line 'make buildbox-firmware-stage' 'Build and verify one payload under BUILD_DIST_ROOT/staged, or inert enlarged evidence under BUILD_DIST_ROOT/offline. Print its path and payload-manifest.json.'; \
 	print_section 'Help Targets'; \
 	print_help_line 'make help' 'Show this help.'; \
 	print_help_line 'make help-vars' 'Show common build variables.'; \
@@ -258,7 +258,7 @@ help-vars:
 	print_help_line 'DEBUG_ON_UART3=true|false' 'Route firmware DEBUG() output to UART3; implies UART3_ENABLE=true.\nDefault: unset; custom builds keep DEBUG() on UART2.'; \
 	print_help_line 'DEBUG_VERBOSE=true|false' 'Re-enable RELEASE logging while retaining other RELEASE code gates. The signed FIP must fit its selected allocation; category masks are not size predictions.\nDefault: false; ordinary RELEASE logging gates remain in effect.'; \
 	print_help_line 'DEBUG_PRINT_ERROR_LEVEL=<u32>' 'Select defined DEBUG_* category bits; undefined bits are rejected. make help-debug RELEASE=... lists the selected source categories.\nDefault with DEBUG_VERBOSE=false: 0x80000040; with true: all defined bits (0x83FB55FF on 202608).'; \
-	print_help_line 'DEBUG_ALLOW_LARGE_IMAGE=0|1' 'Custom builds only: non-default DEBUG_PRINT_ERROR_LEVEL values can increase image size and fail the build without this opt-in. DEBUG_VERBOSE=true also selects all categories by default. Permit audited extra BL33 flash space when needed; small images retain their layout, enlarged images are full-only, for offline tests. Do not flash.\nDefault: 0; physical size and signature checks always apply.'; \
+	print_help_line 'DEBUG_ALLOW_LARGE_IMAGE=0|1' 'Custom builds only: non-default DEBUG_PRINT_ERROR_LEVEL values can increase image size and fail the build without this opt-in. DEBUG_VERBOSE=true also selects all categories by default. Permit audited extra BL33 flash space when needed; small images retain their layout, enlarged images are full-only, for offline tests without an update kit. Do not flash.\nDefault: 0; physical size and signature checks always apply.'; \
 	print_section 'Generic Build Controls'; \
 	print_help_line 'V=0|1' 'Verbosity. V=0 is concise; V=1 shows script/build detail.\nDefault: 0.'; \
 	print_help_line 'DEBUG=0|1' 'Show tooling tracebacks and unfiltered EDK2 diagnostics; does not enable firmware DEBUG logging.\nDefault: 0.'; \
@@ -288,7 +288,7 @@ help-dev:
 	print_help_line 'make help-dev-maintenance' 'Show minimised-repository, cache/reporting, local CI, documentation, and quality targets.'; \
 	print_section 'Common Variables'; \
 	print_help_variable 'V=0|1' 'Verbosity. V=0 is concise; V=1 shows script/build detail.\nDefault: 0.'; \
-	print_help_variable 'DEBUG_ALLOW_LARGE_IMAGE=0|1' 'Non-default DEBUG_PRINT_ERROR_LEVEL values or all-category DEBUG_VERBOSE logging can exceed the original BL33 slot and fail without this opt-in. Permit audited extra space for offline custom full images only (no OTA, do not flash); size and signature checks remain mandatory. Default: 0.'; \
+	print_help_variable 'DEBUG_ALLOW_LARGE_IMAGE=0|1' 'Non-default DEBUG_PRINT_ERROR_LEVEL values or all-category DEBUG_VERBOSE logging can exceed the original BL33 slot and fail without this opt-in. Permit audited extra space for offline custom full images only (no update kit or OTA, do not flash); size and signature checks remain mandatory. Default: 0.'; \
 	print_help_variable 'DEBUG=0|1' 'Show tooling tracebacks and unfiltered EDK2 diagnostics; does not enable firmware DEBUG logging.\nDefault: 0.'; \
 	print_section 'Help Targets'; \
 	print_help_line 'make help-source-targets' 'Show configured firmware source targets.'; \
@@ -513,7 +513,7 @@ help-dev-maintenance:
 	print_help_variable 'QUALITY_IMAGE=<name>' 'Container image tag used by make test and make lint.\nDefault: edk2-cix-build-quality:latest.'; \
 	print_section 'Common Variables'; \
 	print_help_variable 'V=0|1' 'Verbosity. V=0 is concise; V=1 shows script/build detail.\nDefault: 0.'; \
-	print_help_variable 'DEBUG_ALLOW_LARGE_IMAGE=0|1' 'Non-default DEBUG_PRINT_ERROR_LEVEL values or all-category DEBUG_VERBOSE logging can exceed the original BL33 slot and fail without this opt-in. Permit audited extra space for offline custom full images only (no OTA, do not flash); size and signature checks remain mandatory. Default: 0.'; \
+	print_help_variable 'DEBUG_ALLOW_LARGE_IMAGE=0|1' 'Non-default DEBUG_PRINT_ERROR_LEVEL values or all-category DEBUG_VERBOSE logging can exceed the original BL33 slot and fail without this opt-in. Permit audited extra space for offline custom full images only (no update kit or OTA, do not flash); size and signature checks remain mandatory. Default: 0.'; \
 	print_help_variable 'DEBUG=0|1' 'Show tooling tracebacks and unfiltered EDK2 diagnostics; does not enable firmware DEBUG logging.\nDefault: 0.'; \
 	print_section 'Help Targets'; \
 	print_help_line 'make create-minimised-clone-help' 'Show create-minimised-clone arguments.'; \
@@ -588,7 +588,7 @@ endef
 # Verify raw stage inputs here. The installer binds each exported full/OTA file
 # to those verified bytes without scanning payloads from earlier invocations.
 define check_firmware_chain
-$(if $(filter custom,$(3)),$(PYTHON) scripts/validate_firmware_chain.py --worktree "$$wt" --phase "$(1)" --build-target "$(if $(filter buildbox-firmware-stage,$(2)),buildbox-firmware-build,$(2))" --artefact-mode "$(3)" --cix-release "$(4)" --board "$(FIRMWARE_BOARD)" --firmware-target "$(FIRMWARE_TARGET)" --allow-large-bl33 "$(or $(DEBUG_ALLOW_LARGE_IMAGE),0)",:)
+$(if $(filter custom,$(3)),$(PYTHON) scripts/validate_firmware_chain.py --worktree "$$wt" --phase "$(1)" --build-target "$(if $(filter buildbox-firmware-stage,$(2)),buildbox-firmware-build,$(2))" --artefact-mode "$(3)" --cix-release "$(4)" --board "$(FIRMWARE_BOARD)" --firmware-target "$(FIRMWARE_TARGET)" --allow-large-bl33 "$(if $(filter build-all buildbox-zip buildbox-targz,$(2)),0,$(or $(DEBUG_ALLOW_LARGE_IMAGE),0))",:)
 endef
 
 BUILDBOX_RUNNER ?= scripts/run_in_buildbox.sh

@@ -63,8 +63,11 @@ remains on UART2.
 
 If the signed package exceeds its original slot, the reviewed Radxa
 1.3.0–1.3.3 vendor layouts allow an offline full-image test. Use a
-temporary directory on the build host. If the build needs extra space, the result has no OTA
-companion. Keep both diagnostic builds off the board.
+new, empty temporary directory on the build host. If the build needs extra
+space, `make install` copies inert evidence under `offline-only/`, even
+with `FORCE=1`. The raw mirror and stage use `bl33-offline.spi` instead
+of the updater filename. Installation archives reject enlargement.
+Keep both diagnostic builds off the board.
 
 ```sh
 make install RELEASE=edk2-202611/radxa-1.3.3/unofficial FIRMWARE_BOARD=O6 \

@@ -71,8 +71,25 @@ secure NOR storage in `[0x600000, 0x800000)`. In the vendor trusted FIP
 JEDEC path uses those offsets. Even some original BL33 layouts overlap
 the declaration. An erased tail cannot establish runtime ownership.
 
-The full updater writes the whole image. OTA requires compatible layouts
-and is omitted on growth. Keep enlarged images off boot media until the
+The signed type-7 entry starts at `0x406000`. These exclusive ends
+distinguish the reserved slot from the actual signed payload.
+
+| Input | Slot end | Stock O6 end | Stock O6N end |
+| --- | --- | --- | --- |
+| 1.3.0 | `0x616000` | `0x5f72be` | `0x6072be` |
+| 1.3.1 | `0x5ff000` | `0x5f72be` | `0x5f72be` |
+| 1.3.2 and 1.3.3 | `0x62f000` | `0x6272be` | `0x6272be` |
+
+The measured fixes-enabled 1.3.3 / 202611 RELEASE images on both boards
+end at `0x6272d3`, also the O6N DEBUG end. Enlarged O6 DEBUG ends at
+`0x63b2d3`. Fitting the original slot does not prove the range is free.
+
+The ordinary `startup.nsh` selects a full update. Both CIX full-update
+paths request writes across all 8 MiB in 128 KiB chunks, including the
+tail beyond BL33. An accepted type-7 OTA writes the entry length at its
+onboard base. The corrected protocol also requires equal lengths. Neither
+interface proves which physical sectors are erased or preserved. OTA
+is omitted on growth. Keep enlarged images off boot media until the
 fitted chip, backend selection and persistence contract establish that the
 range is free. Physical qualification still requires independent recovery,
 UART capture, readback, cold and warm boot and persistence checks.

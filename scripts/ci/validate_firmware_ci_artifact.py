@@ -20,7 +20,7 @@ if not __package__:
 from bl33_layout import AUDITED_BL1, check_fd
 from firmware_chain import ChainError, parse_fip
 from reconstruction_common import NATIVE_STMM_CHECKPOINT_TARGET, ReconstructionError, main_wrapper, ref_manifest_records, release_entry, rev_parse, tree_id
-from build.install_release_payload import GENFW_ZERO, REQUIRED
+from build.install_release_payload import GENFW_ZERO, OFFLINE, OFFLINE_FILES, REQUIRED
 from build.validate_bootloader1 import FLASH_HEADERS, STOCK, check_payload, extract_bl1, git_bytes, load_catalog
 
 
@@ -253,6 +253,8 @@ def validate_install(root: Path, report: dict, source: dict, board: str, version
                 "missing offline DEBUG layout consent")
     if fixes:
         relative /= "fixes"
+    if full_only:
+        relative = Path("offline-only") / relative.relative_to("edk2/radxa")
     require(manifest.parent == root / relative and data.get("payload") == relative.as_posix(),
             f"installed payload path differs from {relative}")
     for key, wanted in (("build_commit", source["harness_commit"]), ("render_commit", source["render_commit"]),
@@ -263,20 +265,27 @@ def validate_install(root: Path, report: dict, source: dict, board: str, version
                         ("ENABLE_EXPERIMENTAL_UEFI_SETTINGS", "false")):
         require(data["options"].get(key) == wanted, f"installed {key} differs from the selected build")
     files = data["sha256"]
-    require(files.get(FULL_IMAGE) == image_digest, "installed SPI digest differs from the fresh raw image")
+    require(files.get(OFFLINE if full_only else FULL_IMAGE) == image_digest, "installed SPI digest differs from the fresh raw image")
     require(files.get("BuildOptions") == hashlib.sha256(options.read_bytes()).hexdigest(),
             "installed BuildOptions differ from producer")
     expected = REQUIRED | {"bl33-layout.json"}
     if adaptive_debug:
         updater = "bb75273d604da80daa694b612108cba9e2c6931b9ad0f684ca96c9bc18c27e34"
-        require(files.get("FlashUpdate.efi") == GENFW_ZERO["FlashUpdate.efi"][updater],
-                "wrong full-image updater")
+        if full_only:
+            inputs = data["updater_input_sha256"]
+            require(inputs.get("FlashUpdate.efi") == updater and inputs.get("BurnImage.efi") in GENFW_ZERO["BurnImage.efi"],
+                    "wrong offline updater input")
+        else:
+            require(files.get("FlashUpdate.efi") == GENFW_ZERO["FlashUpdate.efi"][updater],
+                    "wrong full-image updater")
         require((manifest.parent / "bl33-layout.json").read_bytes() ==
                 (options.parent / "bl33-layout.json").read_bytes(), "installed BL33 layout differs from producer")
     if not full_only:
         expected.add("cix_flash_ota.bin")
     if board == "O6":
         expected.add("tools/LoadOpRom.efi")
+    if full_only:
+        expected = OFFLINE_FILES
     require(set(files) == expected, "missing or unexpected update files")
     paths = list(root.rglob("*"))
     require(not any(p.is_symlink() for p in paths), "symlink on install medium")
@@ -297,8 +306,9 @@ def validate_install(root: Path, report: dict, source: dict, board: str, version
     require(raw_path.is_absolute() and len(raw_path.parts) > len(suffix), "invalid raw BL1 source path")
     dist = raw_path.parents[len(suffix) - 1] / "dist"
     path = Path(str(staged.get("image", "")))
+    staged_leaf = Path("edk2/radxa") / relative.relative_to("offline-only") if full_only else relative
     require(path.is_relative_to(dist) and path != dist and re.fullmatch(r"[.]orion-[A-Za-z0-9]{8}", path.relative_to(dist).parts[0])
-            and path.relative_to(dist).parts[1:] == (*relative.parts, FULL_IMAGE)
+            and path.relative_to(dist).parts[1:] == (*staged_leaf.parts, OFFLINE if full_only else FULL_IMAGE)
             and staged == dict(raw, image=str(path)), "staged BL1 record differs from raw build")
     return dict(report, images=[raw])
 
@@ -370,7 +380,9 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
         require(diagnostic in {"bm", "error"}, "unsupported diagnostic profile")
         version += "+verbose+mask" + ("00000400" if diagnostic == "bm" else "80000000")
     output = output.resolve()
-    image = evidence_path(output, FULL_IMAGE)
+    offline = adaptive_debug and board == "O6"
+    image = evidence_path(output, OFFLINE if offline else FULL_IMAGE)
+    require(not any(output.rglob(FULL_IMAGE if offline else OFFLINE)), "mixed offline and deployment outputs")
     options = evidence_path(output, "BuildOptions")
     bl1_report = evidence_path(output, "bootloader1-validation.json")
     chain = evidence_path(output, "firmware-chain-validation.json")

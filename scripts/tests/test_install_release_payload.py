@@ -1,13 +1,19 @@
 """Exercise signed full, OTA and intentionally full-only staging without an ESP."""
 import json
+import os
+import subprocess
+import sys
 from pathlib import Path
 import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from build.install_release_payload import (FULL, OTA, OPTIONS, RECEIPT, REQUIRED, START,
+from build.install_release_payload import (FULL, OFFLINE, OFFLINE_FILES, OTA, OPTIONS, RECEIPT, REQUIRED, START,
+                                           main, offline_updaters,
                                            deliver, digest, inspect_stage, require_temporary_root, verify_staged_utilities)
+from build.mirror_build_outputs import mirror_raw_outputs
+from ci.validate_firmware_ci_artifact import validate_install
 from reconstruction_common import ReconstructionError, show_file
 from tests.test_firmware_chain import SignedFirmwareFixture
 from validate_firmware_chain import check_outputs
@@ -68,14 +74,19 @@ class PayloadTests(unittest.TestCase):
             full[end:] = b"\xff" * (len(full) - end)
         files = {name: name.encode() for name in REQUIRED}
         files[FULL] = full
-        files["bl33-layout.json"] = json.dumps({"full_image_only": enlarged}).encode()
+        layout = {"full_image_only": enlarged}
+        if enlarged:
+            self.options["DEBUG_ALLOW_LARGE_IMAGE"] = "1"
+            layout["offline_only"] = True
+        files["bl33-layout.json"] = json.dumps(layout).encode()
         files.update(self.stage_tools(f"source/unofficial/{version}/edk2-stable202611"))
         if board == "O6N":
             del files["tools/LoadOpRom.efi"]
         if not enlarged:
             files[OTA] = signed.ota_fixture()
         for name, data in files.items():
-            self.write(self.source / name, data)
+            if not enlarged or name in (FULL, "BuildOptions", "bl33-layout.json"):
+                self.write(self.source / (OFFLINE if enlarged and name == FULL else name), data)
             if name == START:
                 self.write(self.wt / "custom/scripts" / name, data)
             elif name in ("Shell.efi", "VariableInfo.efi", "EnrollFromDefaultKeysApp.efi"):
@@ -97,15 +108,24 @@ class PayloadTests(unittest.TestCase):
         source, rel, files, full_only = self.inspect()
         self.assertTrue(full_only)
         self.assertNotIn(OTA, files)
-        self.assertEqual(rel, self.rel)
-        result = deliver(source, self.dest, rel, {"sha256": files}, False)
-        self.assertEqual(digest(result / FULL), files[FULL])
+        self.assertEqual(rel, Path("offline-only") / self.rel.relative_to("edk2/radxa"))
+        self.assertEqual(set(files), OFFLINE_FILES)
+        manifest = dict(sha256=files, offline_only=True, full_image_only=True)
+        with self.assertRaises(ReconstructionError):
+            deliver(source, self.dest, self.rel, manifest, True)
+        with self.assertRaises(ReconstructionError):
+            deliver(source, self.dest, rel, {"sha256": files}, True)
+        result = deliver(source, self.dest, rel, manifest, False)
+        self.assertEqual(digest(result / OFFLINE), digest(self.raw / FULL))
+        self.write(result / START, b"stale")
+        with self.assertRaises(ReconstructionError):
+            deliver(source, self.dest, rel, manifest, True)
         self.assertFalse((result / OTA).exists())
         self.write(self.source / OTA, b"stale")
         with self.assertRaises(ReconstructionError):
             self.inspect()
 
-    def test_enlarged_debug_stages_only_its_own_complete_kit(self):
+    def test_enlarged_debug_stages_only_inert_evidence(self):
         require_temporary_root(self.dest)
         for root in (Path("/boot/efi"), Path("/efi"), Path(tempfile.gettempdir())):
             with self.assertRaisesRegex(ReconstructionError, "offline only"):
@@ -126,13 +146,115 @@ class PayloadTests(unittest.TestCase):
                     self.stage_build(True, version)
                     source, rel, files, full_only = self.inspect()
                     self.assertTrue(full_only)
-                    self.assertEqual(rel, self.rel)
-                    result = deliver(source, self.dest, rel, {"sha256": files, "offline_only": True}, False)
-                    self.assertEqual(digest(result / FULL), files[FULL])
+                    self.assertEqual(rel, Path("offline-only") / self.rel.relative_to("edk2/radxa"))
+                    manifest = dict(sha256=files, offline_only=True, full_image_only=True)
+                    result = deliver(source, self.dest, rel, manifest, False)
+                    self.assertEqual({p.name for p in result.iterdir()}, OFFLINE_FILES | {RECEIPT})
+                    self.assertEqual(digest(result / OFFLINE), digest(self.raw / FULL))
                     self.assertFalse((result / OTA).exists())
                     self.write(self.raw / OTA, b"stale")
                     with self.assertRaisesRegex(ReconstructionError, "stale OTA"):
                         self.inspect()
+
+    def test_raw_mirror_binds_policy_and_restores_smaller_pair(self):
+        validation = self.root / "bootloader1-validation.json"
+        chain = self.root / "firmware-chain-validation.json"
+
+        def mirror():
+            chain.write_text(json.dumps(self.report))
+            return mirror_raw_outputs(self.wt, self.root / "mirror", "fixture", "custom+fixes",
+                                      "O6", "RELEASE", validation_report=validation)
+
+        self.stage_build(True)
+        image, = [path for path in mirror() if path.name == OFFLINE]
+        self.assertEqual(digest(image), digest(self.raw / FULL))
+        self.report["images"][0]["bl33_layout"]["full_image_only"] = False
+        with self.assertRaisesRegex(ReconstructionError, "deployment policy"):
+            mirror()
+        self.stage_build(False)
+        names = {p.name for p in mirror()}
+        self.assertTrue({FULL, OTA} <= names)
+        self.assertFalse(image.exists())
+        self.report["images"][0]["image_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ReconstructionError, "deployment policy"):
+            mirror()
+
+    def test_enlarged_export_blocks_update_kits_and_verifies_offline_copy(self):
+        self.raw = self.wt / "src/Build/O6/DEBUG_GCC"
+        self.stage = self.wt / "dist/.orion-12345678"
+        self.rel = Path("edk2/radxa/orion-o6/1.3.3/custom/debug/fixes")
+        self.source = self.stage / self.rel
+        self.options.update(FIRMWARE_TARGET="DEBUG", ENABLE_EXPERIMENTAL_UEFI_SETTINGS="false")
+        self.write(self.wt / "VERSION", b"1.3.3")
+        self.stage_build(True, "1.3.3")
+        ref = "source/unofficial/1.3.3/edk2-stable202611"
+        for name in ("firmware_metadata_audit.py", "firmware_layout.py", "export_firmware_payload.py"):
+            self.write(self.wt / "scripts" / name, show_file(ROOT, ref, "scripts/" + name))
+        self.write(self.wt / "rules.local", show_file(ROOT, ref, ".github/local/rules.local"))
+        platform = "src/edk2-platforms/Platform/Radxa/Orion/O6/O6"
+        for ext in (".dsc", ".fdf"):
+            self.write(self.wt / (platform + ext), b"fixture")
+        self.write(self.raw / "BuildOptions", (f"Active Platform: {platform}.dsc\n"
+                                              f"Flash Image Definition: {platform}.fdf\n").encode())
+        # Execute the real rendered exporter without any working EFI tool.
+        for action in ("stage", "zip", "targz", "install"):
+            output = self.source if action == "stage" else self.root / action
+            flag = {"stage": "--output-dir", "install": "--install-root"}.get(action, "--output")
+            result = subprocess.run([sys.executable, "scripts/export_firmware_payload.py", action,
+                                     "--target", "DEBUG_GCC", "--version", "1.3.3", "--artefact-mode", "custom",
+                                     flag, str(output)], cwd=self.wt, env=dict(os.environ, EDK2_CIX_GENFW=sys.executable),
+                                    text=True, capture_output=True)
+            if action == "stage":
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual({p.name for p in output.iterdir()}, OFFLINE_FILES)
+            else:
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("offline only", result.stderr)
+                self.assertFalse(output.exists())
+        for stale in (False, True):
+            if stale:
+                self.write(self.raw / OTA, b"stale")
+            result = subprocess.run(["make", "-f", "rules.local", "execute_before_dh_install"],
+                                    cwd=self.wt, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+        (self.raw / OTA).unlink()
+        for name in (START, "Shell.efi", "FlashUpdate.efi", "BurnImage.efi", OTA, FULL):
+            self.write(self.source / name, b"stale")
+            with self.assertRaises(ReconstructionError):
+                self.inspect()
+            (self.source / name).unlink()
+        dist = self.root / "mirror"
+        paths = mirror_raw_outputs(self.wt, dist, "fixture", "custom", "O6", "DEBUG")
+        self.assertIn(OFFLINE, {p.name for p in paths})
+        self.assertFalse(any(p.name in {FULL, OTA} for p in paths))
+        chain = self.root / "report.json"
+        chain.write_text(json.dumps(self.report))
+        release = "edk2-202611/radxa-1.3.3/unofficial"
+        argv = ["installer", "--release", release, "--worktree", str(self.wt), "--stage", str(self.stage),
+                "--dist-root", str(dist), "--install-root", str(self.dest), "--force"]
+        with patch.dict(os.environ, dict(self.options, INSTALL_SOURCE="")), patch.object(sys, "argv", argv), \
+                patch("build.install_release_payload.firmware_chain_report_path", return_value=chain):
+            # Use the test checkout only for the synthetic producer's Git identity.
+            git_dir = subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "--absolute-git-dir"], text=True)
+            with patch.dict(os.environ, GIT_DIR=git_dir.strip()):
+                main()
+                with self.assertRaisesRegex(ReconstructionError, "offline only"):
+                    main()
+        receipt, = self.dest.rglob(RECEIPT)
+        m = json.loads(receipt.read_text())
+        self.assertTrue(m["offline_only"])
+        self.assertEqual(m["updater_input_sha256"], offline_updaters(self.wt))
+        self.assertEqual(set(m["sha256"]), OFFLINE_FILES)
+        self.assertFalse((dist / "staged").exists())
+        self.assertTrue((dist / "offline").is_dir())
+        source = dict(harness_commit=m["build_commit"], render_commit=m["render_commit"])
+        images = [{"image": str(p)} for p in (self.raw / FULL, self.source / OFFLINE)]
+        suffix = ("src", "Build", "O6", "DEBUG_GCC", FULL)
+        validate_install(self.dest, {"images": images}, source, "O6", "1.3.3", release, True,
+                         digest(self.raw / FULL), self.raw / "BuildOptions", suffix, adaptive_debug=True)
+        self.write(self.wt / "src/edk2-non-osi/Platform/CIX/Sky1/FlashTool/FlashUpdate.efi", b"changed")
+        with self.assertRaisesRegex(ReconstructionError, "unreviewed offline updater"):
+            offline_updaters(self.wt)
 
     def test_missing_conflicting_or_mutated_files(self):
         self.stage_build()

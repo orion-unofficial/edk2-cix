@@ -36,6 +36,7 @@ The mirror is intentionally a copy, not a symlink, so outputs remain available
 after stale rendered worktrees are cleaned.
 """
 
+OFFLINE = "bl33-offline.spi"
 RAW_OUTPUTS = (
     "BuildOptions",
     "bl33-layout.json",
@@ -160,6 +161,8 @@ def mirror_dist_outputs(worktree: Path, dist_root: Path) -> list[Path]:
     if not source_root.is_dir():
         return copied
 
+    if any(source_root.rglob(OFFLINE)):
+        raise ReconstructionError("refusing to distribute an offline BL33 export")
     for item in sorted(source_root.rglob("*")):
         if item.is_dir():
             continue
@@ -211,6 +214,25 @@ def mirror_raw_outputs(
         return copied
     source_root, leaf = resolved
 
+    offline = False
+    layout = source_root / "bl33-layout.json"
+    if artefact_mode.split("+", 1)[0] == "custom" and layout.is_file():
+        data = json.loads(layout.read_text())
+        offline = data["full_image_only"]
+        if type(offline) is not bool or data.get("offline_only", False) is not offline:
+            raise ReconstructionError("inconsistent BL33 deployment policy")
+        if offline and os.path.lexists(source_root / "cix_flash_ota.bin"):
+            raise ReconstructionError("offline BL33 has stale OTA")
+    if validation_report is not None and artefact_mode.split("+", 1)[0] == "custom":
+        chain = validation_report.with_name("firmware-chain-validation.json")
+        if chain.is_file():
+            image = source_root / "cix_flash_all.bin"
+            audit = json.loads(chain.read_text())
+            rows = [r for r in audit["images"] if r["path"] == str(image)]
+            if (audit["status"] != "verified" or len(rows) != 1
+                    or rows[0]["bl33_layout"]["full_image_only"] is not offline
+                    or rows[0]["image_sha256"] != hashlib.sha256(image.read_bytes()).hexdigest()):
+                raise ReconstructionError("raw BL33 deployment policy differs from verified flash image")
     source_sfh = "source_sfh" in artefact_mode.split("+")
     if source_sfh:
         try:
@@ -241,7 +263,7 @@ def mirror_raw_outputs(
         source = source_root / relative_name
         if not source.is_file() and not source.is_symlink():
             continue
-        destination = destination_root / relative_name
+        destination = destination_root / (OFFLINE if offline and relative_name == "cix_flash_all.bin" else relative_name)
         ensure_inside(destination, dist_root)
         copy_file(source, destination)
         copied.append(destination)
@@ -288,7 +310,7 @@ def main() -> None:
     )
 
     if args.ci_render_commit:
-        images = [path for path in copied if path.name == "cix_flash_all.bin"]
+        images = [path for path in copied if path.name in ("cix_flash_all.bin", OFFLINE)]
         if len(images) != 1:
             raise ReconstructionError("CI firmware requires exactly one mirrored full flash image")
         directory = images[0].parent
@@ -303,9 +325,10 @@ def main() -> None:
     print(f"[output] Mirrored {len(copied)} build artefact(s) to {dist_root}")
     if args.artefact_mode.split("+", 1)[0] == "custom":
         for path in copied:
-            if path.name == "cix_flash_all.bin":
+            if path.name in ("cix_flash_all.bin", OFFLINE):
                 digest = hashlib.sha256(path.read_bytes()).hexdigest()
-                print(f"[output] Full-flash image: {path}")
+                label = "Offline image (do not flash)" if path.name == OFFLINE else "Full-flash image"
+                print(f"[output] {label}: {path}")
                 print(f"[output] SHA-256: {digest}")
 
 

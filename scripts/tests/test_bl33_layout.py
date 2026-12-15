@@ -330,7 +330,7 @@ print('built')
             source.unlink()
             self.assertFalse(audit(root, header, 0x408)["categories_without_labelled_sites"])
 
-    def test_real_export_mapping_omits_only_enlarged_custom_ota(self):
+    def test_real_export_mapping_isolates_enlarged_custom_images(self):
         source = show_file(ROOT, 'source/unofficial/1.3.1/edk2-stable202608',
                            'scripts/export_firmware_payload.py').decode()
         function = next(node for node in ast.parse(source).body
@@ -342,11 +342,15 @@ print('built')
             output = root / 'src/Build/O6/RELEASE_GCC'
             output.mkdir(parents=True)
             for enlarged in (False, True, False):
-                (output / 'bl33-layout.json').write_text(json.dumps({'full_image_only': enlarged}))
+                (output / 'bl33-layout.json').write_text(json.dumps({'full_image_only': enlarged, 'offline_only': enlarged}))
                 for mode in ('upstream', 'custom'):
                     names = {dest.name for _, dest in scope['payload_mapping'](root, 'O6', 'RELEASE_GCC', mode)}
                     self.assertEqual('cix_flash_ota.bin' in names, mode == 'upstream' or not enlarged)
                     self.assertEqual('bl33-layout.json' in names, mode == 'custom')
+                    if enlarged and mode == 'custom':
+                        self.assertEqual(names, {'bl33-offline.spi', 'bl33-layout.json', 'BuildOptions'})
+                    else:
+                        self.assertTrue({'startup.nsh', 'FlashUpdate.efi', 'cix_flash_all.bin'} <= names)
 
 
 if __name__ == "__main__":

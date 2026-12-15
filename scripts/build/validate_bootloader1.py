@@ -24,6 +24,7 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from build.bootloader1_vendor import verify_or_warn
+from build.mirror_build_outputs import OFFLINE
 from reconstruction_common import ReconstructionError, bootloader1_report_path, unofficial_firmware_refs, main_wrapper, resolve_ref
 
 
@@ -199,7 +200,9 @@ def check_outputs(worktree: Path, board: str, firmware_target: str, target: str,
         for path in sorted(distribution.rglob("*")):
             if not path.is_file():
                 continue
-            if path.name == "cix_flash_all.bin":
+            if path.name == OFFLINE and target != "buildbox-firmware-stage":
+                raise ReconstructionError("offline BL33 is not a distribution payload")
+            if path.name in ("cix_flash_all.bin", OFFLINE):
                 payload = extract_bl1(read_image(path), str(path))
                 record = check_payload(payload, str(path), catalog, distribution_expected)
                 records.append(record)
