@@ -170,8 +170,17 @@ If the variable FV header has been erased at restart, the vendor NOR
 service can reformat the store before FTW restores the spare. Keep
 interruption cuts 686–725 and the preceding passing control as paired
 regressions. The shared source-service FD recovered these snapshots in
-the model. Compare ordered flash mutations and resulting bytes across
-identical states. Physical power-loss recovery remains unverified.
+the earlier model. Compare ordered flash mutations and resulting bytes
+across identical states.
+
+A simulated ignored page program also let the original source FVB
+recovery commit a valid signature over incomplete data. The source
+service now checks programs and erases by reading back the changed
+range. Run `python3 -m unittest discover -s scripts -p test_stmm_nor_recovery.py`
+for dropped commands and errors after mutation. This exercises FVB
+restart through the NOR transport stub. The updated signed FD, subsequent
+FTW processing, readback latency and physical power-loss recovery still
+need qualification.
 
 On 22 October 2026, an external O6 tester reported booting Radxa 1.3.1 on
 EDK2 202608 with `CIX_RELEASE=unofficial STMM=unofficial`, following build
