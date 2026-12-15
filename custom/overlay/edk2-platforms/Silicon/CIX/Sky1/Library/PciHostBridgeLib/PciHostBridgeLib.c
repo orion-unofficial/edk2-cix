@@ -118,6 +118,9 @@ ConstructRootBridge (
   if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) &&
       ((Appeture->IoBase == 0) || (Appeture->IoSize == 0))) {
     // The resource allocator treats Base > Limit as an absent aperture.
+    // All other attributes in the Sky1 template are legacy I/O decodes.
+    Bridge->Supports   &= EFI_PCI_ATTRIBUTE_VGA_MEMORY;
+    Bridge->Attributes &= EFI_PCI_ATTRIBUTE_VGA_MEMORY;
     Bridge->Io.Base  = MAX_UINT64;
     Bridge->Io.Limit = 0;
   } else if (Appeture->IoBase) {
