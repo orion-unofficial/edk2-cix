@@ -41,6 +41,13 @@ enrolment, deletion, replay and tamper checks separately. Neither this
 harness nor reaching the BL32 entry proves linked initialisation or
 variable service operation.
 
+With the source NOR service, append `--program-errors` to exercise each
+ignored program in a small variable update. The test checks the command
+prefix against a successful update and reopens the store from cold.
+If retiring the old header fails after the replacement is committed,
+`EFI_DEVICE_ERROR` can accompany a durable new value. Verify the stored
+value before considering a retry.
+
 ## Historical inputs
 
 Reserve `stmm-release-matched.yaml` for release-native inputs pinned in
