@@ -291,6 +291,12 @@ CreateAmlCpcNode (
     return Status;
   }
 
+  // A failed SCMI query invalidates this domain only. The caller skips
+  // _CPC on EFI_NOT_FOUND and continues generating the remaining CPUs.
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) && ((Coreid >= CpcInfoCount) || (CpcInfo[Coreid].Revision == 0))) {
+    return EFI_NOT_FOUND;
+  }
+
   Status = AmlCreateCpcNode (
              &CpcInfo[Coreid],
              Node,
