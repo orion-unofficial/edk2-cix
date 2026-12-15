@@ -124,12 +124,14 @@ than reusing the input checkpoint's tree hash.
 
 ### Maintained StandaloneMM component
 
-The independently rendered StandaloneMM component has its own source history.
-Advance it with a reviewed descendant and matching `refs-cix.json` metadata:
+The shared StandaloneMM component has its own source history. Advance
+the 202611 component with a reviewed descendant and matching
+`config/refs-cix.json` metadata. Leave the historical 202608 component
+pinned for its own checkpoints.
 
 ```sh
 make integrate-source-release TYPE=unofficial COMPONENT=standalone-mm \
-  EDK2_BASE=edk2-stable202608 REF=<reviewed-descendant> ALLOW_REPLACE=1 WRITE=1
+  EDK2_BASE=edk2-stable202611 REF="$reviewed_descendant" ALLOW_REPLACE=1 WRITE=1
 ```
 
 This form requires an explicitly mutable `unofficial-component` record. It does

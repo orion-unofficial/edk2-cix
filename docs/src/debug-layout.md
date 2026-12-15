@@ -9,7 +9,8 @@ selected categories without labelled source diagnostics. It retains every bit.
 Dynamic/all-level logging and opaque vendor modules limit what that audit proves.
 
 The builder starts with the smaller of the RELEASE FD capacity and the
-selected loader limit, including for DEBUG builds. A recognised outer compressed-FV overflow triggers a rebuild
+selected loader limit, including for DEBUG builds. An outer compressed
+firmware volume overflow triggers a rebuild
 with a minimally larger, block-aligned FD. The generated FDF is private build
 state; vendor and overlay source files are never rewritten. Changing the size
 PCD can change compression, so retries remeasure rather than assume convergence.
@@ -33,38 +34,48 @@ The model did not reproduce the board failure. The meaning of those bytes
 and the exact hardware failure mechanism remain unknown. The ceiling
 remains conservative.
 
-The [limited logging recipe](debug.md#build-a-limited-logging-image) fitted at
-`0x200000` with the boot-manager mask. An error-only control needed
-`0x20c000` and was rejected before packaging. Category count alone does
-not predict size. [Build evidence](https://github.com/orion-unofficial/edk2-cix/actions/runs/49131091490/job/151134309376)
+## When a custom image needs more flash
 
-For the audited Radxa 1.3.1 loader and layout:
+O6 and O6N share the following terminal BL33 slots at `0x406000`.
+The build checks the selected BL1 identity and pinned flash configuration.
+A release number alone cannot authorise growth.
 
-| Actual signed BL33 FIP size | Result |
+| Radxa input | Original signed FIP allocation |
 | --- | --- |
-| Up to `0x1f9000` | Original allocation at `0x406000`, ending `0x5ff000` |
-| Above `0x1f9000`, up to `0x3fa000` | Requires `DEBUG_ALLOW_LARGE_IMAGE=1`; allocation ends at `0x800000` |
-| Above `0x3fa000` | Build fails, including with opt-in |
+| 1.3.0 | `0x210000` |
+| 1.3.1 | `0x1f9000` |
+| 1.3.2 and 1.3.3 | `0x229000` |
 
-The flash table retains the actual FIP payload length, as the vendor format
-requires. The flash slot is padded with `0xff`; padding is not appended inside
-the FIP or included as another authenticated executable. Full images remain
-exactly 8 MiB. An opt-in small build still uses the original layout.
+The loader in `bootloader1.img` (`fcddd093649e`) obtains both address and
+length from type 7 in the outer flash table (file offsets `0xa850c`,
+`0xa84bc`). Its descriptor at `0xd3358` permits a larger load than is safe
+on Orion. The FD must fit between `0x84400000` and the GOP framebuffer at
+`0x84800000`. Independently, the complete signed FIP including certificates
+and headers must fit in flash.
 
-There is a separate RAM bound: the FD loads at `0x84400000`, below the GOP
-framebuffer at `0x84800000`. Both the adaptive builder and chain validator limit
-the loaded FD to at most 4 MiB, subject to the loader ceiling. FIP certificates count against flash space but are not
-part of this loaded FD.
+If it fits the original allocation, the builder preserves that layout and
+normal OTA policy even with consent. Otherwise `DEBUG_ALLOW_LARGE_IMAGE=1`
+permits an **offline** full image up to the 8 MiB package boundary. This
+leaves at most `0x3fa000` bytes for the FIP. No earlier allocation moves.
+The outer table records the actual signed length. Unused space stays erased.
+The outer table is outside the signed payloads, so validation checks both
+the table and the [certificate chains](firmware-chain-validation.md).
 
-The extension is pinned to the exact audited BL1 and original layout. Other
-loaders retain their existing allocation until reviewed. In particular, Radxa
-1.2.4 already reserves through the chip's end, so using more of its original slot
-does not require permission to change its layout. No earlier region moves.
+## Storage and deployment boundary
 
-An enlarged 1.3.1 layout emits `cix_flash_all.bin`, its layout report and ordinary
-build evidence, but no OTA package. Use the existing full-image `startup.nsh`
-update path after independent recovery planning and testing on hardware.
-Build validation does not establish hardware boot acceptance.
+**Do not flash an enlarged image.** The UEFI variable store and FTW occupy
+`[0x388000, 0x400000)` and the configuration blocks end at `0x406000`.
+There is no later package entry, but the vendor TZCF at `0xf0000` describes
+secure NOR storage in `[0x600000, 0x800000)`. In the vendor trusted FIP
+`7ff0c68c436c`, BL31 passes this descriptor to BL32. Its ordinary 8 MiB
+JEDEC path uses those offsets. Even some original BL33 layouts overlap
+the declaration. An erased tail cannot establish runtime ownership.
+
+The full updater writes the whole image. OTA requires compatible layouts
+and is omitted on growth. Keep enlarged images off boot media until the
+fitted chip, backend selection and persistence contract establish that the
+range is free. Physical qualification still requires independent recovery,
+UART capture, readback, cold and warm boot and persistence checks.
 
 ## Logging behavior
 
@@ -78,7 +89,6 @@ Build validation does not establish hardware boot acceptance.
 | Direct progress diagnostics | Existing BDS/setup breadcrumbs provide targeted progress without enabling all DEBUG code |
 | Boot-manager categorisation | BM was added alongside existing INFO/LOAD/INIT membership; original categories and DEBUG_CODE gating remain |
 | Compiled-output guard | Requested INIT/BM BDS markers must actually survive into `BdsDxe.efi` |
-| Initial FD capacity | Custom 1.3.1 starts at `0x1f4000`, within the original slot; adaptive sizing increases it only when needed |
 
 This policy keeps verbose logging separate from full `FIRMWARE_TARGET=DEBUG`
 semantics. Printing still adds format strings, argument evaluation, calls and

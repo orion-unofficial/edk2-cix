@@ -49,7 +49,7 @@ as the trusted-world anchor pinned for the retained Radxa packages. This
 is the trusted-world root for the admitted source-built components. The
 UEFI delegation uses a separate key.
 
-For custom `CIX_RELEASE=1.2`, the helper now uses the published CIX root,
+For custom `CIX_RELEASE=1.2`, the helper uses the published CIX root,
 trusted-world delegation, BL31 and OP-TEE content keys for their respective
 certificates. It retains the byte-identical CIX 2026Q1 BL1 image. The preflight
 pins all copied key files, confirms the root against the selected stock
@@ -66,13 +66,9 @@ under `build-cache/trusted-component-qualification/`. The normal
 published. A `/cix-1.2/` source lineage in `RELEASE` alone does not activate
 this option.
 
-These private keys are public. A valid signature from them does not prove that
-only CIX produced the code. Offline validation also does not establish a
-particular board's fuse identity, rollback state or runtime compatibility.
-The [independent O6 BL1 re-signing report](https://github.com/Neol00/edk2-cix-unlocked/issues/12#issue-5555789220)
-covers the reported O6 experiment. A particular full-image build or
-other board still needs hardware evidence. Preserve a known-working
-programmer recovery image for any on-board experiment.
+The published private keys cannot establish exclusive CIX authorship.
+Keep independent [SPI recovery](update.md) available for any authorised
+on-board experiment.
 
 ## Limits and further evidence
 

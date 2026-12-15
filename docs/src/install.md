@@ -37,6 +37,10 @@ path printed by the successful invocation. For O6N the board and product
 components are `O6N` and `orion-o6n`. Keep the complete directory, including
 the Shell script, the EFI utilities and the manifest.
 
+**Stop if the manifest says `offline_only` or `full_image_only`.**
+Keep enlarged BL33 images on temporary host storage. They are for
+[offline layout testing](debug-layout.md) only.
+
 ### Verify the update kit
 
 Check the staged files and, after copying, run the same check against the
@@ -54,6 +58,8 @@ from pathlib import Path
 
 payload = Path(sys.argv[1])
 manifest = json.loads((payload / "payload-manifest.json").read_text())
+if manifest.get("offline_only") or manifest.get("full_image_only"):
+    raise SystemExit("Offline qualification only. Do not flash.")
 hashes = manifest["sha256"]
 required = {"startup.nsh", "FlashUpdate.efi", "cix_flash_all.bin"}
 if not required.issubset(hashes):
@@ -120,8 +126,8 @@ lets you choose when to run it. Verify that the script, EFI utilities and
 Custom `startup.nsh` uses the **full SPI image** `cix_flash_all.bin`.
 `cix_flash_ota.bin`, when present, contains the UEFI update payload and
 cannot update earlier boot components or SFH. A changed address or length
-is incompatible with the custom OTA path. Enlarged layouts and source SFH
-are full-image deployments. Never add an OTA file from a different build
+is incompatible with the custom OTA path. Source SFH remains a raw
+build option. Never add an OTA file from a different build
 to make a package appear complete.
 
 ## Update from the UEFI Shell

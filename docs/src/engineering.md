@@ -5,8 +5,8 @@ procedures for firmware developers. Start with the
 [image verification guide](release-qualification.md) for a normal
 build and update.
 
-- [BL33 layout](debug-layout.md) and [loader evidence](bl33-capacity-review-20260922.md)
-  explain how a debug build fits into the loaded memory and signed flash image.
+- [BL33 layout](debug-layout.md)
+  explains how a debug build fits into the loaded memory and signed flash image.
 - [Bootloader1 validation](bootloader1-validation.md) and
   [firmware certificate chains](firmware-chain-validation.md) cover archive
   integrity, vendor signatures and the limits of the offline trust checks.

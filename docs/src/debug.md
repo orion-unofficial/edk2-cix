@@ -61,19 +61,18 @@ remains on UART2.
   below the framebuffer. The custom path checks a 4 MiB RAM bound
   independently of the signed package and any tighter loader limit.
 
-If a diagnostic build exceeds a limit, use RELEASE or reduce the logging
-categories. Radxa 1.3.3 with vendor trusted firmware has more room than
-the capped 1.2.4 loader, but its flash layout still limits the signed FIP.
+If the signed package exceeds its original slot, the reviewed Radxa
+1.3.0–1.3.3 vendor layouts allow an offline full-image test. Use a
+temporary directory on the build host. The result has no OTA companion
+and must stay off the board.
 
-In the [O6 size check](https://github.com/orion-unofficial/edk2-cix/actions/runs/49434701054/job/152168880640)
-with Radxa 1.3.3, EDK2 202611 and firmware fixes enabled, RELEASE fitted
-with a `0x220000` FD. Full DEBUG needed at least `0x234000` bytes before
-signing overhead. The entire slot is `0x229000` bytes. Even with
-`DEBUG_ALLOW_LARGE_IMAGE=1`, the build stopped before installation.
-The [1.3.1 slot extension](debug-layout.md) applies only to its audited
-layout.
+```sh
+make install RELEASE=edk2-202611/radxa-1.3.3/unofficial FIRMWARE_BOARD=O6 \
+  ENABLE_FIRMWARE_FIXES=true FIRMWARE_TARGET=DEBUG \
+  DEBUG_ALLOW_LARGE_IMAGE=1 INSTALL_ROOT="$(mktemp -d)"
+```
 
-Verbose RELEASE keeps the other RELEASE code gates and is generally a
-narrower change than full DEBUG. An unrestricted verbose build and a
-full DEBUG build each need their own packaging and boot evidence. See
-[BL33 image layout and logging](debug-layout.md) for the build checks.
+The 1.2.4 O6 DEBUG build needed at least `0x23b000` bytes, above its
+loader ceiling. Use the limited RELEASE recipe for that loader.
+See [BL33 image layout and logging](debug-layout.md) for the separate
+limits and unresolved secure NOR ownership.

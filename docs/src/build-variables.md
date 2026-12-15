@@ -62,7 +62,7 @@ with sensor, wake, suspend and physical deployment still unverified.
 | `DEBUG_PRINT_ERROR_LEVEL=<u32>` | Unset. Accepts defined category bits as decimal or hexadecimal. With verbose logging off the default mask is `0x80000040`. Use `make help-debug RELEASE=edk2-202611/radxa-1.2.4/unofficial` to see the selected EDK2 categories. |
 | `UART3_ENABLE` | Off. Routes the header pins GPIO105/106 to UART3 and exposes it in ACPI. |
 | `DEBUG_ON_UART3` | Off. Sends firmware debug messages to UART3 and implies `UART3_ENABLE=true`. The management console remains on UART2. |
-| `DEBUG_ALLOW_LARGE_IMAGE` | Defaults to 0. Permits the audited flash-slot extension where applicable. The separate loader and RAM ceilings still apply. |
+| `DEBUG_ALLOW_LARGE_IMAGE` | Defaults to 0. Permits the [offline slot extension](debug-layout.md) for compatible custom images. Do not flash enlarged images. The separate loader and RAM ceilings still apply. |
 | `V`, `DEBUG` | Default to 0. Set either to `1` for additional host tool or build output. Use `FIRMWARE_TARGET` and the logging options above to change firmware output. |
 
 `FORCE_DEBUG_BUILD` remains an inert compatibility input. See

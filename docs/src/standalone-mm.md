@@ -36,94 +36,62 @@ payload before signing and records its identity in
 [signed-image workflow](stmm-actions.md) matches that receipt to the
 OP-TEE bytes in the signed FIP.
 
-## EDK2 release and boot-interface boundaries
+## OP-TEE and StandaloneMM handoff
 
-The EDK2 version used for the normal-world UEFI payload in `bootloader3.img`
-does not select the StandaloneMM version embedded in `bootloader2.img`.
-The latter contains TF-A BL31 and OP-TEE BL32; OP-TEE loads its embedded
-StandaloneMM payload. A 202608 UEFI build can therefore use the matched
-legacy OP-TEE/StandaloneMM pair without adopting a newer MM boot interface.
+Normal-world UEFI (BL33 in `bootloader3.img`) and secure-world EDK2
+have independent versions. OP-TEE (BL32 in `bootloader2.img`) supplies
+the MM boot interface. Pin the normal-world communication driver and
+trusted FIP for each Radxa family. Keep the identity check inside the
+rendered source so direct builds also verify the embedded FD before signing.
 
-Upstream EDK2 202411 is the last retained stable release whose ARM
-StandaloneMM core entry code consumes `EFI_SECURE_PARTITION_BOOT_INFO`.
-Starting with 202502, the entry implementation in
-`ArmPkg/Library/ArmStandaloneMmCoreEntryPoint` consumes FF-A boot information
-with HOBs or a firmware handoff transfer list. CIX OP-TEE v1.2 instead passes
-`stmm_boot_info`, CPU information and appended CIX flash-region information.
-The incompatibility concerns this OP-TEE-to-StandaloneMM handoff; it is not a
-202608 TF-A requirement or a reason to reject newer normal-world UEFI builds.
-The last legacy entry implementation is not, by itself, qualification of a
-generic 202411 image for CIX NOR storage and platform services.
+- `CFG_STMM_FFA_VERSION=10` selects the vendor interface. CIX passes
+  `stmm_boot_info`, CPU records and flash information. EDK2 202411 was the
+  last retained stable MM entry using `EFI_SECURE_PARTITION_BOOT_INFO`.
+  A legacy source build still needs the CIX flash-region adapter and
+  matching CPU and FF-A libraries.
+- `CFG_STMM_FFA_VERSION=12` selects the bridge to shared EDK2 202611
+  and rejects the pinned legacy FDs. It leaves OP-TEE's global FF-A
+  version unchanged. Since 202502 the Arm MM entry expects FF-A boot
+  information with HOBs or a transfer list. Build the MM core and CPU
+  driver together. The CPU entry protocol changed too.
 
-On supported O6 targets, `make build CIX_RELEASE=v1.2` checks payload
-identity. The build stages the approved vendor image and rejects an OP-TEE output that does not
-embed it before signing. A valid firmware-volume header or an EDK2 version
-at or below 202411 is insufficient approval for a replacement. Keep this
-check when adding source or hybrid StandaloneMM builds; qualify their own
-entry/CPU interfaces and payload identity independently of the UEFI release.
-Do not introduce a blanket EDK2 release ceiling for `bootloader3.img`.
+For the modern bridge, provide the FF-A boot header and HOB descriptor,
+PHIT, firmware volume, non-secure communication buffer and MM memory
+reservation HOBs. The first four reservation descriptors must cover the
+**decompressed** image allocation, secure shared buffer, normal
+communication buffer and heap, in that order. Check arithmetic overflow,
+bounds and free-memory top. Support version and endpoint queries,
+`FFA_MEM_PERM_GET` and `FFA_MEM_PERM_SET` from entry. Assembly requests stack
+permissions before the core enters C. Initialisation completes via
+`FFA_MSG_WAIT`. Retain direct-request MM communication.
 
-The pinned-payload integration executes inside the rendered source tree because
-direct developer builds do not invoke the outer build-branch caller. The helper
-and payload inputs therefore belong to the retained firmware source;
-qualification and report orchestration remain on `build`.
+The NOR, variable and FTW drivers consume CIX NVRAM GUID HOB
+`4c8167fc-5a9d-468e-a942-861fb50ab539`. Serialise its 36-byte payload
+explicitly in little-endian order. Write the three 64-bit bases for the
+variable store, FTW working area and spare, then the three 32-bit sizes
+in the same order. Align only the containing HOB to eight bytes.
 
-The current shared component compiles secure-world EDK2 202611 independently
-of the normal-world release. Its FF-A boot-information capability check examines
-that secure-world component. Normal-world 202208 retains the CIX MM
-communication driver and the same variable-message structures used by the
-modern secure-world variable service. The compatibility profile pins the
-normal-world communication executable and trusted FIP separately for each
-Radxa family. Normal-world FVB, variable-service and firmware layouts remain
-release-owned.
+## Secure EL0 cache coherency
 
-## Modern StandaloneMM source integration
+Bind `CacheMaintenanceLib` to `MdePkg/Library/BaseCacheMaintenanceLibNull`
+only with `StandaloneMmPeCoffExtraActionLib` and `StandaloneMmMmuLib`.
+After relocation, `UpdatePeCoffPermissions` requests read-only executable
+code via FF-A. Data and any code denied execution must remain non-executable.
 
-The modern boot interface is implemented on the maintained component branch,
-behind `CFG_STMM_FFA_VERSION=12`. The default, `10`, retains the vendor-image
-interface. The component rejects the two known vendor payloads when selected
-with the modern interface. Upstream
-OP-TEE supplies an FF-A 1.2 StandaloneMM loader interface and EFI HOB builders.
-The backport retains the CIX NOR and debug services and leaves the global
-OP-TEE FF-A version unchanged. Its HOB allocator corrects the upstream
-free-memory-top calculation and checks bounds and arithmetic overflow.
-Both configurations compile in the Linux buildbox, including the modern loader
-with the hybrid payload described below. Focused C tests exercise the actual
-helpers with mocked hardware. Failed TF-A NOR transactions terminate the secure
-partition rather than returning to the vendor driver, which ignores failed
-direct-response status. Subsequent recovery requires reopening the failed
-partition; this does not make an interrupted flash update atomic.
+OP-TEE's `spm_handle_set_mem_attr` calls `vm_set_prot`. For nonpaged
+writable regions losing write access it cleans the data cache
+(`DC CVAC`, `DSB SY`) and invalidates the instruction cache
+(`IC IALLUIS`, `DSB ISH`, `ISB`) at EL1. The decompressed FD needs this
+transition too. Older loaders may remove write access before granting
+execution. A paged loader needs a separate coherency review.
 
-The loader must provide an FF-A boot-information header and HOB descriptor,
-the PHIT and firmware-volume HOBs, the non-secure communication-buffer HOB,
-and the MM memory-reservation HOB. Modern ARM entry code expects the latter's
-first four descriptors to describe the image, secure shared buffer, normal
-communication buffer and heap, in that order. The CIX loader already knows
-these addresses and sizes. Describe the decompressed image allocation, not
-the compressed input length, and validate all bounds before entering it.
-
-The runtime adaptation must also implement version/endpoint queries,
-`FFA_MEM_PERM_GET`, `FFA_MEM_PERM_SET` and initialization completion through
-`FFA_MSG_WAIT`. Modern entry assembly requests permissions for its embedded
-stack before entering C code. Build the modern MM core and CPU driver together:
-their entry-point protocol differs from the legacy CPU-entry HOB contract.
-The existing direct-request MM communication path remains usable.
-
-Preserve the CIX NVRAM GUID HOB consumed by the NOR, variable and FTW drivers.
-Its GUID is `4c8167fc-5a9d-468e-a942-861fb50ab539`. Its payload is 36 bytes:
-three little-endian 64-bit bases (variable, FTW working, FTW spare), followed
-by three little-endian 32-bit sizes in the same order. This layout is recovered
-from both supported vendor core binaries and matches the CIX OP-TEE flash
-information. Serialize these fields explicitly; a naturally aligned C
-structure may include trailing padding. The containing HOB is aligned to
-eight bytes. Retaining the vendor NOR driver still requires this HOB.
-
-These contracts establish a source-based integration route, not a qualified
-replacement image. The public upstream RPMB example is not the CIX NOR target.
-Retained CIX service executables need their MM protocols, buffer conventions,
-PCD configuration and relocations checked against the replacement core. Keep
-the pinned production payload until a replacement passes the qualification
-below; do not weaken the payload guard merely to admit a newly built FD.
+The ordinary Arm cache library can trap here. `ESR_EL1=0x6232c001`
+identifies `MRS X0, CTR_EL0` with UCT clear. Preserve the UART log,
+PC/LR, SCTLR_EL1, MPIDR, runtime FD base, exact FD, signed image hash,
+matching ELF, linker map, compiler and source pins. Verify the linked
+libraries and permission transitions. Do not enable UCT/UCI globally.
+When changing MM, invalidate both the FD and dependent OP-TEE build
+caches and requalify the assembled signed image.
 
 ## Building the shared O6 integration
 
@@ -193,46 +161,17 @@ require their own signed-image, lifecycle and physical qualification.
 
 ### Current qualification boundary
 
-Qualification must establish the exact OP-TEE-to-StandaloneMM
-producer/consumer compatibility for the selected releases and bind the signed
-firmware payload to the tested compressed and decoded images. Preserve the
-required authentication, cold-persistence, NOR/FTW mutation and interruption
-comparisons, boundary controls, and parity with specific inherited failures.
-Size, hash or case-count checks alone do not replace required byte-level and
-behavioral comparisons. A restricted boundary control proves only the behavior
-it actually exercises; it does not qualify the complete component or boot chain.
-Keep full-image, emulated and physical-hardware evidence distinct.
+Follow the [qualification workflows](stmm-actions.md) for the exact
+signed image. The retained NOR service ignores failed direct responses.
+On TF-A NOR failure the bridge terminates the partition. Recovery
+requires reopening it and may still lose an interrupted update.
 
-Executing the actual hybrid AArch64 payload with the C-generated OP-TEE handoff
-and modeled NOR services exercises initialization, memory permissions, ordinary
-variable operations, authenticated PK enrollment/deletion, replay/tamper
-rejection, and cold-start persistence. These checks are useful offline evidence;
-they do not establish hardware boot, flash timing or power-loss behavior.
-
-### NOR interruption results
-
-With the retained vendor NOR service, the hybrid and vendor controls
-recovered 149 of 189 sampled interruptions. Both lost the variable in the
-same 40 cases (cuts 686–725). A restart after erasing the variable FV header
-can cause the retained NOR service to reformat the store before FTW recovers
-the spare copy. Replacing the variable and FTW executables alone left that
-behaviour unchanged.
-
-The tested shared 202611 **source-service** FD recovered all 40 affected
-snapshots and the preceding passing control in the model. This evidence
-applies to that payload and those inputs. It leaves physical power-loss
-recovery and the behaviour of other vendor boot stages open. Retain the
-paired controls and compare identical interruption states when changing
-the recovery path.
-
-## Historical EDK2 202608 hybrid qualification target
-
-The historical 202608 component remains pinned in `config/refs-cix.json`.
-Use the [historical qualification workflow](stmm-actions.md) and
-[cache regression notes](standalone-mm-cache-contract.md#historical-202608-cache-regression-reproduction)
-for release-native work. The 202608 full images for O6 on Radxa 1.2.4
-and 1.3.1 passed offline signed-image, authenticated-variable and
-cold-start model checks under their own component pins.
+If the variable FV header has been erased at restart, the vendor NOR
+service can reformat the store before FTW restores the spare. Keep
+interruption cuts 686–725 and the preceding passing control as paired
+regressions. The shared source-service FD recovered these snapshots in
+the model. Compare ordered flash mutations and resulting bytes across
+identical states. Physical power-loss recovery remains unverified.
 
 On 22 October 2026, an external O6 tester reported booting Radxa 1.3.1 on
 EDK2 202608 with `CIX_RELEASE=unofficial STMM=unofficial`, following build

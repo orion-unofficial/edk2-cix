@@ -69,6 +69,12 @@ class DocumentationPolicyTests(unittest.TestCase):
             command = [sys.executable, "-", directory]
             result = subprocess.run(command, input=verifier[1], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
+            for flag in ("offline_only", "full_image_only"):
+                (payload / "payload-manifest.json").write_text(json.dumps({"sha256": hashes, flag: True}))
+                result = subprocess.run(command, input=verifier[1], capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Do not flash", result.stderr)
+            (payload / "payload-manifest.json").write_text(json.dumps({"sha256": hashes}))
             (payload / "cix_flash_all.bin").write_bytes(b"different image")
             result = subprocess.run(command, input=verifier[1], capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)

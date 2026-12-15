@@ -28,18 +28,13 @@ For these formats, 0xff means inherit for one-byte BSET overrides and
 0xffff means inherit for frequency. For the three ECC fields 0 means
 disabled and 1 means enabled. A setup/BSET comparison assumes that the
 input images came from the same boot configuration and uses the updater's
-priority-mode gates. A matching request and override establishes
+priority-mode gates. Matching request and override values establish
 persistence. SE feature selection and subsequent training determine the
 programmed state.
 
-The full-image SHA-256 values in the stock replay manifests identify all
-16 reviewed O6/O6N vendor images from Radxa 1.2.1 through 1.3.3. Their type-3
-entries contain CDCB 2.0 and pass the offline inspection above. Type 3 begins
-at `0x3f8000` on the 1.2.x images and `0x400000` on the 1.3.x images. The
-payload ranges from 1488 to 1552 bytes. Discover its extent from each image's
-directory and validate its blocks before interpreting BSET. These observations
-describe the packaged bytes. Training and real flash persistence require board
-evidence.
+Discover type 3 and its extent from the SPI directory. Radxa 1.2.1–1.2.4
+place it at `0x3f8000` and 1.3.0–1.3.3 at `0x400000`.
+Validate the CDCB blocks before interpreting BSET.
 
 For an existing CIX crash capture use `--snapshot ddr.txt` or
 `--snapshot ddr-einfo.bin --snapshot-format binary` with the extracted
@@ -58,39 +53,54 @@ fields with the declared active-channel mask. Complete coverage means every
 declared channel has a mode sample. Effective protection remains unknown
 without positive priming and protected-range evidence from the same boot.
 
-Run the decoder tests with
-`python3 -m unittest discover -s scripts -p test_inspect_ddr_config.py`.
-Optional `ORION_DDR_TEST_*` paths in the test module accept the exact retained
-images indicated by their SHA-256 values. The tests cover raw CDOB and
-snapshot decoding with synthetic records. A vendor capture with a confirmed
-type map and collection phase is still needed. [Minisforum MS-R1 release image](https://pc-file.s3.us-west-1.amazonaws.com/MS-R1/BIOS/cix_flash_all2_MGP1WSB_20260429.zip)
+Run `python3 -m unittest discover -s scripts -p test_inspect_ddr_config.py`
+for decoder tests. For the vendor control-flow check on Linux with
+Unicorn 2.1.4, use the exact O6 1.2.4 and 1.3.3 images pinned in
+`scripts/ci/probe_vendor_inline_ecc.py` or the corresponding CI ZIPs.
+
+```sh
+python3 scripts/ci/probe_vendor_inline_ecc.py --legacy "$LEGACY" --later "$LATER"
+```
+
+## What proves Inline protection
+
+Both vendor SE generations write `+0x410[25:24]` mode 1, invoke mode-4
+priming BIST, then enter mode 3 even on timeout or a nonzero failure
+mask. The probe executes the relevant vendor instructions with modelled
+I/O. Optional MBIST and the training result cannot attest this step.
+The later SE's Inline getter reads a stored override. Inline bypasses
+the normal training DFS branch. Check runtime rate through supported
+telemetry without forcing a switch.
+
+Require a supported, non-mutating same-boot diagnostic from CIX for the
+exact stepping. Record positive mode-4 completion **and pass** on every
+active controller across the intended ranks and protected ranges, parity
+exclusions, effective mode, active FSP, rate and DFS policy. Source SE
+must stop or enter qualified recovery on timeout, failed or missing
+results before exposing protected memory to the AP. Mode 3 alone cannot
+admit the map. Require non-clearing error telemetry.
+
+The later [SE crash collector](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_dst/se_crash_monitor/se_crash_drv.c)
+can report `+0x580` but omits `+0x410`, the CE/UE capture banks, master
+summary and ECC mask. BIST completion may already have been acknowledged.
+Capture SE UART from power-on because RAM logging starts after DDR
+initialisation. A quiet log cannot establish success. Correlate any abort
+with same-incident status or logs before attributing it to ECC.
 
 ## Expected memory geometry
 
-The inspected old and later SE use the same formula on the four-channel
+Both SE generations use the same formula on the four-channel
 cold-boot path. `TotalSize` is nominal capacity less one eighth when Inline
 ECC is enabled. With MTE disabled, `AvailableSize` equals `TotalSize`.
 With MTE enabled, take `L = min(TotalSize, 30720)` in MiB and subtract
 `64 + floor(L / 32)` from `L`. The two-channel post-CI path in both binaries
 branches around the normal `AvailableSize` writer. Use a separate map
-capture for harvested channels. The stock CONF profiles used for this
-table all specify channel mask 0x0f.
-
-| Nominal GiB | Total with Inline MiB | Available with MTE only MiB | Available with Inline and MTE MiB |
-| ---: | ---: | ---: | ---: |
-| 8 | 7168 | 7872 | 6880 |
-| 12 | 10752 | 11840 | 10352 |
-| 16 | 14336 | 15808 | 13824 |
-| 24 | 21504 | 23744 | 20768 |
-| 32 | 28672 | 29696 | 27712 |
-| 48 | 43008 | 29696 | 29696 |
-| 64 | 57344 | 29696 | 29696 |
-
-O6 has all listed profiles. O6N starts at 16 GiB and omits 8 and 12 GiB.
-Link ECC alone is expected to leave these sizes unchanged. On 48 and
-64 GiB the MTE cap hides the complete Inline deduction from
-`AvailableSize`, while `TotalSize` still reflects it. At 32 GiB the
-deduction visible in `AvailableSize` with MTE is 1984 MiB.
+capture for harvested channels. The stock four-channel CONF profiles
+(mask `0x0f`) cover 8, 12, 16, 24, 32, 48 and 64 GiB on O6. O6N starts
+at 16 GiB. Use the decoder's `--capacity-gib` projection for the fitted
+part. Link ECC alone should leave capacity unchanged. On 48 and 64 GiB
+the MTE cap hides the entire Inline deduction from `AvailableSize`.
+At 32 GiB the visible deduction with MTE is 1984 MiB.
 
 Treat `AvailableSize` as the span budget before firmware reservations.
 With `A = AvailableSize` in MiB the low range starts at `0x80000000`
@@ -111,8 +121,8 @@ against the exact profile and the appropriate EFI memory types.
 | Audio, fixes-enabled Radxa 1.2 family | 0xcde00000 | 0xd0000000 |
 
 The 1.3 audio aperture is 50 MiB. Fixes-enabled 1.2 reserves the full
-34 MiB legacy aperture. Stock 1.2.4 does not reserve that whole range;
-inspect its actual map. A kernel AML override cannot create the missing
+34 MiB legacy aperture. Stock 1.2.4 leaves part of that range
+unreserved. Inspect its actual map. A kernel AML override cannot create the missing
 producer reservation or prove prior HiFi5 quiescence.
 
 Check the FD at 0x84400000 and any runtime, ACPI, TEE or profile-specific
@@ -128,93 +138,41 @@ admission and verify the reported ranges against the actual board map.
 
 ## Hardware sequence
 
-Use a recoverable test board with a verified SPI backup. Plan
-independent recovery before changing DDR training. Keep unrelated
-firmware variables, OS data and boot media out of the experiment.
+Vendor-controlled Inline qualification and Linux interrupt ownership
+are independent. Neither is authorised by offline results.
 
-A 64 GiB Minisforum MS-R1 owner reports silent corruption with ECC off
-on both factory firmware and `MGP1WSB_20260429`. The reported failure
-matrix includes a generic ARM64 kernel and a separate MTE-disabled run.
-With Inline ECC enabled on `MGP1WSB_20260429`, the owner observed
-synchronous external aborts at 5500, 4800 and 3200 MT/s. That behaviour
-is consistent with detection of an uncorrectable error. The correction
-algorithm, successful single-bit correction and the cause of the aborts
-remain unverified. [CIX BIOS issue #5](https://github.com/cixtech/bios/issues/5)
+1. Admit an exact, recoverable spare four-channel 32 GiB O6 and its DRAM
+   profile. Keep stock 1.3.2 RELEASE as the first control. Admit 1.3.3
+   separately for the pilot because BL33 differs despite matching early
+   payloads. Record the board, fitted parts, full image, BL1/SE, type 3,
+   BL33 and all firmware selectors.
+2. Require two matching independent SPI reads and proven recovery of the
+   directory, Setup variable and type-3 erase units. A type-7-only OTA
+   cannot restore BSET. Keep the OS and persistent data isolated.
+3. Compare cold boots with ECC off, Inline only (`MemIEcc=1` through HII),
+   then restored off. Keep both Link directions, optional MBIST and MTE
+   off. At each change verify the Setup payload, BSET checksum, type-3
+   readback and unchanged unrelated fields. Intercept automatic resets
+   in Setup or the shell before a separate full power cycle.
+4. Capture SE and AP UART from power-on, the effective-state diagnostic,
+   authorised 24-byte CDOB and complete EFI `memmap` before the OS.
+   Require channel mask `0x0f`, the expected 32768 to 28672 MiB transition
+   and disappearance of high RAM. Check all reservations and the physical
+   gap. Stop before OS boot on any missing or failed evidence, unexpected
+   training, persistence or map result. Use approved recovery if necessary.
+5. Only on an admitted map, compare CPU memory integrity up to the highest
+   usable pages, checksummed storage/USB DMA, GPU, media and audio with
+   the same SMMU policy. Compare faults and bounce behaviour. After
+   restoring the baseline recheck SPI, variables, training and maps.
+6. Require matched bench evidence or separately approved fault tests.
+   Demonstrate correction with a known single-bit error, an attributable
+   SE correctable event and the original data returned from DRAM.
+   Qualify uncorrectable detection and containment independently.
 
-1. **Pin the image and recovery.** Start with the exact Radxa 1.3.2
-   RELEASE full image for the board. Later compare matched Unofficial 1.3.2
-   RELEASE inputs on that board, first using vendor trusted firmware and
-   then the older CIX 2026Q1 SE selection. Record board revision, DRAM
-   markings and capacity, artifact receipt, BL1/SE-window, BL33, full-image
-   and type-3 hashes and all trust/profile selectors. In a matched
-   Unofficial pair, keep the source target, compiler, variables backend
-   and StandaloneMM choice fixed where supported. Record all required
-   trusted-chain changes. Use retained controls where they match and admit
-   a matched build only when needed. Keep the stock image as a distinct
-   control. The retained 202608 old-SE candidate is offline evidence.
-   [Radxa release 1.3.2](https://github.com/radxa-pkg/edk2-cix/releases/tag/1.3.2)
-2. **Capture a recoverable baseline.** Take two independently read, matching
-   full SPI images and retain the actual type-3 erase unit(s), directory,
-   original setup variable and recovery inputs. Check SPI geometry and that
-   recovery can restore BSET on this board. The stock 1.3.2 OTA contains
-   only type 7, so restoring BL33 alone cannot restore BSET. Keep both
-   read and write Link ECC, Inline ECC and optional MBIST explicitly
-   disabled. Check MTE off through a supported method or the cold-boot
-   CDOB geometry and hold the remaining DDR options fixed. If MTE control is
-   unavailable, record that limitation and choose a baseline with an
-   observable capacity delta. Save, compare HII/varstore and BSET, cold boot,
-   and collect baseline SE and AP UART, CDOB and UEFI `memmap` output.
-3. **Change Inline ECC alone.** Save `MemIEcc=1` through HII. Check a
-   read-back of the type-3 erase unit against the baseline, the BSET
-   checksum, the setup variable and the unchanged other DDR fields.
-   If Save forces a reset, intercept it in Setup or the shell and verify
-   persistence before a separate full power cycle. Cold boot into the
-   UEFI shell. Capture the log
-   from power-on through training and record ECC mode, initialization or
-   priming completion and errors where emitted. Keep optional MBIST
-   disabled. SE internally uses BIST mode 4 for Inline priming. If
-   RELEASE omits those messages, record the status as unavailable.
-4. **Admit the map before normal OS boot.** Collect CDOB through an
-   authorised reader for the shared RAM record and collect the complete
-   EFI map. Check both capacities and boundaries against the table,
-   all fixed and dynamic reservations, and absence of usable pages in
-   the gap or beyond the predicted ends. Stop at an inconsistent write,
-   unexpected training or map failure and use the established recovery
-   path. On the 32 GiB MTE-off control, require the expected 4096 MiB
-   reduction and disappearance of high DRAM.
-5. **Exercise the admitted map.** Use a disposable OS and the existing
-   board qualification harness. Run CPU memory integrity tests over
-   allocated RAM, with coverage of the highest usable low and high pages
-   where present. Verify sustained storage/USB DMA with end-to-end checksums,
-   GPU allocation and workload, and media/audio paths that use fixed
-   reservations. Use equivalent SMMU configuration on baseline and
-   candidate. Compare IOMMU faults, DMA mappings or bounce behaviour,
-   memory-test failures and device regressions. Capture normal firmware
-   DMA workload results where the preboot path is available. Successful
-   workloads establish stability and map compatibility. Correction and
-   reporting require separate evidence.
-6. **Restore and extend.** Restore the explicit baseline through HII and
-   verify SPI, BSET, varstore, cold training and both memory maps. If HII
-   cannot return to the original state, use the approved exact recovery
-   path and verify the saved erase unit. For Link qualification first get
-   exact DRAM part, revision, per-FSP MR22 and read/write DBI requirements
-   from the vendor. Qualify read Link only, write Link only, then both.
-   Follow with Inline plus Link, all four MTE/Inline states, DFS transitions
-   and suspend/resume. Capture the firmware's applicable effective state
-   and map after each transition. Use separately approved procedures for
-   any future fault qualification.
-
-## Firmware evidence needed for an effective-state diagnostic
-
-Ask CIX for the exact controller revision and per-stepping field
-definitions, including an agreed vendor capture type and timing. Obtain
-the active FSP selector and a supported way to observe MR22 and DBI on
-every enabled channel and rank without altering DDR state. Establish which
-accesses are permitted at each privilege level, their width and side
-effects, clock and power prerequisites, and sampling consistency across
-DFS and resume. Prefer a CIX-provided post-training snapshot over direct
-host access. The public TRM aperture, ACPI resources and the similar
-Denali IP name cannot establish access semantics. [CIX P1 documentation](https://dl.radxa.com/orion/docs/)
+For Link ECC verify the fitted DRAM revision, per-FSP MR22 and DBI on all
+ranks. Qualify each direction, both together and the Inline combination.
+Check each MTE/Inline state independently. Revalidate effective state and
+geometry across DFS, warm reset and resume before extending any claim.
 
 ## DDR low-power control
 
@@ -232,38 +190,18 @@ Keep the override hidden for these configurations. A future control needs
 an identified BL31, explicit read-only capability discovery and validated
 save/restore semantics. Probe neither argument of the existing setter.
 
+Also require safe repeated disable and enable-before-disable handling
+and agreement with Linux patch 72025 on ownership. Unknown capability
+must leave the controller unchanged.
+
 ## SE identity and DDR interrupt handoff
 
-The hashes identify saved payloads. The SE window is BL1 file range
-`[0x1000,0x52000)`. The offsets below are BL1 file offsets. Thumb code
-at file offset 0x1000 maps to SE runtime address 0x20000000.
-
-| Payload | BL1 SHA-256 | SE window SHA-256 |
-| --- | --- | --- |
-| Radxa 1.2.4 `Firmwares` | `92fe13e4aee7fe5d18e3cc8a7f693c7d02d0b2d62739c2c031e31b9f1bb6eb5d` | `1df4ec5da0595da2b3fe3d21a411d25b66481eb5127f8b69a4090cc46a26285d` |
-| Radxa 1.2.4 `Firmwares2` | `ed15fa1ec411437812af1830816d624138824a1c6bafd64d5400a9da4f969676` | same as Radxa 1.2.4 |
-| CIX 2026Q1 `Firmwares` | `04be52c3a0df73fe4461cd5b41a5fe1be0e9d02a3b22cb0dd2514e305f102c74` | same as Radxa 1.2.4 |
-| MetaComputing FML13V04 | `6412e4d7ad8472aa71f20c291a1bcc22072413e0c5a3e6ba7b56bce4a254a706` | same as Radxa 1.2.4 |
-| Radxa 1.3.2 and 1.3.3 `Firmwares` | `fcddd093649e243b16e0b9f92ec3bec7e68e03fe78fed2c594952f0eefd72f15` | `ec76b91419856f3a76da35afd3ba558a40f525af6c517d7fe4783e7bf96070d5` |
-| Radxa 1.3.2 and 1.3.3 `Firmwares2` | `f7472148853fc795b60a4829c26ee64f04173eb14fc24f3eb7c8a42eea5651c0` | same as Radxa 1.3.2 |
-| Minisforum MS-R1 `MGP1WSB_20260429` | `7b1e83adddabf774bbab475cc60cc0e5afb6d19c255b19848230717e0a209412` | `a6587fda681a495ad1afdbf3fda3157c68627c506865cb8dd0087045f5c87bbf` |
-
-| SE generation | SE boot inventory string | `0x8200000f` callback | `0x82000011` callback | Register-mailbox dispatch / ACK store |
-| --- | --- | --- | --- | --- |
-| Legacy Radxa / CIX / MetaComputing | `beta2.0-4888f0b8d582` | `0x2e540` | `0x2ec54` | `0x28570` / `0x2859c` |
-| Later Radxa | `beta2.0-b212f86ffdf4` | `0x2e560` | `0x2ec74` | `0x285b8` / `0x285e4` |
-| April MS-R1 | `beta2.0-4c559380f5ef` | `0x2e520` | `0x2e608` | `0x2d308` / `0x2d334` |
-
-All three version callbacks return the same 12-byte tuple
-`{errcode=0, major=2, minor=0}`. TF-A documents the query on its secure
-AP-to-SE mailbox. The SE boot paths build the inventory string at SE
-`0x63e01000` using the Radxa literal pool at `0x3904`–`0x391c` or the
-MS-R1 pool at `0x194c`–`0x1964`. Radxa 1.3.2 `ShMemLib.lib`
-maps `SMEM_VER_SE` to AP `0x83e01000` (128 bytes). `FwVersionDxe`
-reads it and exports the SE component through SMBIOS Type 45. This is
-a self-reported boot inventory string. Admission needs a supported,
-fresh association with the exact loaded payload and a separately
-qualified command contract. [CIX TF-A mailbox](https://github.com/orion-unofficial/edk2-cix/blob/114fb20577bcc4038025de4e12bca60e04dd5212/plat/cix/sky1/drivers/mailbox/mailbox.c)
+Identify the executing SE independently of its version. Legacy and later
+Radxa SE windows (`[0x1000,0x52000)` in BL1) differ, yet both return
+`{0,2,0}` to `0x8200000f`. SMBIOS Type 45 exports the boot inventory at
+AP `0x83e01000` (`beta2.0-4888f0b8d582` or `beta2.0-b212f86ffdf4`).
+These self-reports need a fresh association with the exact executing
+payload and a qualified command contract.
 
 The AP client sends words `8` and `0x82000011` asynchronously and
 requests no reply. A queue token can precede delivery. The examined SE
@@ -276,36 +214,24 @@ NVIC pending clear, controller status or mask access, or AP routing
 change in this callback. The writes repeat the same local state at a
 fixed topology. Retry after ambiguous submission has no supported
 semantics. No ownership query or reverse handoff was identified.
-Independent proof of relinquishment and a pending-event contract are
-required for admission. [CIX AP IPC client](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_ap2se_ipc.c)
+[CIX AP IPC client](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_ap2se_ipc.c)
 
-Later Radxa DDR initialization reaches `0x22b68` via `0x19616`,
-`0x1d2dc` and `0x1fb4a`. It installs and enables SE handlers by
-active mask and can acknowledge controller status through `0x1d0e8`.
-A cold-power recovery check must independently observe restored SE
-handlers. TF-A's normal system reset requests a warm reset, and system
-resume has a separate SE mailbox path. The PM payloads contain DDR DFS
-and retention paths. An SE restart that runs DDR IRQ initialization can
-invalidate AP ownership. Reboot, kexec and driver reprobe do not prove
-restoration. [CIX TF-A reset and resume](https://github.com/orion-unofficial/edk2-cix/blob/114fb20577bcc4038025de4e12bca60e04dd5212/plat/cix/sky1/sky1_pm.c)
+**If a handoff might have executed, an absent or ambiguous reply
+forbids both retry and DDR status acknowledgement.** Require independent
+proof that the SE handlers have relinquished ownership and a defined
+disposition for pending events. Verify that cold-power recovery actually
+restores the SE handlers. A [warm reset or resume](https://github.com/orion-unofficial/edk2-cix/blob/114fb20577bcc4038025de4e12bca60e04dd5212/plat/cix/sky1/sky1_pm.c),
+kexec or driver reprobe cannot establish restoration. SE restart may
+invalidate AP ownership.
 
 ## CDOB and controller access
 
-The SE writes CDOB 1.0 at SE `0x63c00000`. The legacy signature
-literal is at `0x1f220`. The later Radxa and MS-R1 writers are at
-`0x1fbac` and `0x28f3c`. Radxa maps `SMEM_INFO_MEM` to AP
-`0x83c00000`, the DCT0–3 shared page within an EFI Runtime Services
-Data allocation. An archived Orion O6 1.2.4 Linux boot lists it as
-reserved. On the pilot verify the actual EFI and Linux maps, producer
-and record lifetime. Validate the 24-byte record, including magic,
-version, DDR type, channel mask, plausible ranks and frequency, and
-capacity consistent with the board and EFI map. Prefer the four-channel
-`0x0f` case. The vendor two-channel mask is `0x0c`. CDOB supplies
-aggregate geometry, and its ECC byte combines Inline and Link policy.
-The April MS-R1 DSDT (SHA-256
-`a8f27c65aceb30eb32d92946e25e75da073eee17c0b93176554b8085d5fcb321`)
-has the Orion DDR and mailbox wiring. The retained MetaComputing DSDT
-has the mailbox and lacks the DDR controller devices.
+CDOB 1.0 at SE `0x63c00000` maps to AP `0x83c00000` in the DCT0–3
+shared EFI Runtime Services Data page. Check producer, lifetime and
+both EFI and Linux reservations. Validate the 24-byte record's magic,
+version, DDR type, channel mask (`0x0f` or harvested `0x0c`), ranks,
+frequency and capacity against the board and map. Aggregate `EccType`
+cannot distinguish Inline from Link or attest protection.
 
 The AP level-high GSIVs 239/242/245/248 map to DDRC0–3 at
 `0x0c010000 + n * 0x20000`. Limit mapping to 64 KiB. The second 64 KiB
@@ -326,29 +252,3 @@ same-bit arrival during acknowledgement with CIX. The multiple bits
 indicate coalescing without supplying an event count. Agree how the AP
 handles pending and non-ECC causes on the same controller line.
 [CIX vendor DDR handler](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_dst/dst_ddr_exception.c)
-
-## Inline mode and crash evidence
-
-All three builds clear `+0x410[25:24]` on the disabled path, write mode
-1 before Inline BIST priming, and OR in mode 3 after the call on active
-controllers. The mode 1 / mode 3 instructions are `0x1fd38/0x1fd7a`
-(legacy), `0x20720/0x20762` (later Radxa) and `0x272cc/0x2730e`
-(MS-R1). Mode 2 at this offset remains undefined in the evidence.
-Model checks of the two retained Radxa SE generations reached mode 3 even
-when BIST priming failed or timed out. A mode-3 capture therefore needs
-independent evidence of successful priming.
-Qualify successful initialization, per-controller read access, codeword
-and correction guarantees, range coverage and validity after DFS,
-warm reset and resume before reporting effective protection. Basic
-controller-level CE/UE reporting has a separate admission gate.
-
-The April MS-R1 AP-watchdog path at `0x17a80` captures through
-`0x17c04` and can export a DDR record through `0x17cac`.
-Later Radxa has the corresponding capture/export at `0x16080/0x16128`.
-The layout has a type-0 local RCSU `+0x408` row and 16 type-1 DDRC
-rows for the status and ACK banks, including `+0x580`. It omits
-`+0x410`, the CE/UE capture banks, master summary and ECC mask.
-Vendor RDR registers a RAM buffer and exports CRC-checked records.
-Correlating a synchronous external abort with a DDR UE requires a
-same-incident snapshot or SE UART capture. Collection and persistence
-across reset need qualification. [SE crash collector](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_dst/se_crash_monitor/se_crash_drv.c)

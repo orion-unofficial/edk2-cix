@@ -24,51 +24,31 @@ BL32. These runs produce encrypted evidence.
 - Board boot, UART, physical persistence, power interruption, suspend and
   Secure Boot each need separate hardware evidence.
 
-Preserve the identities of tested inputs, controls and material failures.
-A successful candidate run covers only the selected candidate. Verify the
-effective changes and requalify any maintained descendant whose inputs
-differ. Preserve essential evidence before CI expiry. Recreate generated
-outputs from pinned inputs when practical.
+## Offline lifecycle check
 
-## Maintainer procedure for historical release-native inputs
+On Linux with `python3-unicorn`, a host C compiler, libc headers and
+UBSan, use the selected OP-TEE source and matching uncompressed FD.
 
-Use `stmm-release-matched.yaml` only for the release-native cases in
-`config/stmm-ci.json`. Its preflight and native compilation stages always
-leave overall qualification incomplete. For the current shared 202611
-component use the supported-firmware workflow instead.
-
-For an approved dispatch, use the exact published build SHA. Check the
-selected ref immediately before dispatch. Each job verifies that the
-checkout, workflow and requested harness resolve to that commit.
-
-```bash
-PUBLISHED_HARNESS_SHA='<full 40-character SHA of the approved published commit>'
-test "$(gh api repos/orion-unofficial/edk2-cix/git/ref/heads/build --jq .object.sha)" = "$PUBLISHED_HARNESS_SHA" &&
-gh workflow run stmm-release-matched.yaml --repo orion-unofficial/edk2-cix \
-  --ref build -f selection=maintained -f stage=preflight \
-  -f harness_sha="$PUBLISHED_HARNESS_SHA"
+```sh
+python3 scripts/ci/qualify_stmm_lifecycle.py --source "$OPTEE_DIR" --fd BL32_AP_MM.fd
 ```
 
-Choose `case_key` for one recorded case or leave it blank for all cases
-in the selection. Candidate inputs must be available at their recorded
-identities. Never substitute a maintained branch tip for a missing object.
-Review the applicability report and per-case receipts before choosing
-`stage=native-compile`. Ineligible cases block compilation. O6N requires
-separate source integration and controls.
+This exercises host-compiled OP-TEE session functions and the AArch64
+FD with modelled loading, transitions and NOR. Check communication
+after close and reopen separately from persistence across a cold start.
+Ordinary close can leave the partition alive. Run authenticated PK
+enrolment, deletion, replay and tamper checks separately. Neither this
+harness nor reaching the BL32 entry proves linked initialisation or
+variable service operation.
 
-The native stage uses the pinned compiler recipe unless the manifest
-selects a reviewed compiler image. Platform, source-port and vendor
-regressions run before compilation. They stage the legacy header and
-DEPEX patch from the pinned 202608 StandaloneMM source and check their
-exact bytes. The aggregate rejects missing, duplicate, stale or
-contradictory results. The historical native 202411 and 202502 heap
-failures and the limited storage coverage of the 202208 boundary
-control remain specific to those cases.
+## Historical inputs
 
-For example, the [historical 1.2.4 native compile](https://github.com/orion-unofficial/edk2-cix/actions/runs/47400365972)
-produced an FD different from the one in the signed descendant previously
-used for transport review. Reusing that descendant's results would have
-qualified the wrong payload.
+Reserve `stmm-release-matched.yaml` for release-native inputs pinned in
+`config/stmm-ci.json`. Verify the published harness SHA and each
+component identity before dispatch. Preflight and native compilation
+alone leave qualification incomplete. Keep 202411/202502 heap failures
+and the 202208 control's limited storage coverage scoped to those
+inputs. Use the supported-firmware workflow for the shared component.
 
 ## Component review boundaries
 
@@ -86,14 +66,9 @@ Vendor binaries and historical images require independent evidence.
 | Enforce the mbedTLS raw RSA input bounds and authenticate the same ciphertext bytes used by AES-GCM decryption. | [RSA bounds](https://github.com/OP-TEE/optee_os/security/advisories/GHSA-gmqx-wv87-4wcp), [AES-GCM correction](https://github.com/OP-TEE/optee_os/security/advisories/GHSA-x5gf-gfcg-g325) |
 
 The maintained TF-A includes the GICv3 corrections for SRE ordering,
-redistributor writes and SCR_EL3 restoration. The historical 202608
-transport review found the earlier sequences in the reviewed 1.2.4 and
-1.3.2 BL31s, including the two stock binaries.
-Their SHA-256 hashes are
-`aa083218bd9923e4c96df4a5f5d8a0e97dbcb259ca165319821f66f51f67e3f6`
-(1.2.4) and `331b6e998e0c398a0df307d70135cb7744ca0366baafbb705fca2db863b9247c`
-(1.3.2). Causation of a particular board's deep-resume failure remains
-unverified. [Radxa issue 35 and upstream fixes](https://github.com/radxa/edk2-platforms/issues/35)
+redistributor writes and SCR_EL3 restoration. Stock 1.2.4 and 1.3.2
+BL31 retain earlier sequences. Their role in deep-resume failure
+remains unverified. See [Radxa issue 35](https://github.com/radxa/edk2-platforms/issues/35).
 
 The maintained OP-TEE retains its secure-storage key derivation. Radxa 1.2.x
 and 1.3.x use different vendor derivation paths, so replacing the maintained
