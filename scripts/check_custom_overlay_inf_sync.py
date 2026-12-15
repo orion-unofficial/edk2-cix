@@ -69,6 +69,14 @@ def compare_overlay_inf(
     source_sections = parse_inf_sections(source_inf)
     problems: list[str] = []
 
+    # CIX's ext4 INF uses the instance basename as the library class.
+    # Require the class exported by RedfishPkg in the custom module.
+    if overlay_inf.relative_to(overlay_root).as_posix() == "edk2-platforms/Features/Ext4Pkg/Ext4Dxe/Ext4Dxe.inf":
+        libraries = source_sections.get("LibraryClasses", set())
+        if "BaseUcs2Utf8Lib" in libraries:
+            libraries.remove("BaseUcs2Utf8Lib")
+            libraries.add("Ucs2Utf8Lib")
+
     for section_name, source_entries in source_sections.items():
         missing_entries = sorted(source_entries - overlay_sections.get(section_name, set()))
         for entry in missing_entries:
