@@ -415,6 +415,7 @@ ThermalZone(TZTR) {
   Name (_STR, Unicode ("SoC Trace"))
 }
 
+#ifdef ORION_SCMI_NTC
 ThermalZone(TZN0) {
   Method(_CRT) { Return(0x0E80) }       // Critical trip point: 98°C
   Method(RTMP, 0, Serialized) {
@@ -472,4 +473,5 @@ ThermalZone(TZN1) {
   Method(_TZP) { Return(10) }
   Name (_STR, Unicode ("Board NTC 1"))
 }
-#endif
+#endif // ORION_SCMI_NTC
+#endif // ENABLE_FIRMWARE_FIXES
