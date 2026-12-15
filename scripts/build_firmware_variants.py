@@ -404,6 +404,8 @@ def main() -> int:
             previous_ccache_stats = next_ccache_stats
 
         source_root = variant_root / "edk2"
+        if any(source_root.rglob("bl33-offline.spi")):
+            raise RuntimeError("An offline BL33 image cannot enter a firmware distribution")
         if args.archive_format == "zip":
             create_zip(output_path, source_root)
         else:
