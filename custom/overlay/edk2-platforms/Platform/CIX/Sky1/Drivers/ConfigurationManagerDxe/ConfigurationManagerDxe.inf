@@ -37,6 +37,7 @@
   UefiRuntimeServicesTableLib
   BaseMemoryLib
   CpuInfoLib
+  ArmGenericTimerCounterLib
   ConfigParamsDataBlockLib
 
 [Protocols]
