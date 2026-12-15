@@ -65,6 +65,7 @@
   Silicon/CIX/Sky1/CixPkg.dec
 
 [LibraryClasses]
+  PlatformPcieLib
   PcdLib
   DevicePathLib
   UefiBootServicesTableLib
