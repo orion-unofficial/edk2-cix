@@ -118,13 +118,20 @@ def validate_build_options(path: Path, board: str, version: str, fixes: bool, ex
         revision = defines.get("COMMIT_HASH", "")
         require(re.fullmatch(r"[0-9a-f]{7,40}", revision), "missing DEBUG source identity")
         version += "-debug+" + revision
-    for key, expected in {
+    required_defines = {
         "ARCH": "AARCH64",
-        "DEBUG_VERBOSE": "TRUE" if diagnostic else "FALSE",
         "ENABLE_FIRMWARE_FIXES": "TRUE" if fixes else "FALSE",
         "ENABLE_EXPERIMENTAL_UEFI_SETTINGS": "TRUE" if experimental else "FALSE",
         "UEFI_FW_VERSION": version,
-    }.items():
+    }
+    if debug:
+        # The adaptive build uses the board's native DEBUG logging. Make
+        # emits these defines only for explicit overrides.
+        require(not diagnostic and "DEBUG_VERBOSE" not in defines and "DEBUG_PRINT_ERROR_LEVEL" not in defines,
+                "BuildOptions mismatch: unexpected DEBUG logging override")
+    else:
+        required_defines["DEBUG_VERBOSE"] = "TRUE" if diagnostic else "FALSE"
+    for key, expected in required_defines.items():
         require(defines.get(key) == expected,
                 f"BuildOptions mismatch: {key}={defines.get(key)!r}, expected {expected!r}")
     if selectors is not None:

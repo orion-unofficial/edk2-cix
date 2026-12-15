@@ -154,13 +154,19 @@ class FirmwareEvidenceTests(unittest.TestCase):
         self.fixture(fixes=True)
         version = "1.3.3+fixes-debug+abc1234567"
         original = self.options.read_text()
-        options = original.replace("'1.2.4+fixes'", f"'{version}', 'COMMIT_HASH': 'abc1234567'")
+        explicit = original.replace("'1.2.4+fixes'", f"'{version}', 'COMMIT_HASH': 'abc1234567'")
+        options = explicit.replace("'DEBUG_VERBOSE': 'FALSE', ", "")
         self.options.write_text(options)
 
         def check():
             return evidence.validate_build_options(self.options, BOARD, "1.3.3+fixes", True, False, debug=True)
 
         self.assertEqual(check(), version)
+        for override in (explicit, explicit.replace("'FALSE',", "'TRUE',", 1),
+                         explicit.replace("'DEBUG_VERBOSE': 'FALSE'", "'DEBUG_PRINT_ERROR_LEVEL': '0'")):
+            self.options.write_text(override)
+            with self.assertRaisesRegex(ReconstructionError, "unexpected DEBUG logging override"):
+                check()
         for bad in (original, options.replace("O6.fdf", "O6N.fdf"), options.replace("debug+abc", "debug+123")):
             self.options.write_text(bad)
             with self.assertRaises(ReconstructionError):
