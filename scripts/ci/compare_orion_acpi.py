@@ -3,8 +3,9 @@
 
 The checkout's source manifests select native producers. --native additionally
 checks four extracted, fixes-enabled ACPI FV directories (BOARD/FAMILY).
-This compares static contracts, not NVS addresses, runtime enablement or RAM
-ownership. Supplemental checks cover additions, not inherited stock defects.
+This compares static contracts and models link/PCDM selection. It does not
+observe NVS, controller programming or RAM ownership. Supplemental profiles
+inherit the supplied native roots, as does a rejected replacement.
 """
 import argparse
 import hashlib
@@ -20,6 +21,7 @@ import unittest
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from ci.orion_pcie import check_roots
 from diagnostics.diagnose_pcie_smmu import map_rid, parse_iort
 from tests import test_custom_asl_flags, test_orion_pptt
 
@@ -186,20 +188,37 @@ def composition(root, board, family, full, args, native=False):
         require('Scope (\\_SB.ADSS.ACLK)' in clk and '== 9)' in clk and '[1] = "axiclk"' in clk,
                 'supplemental DMA1 clock name')
     joined = '\n'.join(texts.values())
+    for key, text in texts.items():
+        if key != 'DSDT':
+            require(not re.search(r'(?:Device|Scope|Name|Method) \((?:\\_SB[_.]*|\^*)'
+                                  r'(?:PCI|PRC)[0-4][,. )]', text),
+                    f'{key}: supplemental PCI root change needs review')
     temperatures(joined, board)
     if full:
+        translated = args.legacy_native if native else args.legacy_o6 and (board, family) == ('o6', '1.2')
+        check_roots(texts['DSDT'], device, board, family, native, translated)
         check_full(joined, texts[peer], board)
         require(joined.count('"cdns,stream-context-quirk"') == 6, 'xHCI stream context')
     print(root, hashlib.sha256(b''.join(raw[k] for k in sorted(raw))).hexdigest())
 
 
 def main():
+    from tests.test_orion_pcie_resources import PcieResources
+
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--profiles', required=True, type=Path)
     parser.add_argument('--native', type=Path)
     parser.add_argument('--mpam', action='store_true', help='require MPAM in all kernel profiles')
+    parser.add_argument('--legacy-o6', action='store_true',
+                        help='expect translated I/O on the earlier O6 1.2 full replacement')
+    parser.add_argument('--legacy-native', action='store_true',
+                        help='expect translated I/O on earlier fixes-enabled native images')
     parser.add_argument('--iasl', default='iasl')
     args = parser.parse_args()
+    if args.legacy_native and not args.native:
+        parser.error('--legacy-native requires --native')
+    if not args.native:
+        print('No native AML provided. Inherited PCI windows are unchecked.')
     first = {}
     for board in ('o6', 'o6n'):
         for family in ('1.2', '1.3'):
@@ -219,7 +238,9 @@ def main():
                 composition(args.native / board / family, board, family, True, args, True)
     if not args.mpam:
         os.environ.pop('KERNEL_ACPI_MPAM', None)
-    suite = unittest.TestSuite([test_orion_pptt.OrionPpttTests('test_native_cpu_tables')])
+    native_pcie = PcieResources('test_native_generic')
+    native_pcie.iasl = args.iasl
+    suite = unittest.TestSuite([test_orion_pptt.OrionPpttTests('test_native_cpu_tables'), native_pcie])
     for name in ('dma_supplier_domains', 'thermal_sensor_ownership', 'trilin_adapter_resources_and_port_ids',
                  'gpu_coherency_follows_firmware_fixes', 'scmi_domain_argument_count_belongs_to_the_dvfs_provider',
                  'cadence_stream_context_is_scoped_to_generic_sky1_usb'):
