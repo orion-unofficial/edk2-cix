@@ -18,6 +18,7 @@ Device (DMA0) {
     Interrupt (ResourceConsumer, Level, ActiveHigh, Exclusive) { FCH_INTR_DMA_INTERRUPT_ID }
   })
 
+#ifndef ENABLE_FIRMWARE_FIXES
   Name (_DSD, Package () {
     ToUUID ("daffd814-6eba-4d8c-8a91-bc9bbf4aa301"),
     Package () {
@@ -25,6 +26,7 @@ Device (DMA0) {
       Package () { "dma-requests", 8 },
     }
   })
+#endif
 
   Name (RSTL, Package() {
     Package() {\_SB.RST1, SW_DMA_RST_AXI_N, \_SB.DMA0, "dma_reset"},
@@ -68,17 +70,16 @@ Device (DMA1) {
       Package () { "arm,clk-enable-atomic", 0 },
 #endif
       Package () { "arm,reg-map", Package () { 0x07010000, 0x20000000 } },
+#ifndef ENABLE_FIRMWARE_FIXES
       Package () { "arm,ram-map", Package () { 0xc0000000, 0x30000000 } },
+#endif
       Package () { "arm,remote-ctrl", \_SB.ACRU },
     }
   })
 
   Name (CLKT, Package() {
-#ifdef ENABLE_FIRMWARE_FIXES
-    Package() {CLK_DMAC_AXI, "axiclk", \_SB.DMA1},
-#else
+    // CLKT uses SCMI IDs. DMA1's axiclk belongs to ADSS.ACLK.CLKA.
     Package() {CLK_TREE_FCH_DMA_ACLK, "", \_SB.DMA0},
-#endif
   })
   Name (RSTL, Package() {
     Package() {\_SB.ADSS.ARST, AUDSS_DMAC_SW_RST_N ,\_SB.DMA1, "dma_reset"},
