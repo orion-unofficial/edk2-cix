@@ -916,6 +916,30 @@ Device (DPU4) {
   })
 }
 
+#ifdef ENABLE_FIRMWARE_FIXES
+//
+// Linlon display cluster (see linux linlondp_cluster.c): _HID must match driver
+// acpi_match_table. ACPI requires the last 4 chars of EISA IDs to be hex digits
+// (so not "CIXH50CL"); use CIXH50C0. "cix,dpu-acpi-paths" lists full ACPI paths.
+//
+Device (LNCL) {
+  Name (_HID, "CIXH50C0")
+  Name (_UID, Zero)
+  Method (_STA, 0x0, Serialized) {
+    If (LOr (LOr (LOr (LOr (\_SB.GETV (ARV_DPU_00_SUPPORT_OFFSET), \_SB.GETV (ARV_DPU_01_SUPPORT_OFFSET)), \_SB.GETV (ARV_DPU_02_SUPPORT_OFFSET)), \_SB.GETV (ARV_DPU_03_SUPPORT_OFFSET)), \_SB.GETV (ARV_DPU_04_SUPPORT_OFFSET))) {
+      Return (0xB)
+    }
+    Return (Zero)
+  }
+  Name (_DSD, Package () {
+    ToUUID ("daffd814-6eba-4d8c-8a91-bc9bbf4aa301"),
+    Package () {
+      Package () { "cix,dpu-acpi-paths", "\\_SB.DPU0,\\_SB.DPU1,\\_SB.DPU2,\\_SB.DPU3,\\_SB.DPU4" },
+    }
+  })
+}
+#endif
+
 Device (AEU0) {
   Name (_HID, "CIXH5011")
   Name (_UID, 0x00)
