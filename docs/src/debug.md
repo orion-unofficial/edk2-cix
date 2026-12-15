@@ -61,10 +61,17 @@ remains on UART2.
   below the framebuffer. The custom path checks a 4 MiB RAM bound
   independently of the signed package and any tighter loader limit.
 
-If a diagnostic build exceeds a limit, try RELEASE or reduce the logging
-categories first. For work that needs more space, test a compatible loader
-and layout, such as Radxa 1.3.3 with its vendor trusted firmware. Recheck the
-new image before relying on it.
+If a diagnostic build exceeds a limit, use RELEASE or reduce the logging
+categories. Radxa 1.3.3 with vendor trusted firmware has more room than
+the capped 1.2.4 loader, but its flash layout still limits the signed FIP.
+
+In the [O6 size check](https://github.com/orion-unofficial/edk2-cix/actions/runs/49434701054/job/152168880640)
+with Radxa 1.3.3, EDK2 202611 and firmware fixes enabled, RELEASE fitted
+with a `0x220000` FD. Full DEBUG needed at least `0x234000` bytes before
+signing overhead. The entire slot is `0x229000` bytes. Even with
+`DEBUG_ALLOW_LARGE_IMAGE=1`, the build stopped before installation.
+The [1.3.1 slot extension](debug-layout.md) applies only to its audited
+layout.
 
 Verbose RELEASE keeps the other RELEASE code gates and is generally a
 narrower change than full DEBUG. An unrestricted verbose build and a
