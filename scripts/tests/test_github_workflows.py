@@ -111,12 +111,19 @@ class GitHubWorkflowTests(unittest.TestCase):
         self.assertIn("qualification/orion-160-${GITHUB_SHA}/harness", selection)
         self.assertEqual(re.findall(r"(?m)^ +path: (.+)$", selection), ['${{ runner.temp }}/preboot/*.json'])
         normal, enlarged = ordinary.split("- name: Check genuine primary DEBUG size", 1)
+        enlarged, ext4 = enlarged.split("- name: Compare the packaged ext4 driver", 1)
+        self.assertIn('inputs.ext4_qualification', ext4)
+        self.assertIn('ENABLE_EXT4=true FIRMWARE_TARGET=RELEASE', ext4)
+        self.assertNotIn('DEBUG_ALLOW_LARGE_IMAGE', ext4)
+        self.assertNotIn("matrix.board == 'O6'", ext4)
+        self.assertIn('--installed "$media" --ext4', ext4)
+        self.assertIn('scripts/ci/qualify_ext4.py --control dist/build', ext4)
         self.assertIn('FIRMWARE_TARGET=DEBUG DEBUG_ALLOW_LARGE_IMAGE=1', enlarged)
         self.assertIn('--adaptive-debug', enlarged)
         self.assertIn('--receipt "$evidence/firmware-debug.json"', enlarged)
         self.assertNotIn("matrix.board == 'O6'", enlarged)
         self.assertNotIn("if make install", enlarged)
-        for build_job in (normal, enlarged, signed, signed_stmm, selection):
+        for build_job in (normal, enlarged, ext4, signed, signed_stmm, selection):
             self.assertEqual(build_job.count("CI_FIRMWARE_EVIDENCE=1"), 1)
         self.assertEqual(workflow.count("dist/**/firmware-build-source.json"), 2)
 

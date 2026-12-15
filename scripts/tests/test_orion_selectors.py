@@ -57,6 +57,20 @@ class PrebootSelectionTests(unittest.TestCase):
                     "FIRMWARE_NETWORK=", "FIRMWARE_NETWORK=off auto"):
             self.assertIn(bad.split("=")[0], self.probe(bad, reject=True))
 
+    def test_ext4_library_class_matches_edk2(self):
+        for version in ("1.2.4", "1.3.3"):
+            for edk2 in ("202208", "202611"):
+                ref = f"source/unofficial/{version}/edk2-stable{edk2}"
+                overlay = "custom/overlay/edk2-platforms/Features/Ext4Pkg/"
+                instance = "RedfishPkg/Library/BaseUcs2Utf8Lib/BaseUcs2Utf8Lib.inf"
+                driver = show_file(ROOT, ref, overlay + "Ext4Dxe/Ext4Dxe.inf")
+                dsc = show_file(ROOT, ref, overlay + "Ext4.dsc.inc")
+                library = show_file(ROOT, ref, "src/edk2/" + instance)
+                self.assertRegex(library, rb"(?m)^ +LIBRARY_CLASS += +Ucs2Utf8Lib\s*$")
+                self.assertIn(b"  Ucs2Utf8Lib", driver.splitlines())
+                self.assertNotIn(b"  BaseUcs2Utf8Lib", driver.splitlines())
+                self.assertIn(b"  Ucs2Utf8Lib|" + instance.encode(), dsc.splitlines())
+
     def test_rendered_make_uses_the_same_options(self):
         for version in ("1.2.4", "1.3.3"):
             for edk2 in ("202208", "202611"):
