@@ -195,7 +195,7 @@ class PayloadTests(unittest.TestCase):
         for ext in (".dsc", ".fdf"):
             self.write(self.wt / (platform + ext), b"fixture")
         self.write(self.raw / "BuildOptions", (f"Active Platform: {platform}.dsc\n"
-                                              f"Flash Image Definition: {platform}.fdf\n").encode())
+                                               f"Flash Image Definition: {platform}.fdf\n").encode())
         # Execute the real rendered exporter without any working EFI tool.
         for action in ("stage", "zip", "targz", "install"):
             output = self.source if action == "stage" else self.root / action
