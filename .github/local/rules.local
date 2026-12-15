@@ -7,6 +7,16 @@ override_dh_auto_install:
 
 # Keep the vendor script byte-identical in upstream packages. dh_install copies
 # it first; replace only the custom package copies, never the source file.
+# dh_install picks up cix_flash*.bin directly, outside the staged exporter.
+execute_before_dh_install:
+	@set -e; for image in src/Build/O6*/*/cix_flash_all.bin; do \
+		[ -f "$$image" ] || continue; dir=$${image%/*}; \
+		test -f "$$dir/cix_flash_ota.bin" || { echo "Refusing full-only firmware in Debian package" >&2; exit 1; }; \
+		if test -f "$$dir/bl33-layout.json"; then \
+			python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); sys.exit(d["full_image_only"] is not False or d.get("offline_only", False) is not False)' "$$dir/bl33-layout.json"; \
+		fi; \
+	done
+
 ifeq ($(ARTEFACT_MODE),custom)
 execute_after_dh_install:
 	@set -e; for product in orion-o6 orion-o6n; do \
