@@ -1073,7 +1073,11 @@ Device (HUB0) //High Speed USB 0, USB2.0
   Device(CUB0)
   {
     Name (_HID, "CIXH2031")     // _HID: Hardware ID
+#ifdef ENABLE_FIRMWARE_FIXES
+    Name (_UID, 0x06)  // SUB0..5 already use IDs 0..5 for CIXH2031.
+#else
     Name (_UID, 0x00)           // _UID: Unique ID
+#endif
     Name (_CCA, 0x00)           // _CCA: Cache Coherency Attribute
     Method (_STA)               // _STA: Device status
     {
@@ -1158,7 +1162,11 @@ Device (HUB1) //High Speed USB 1, USB2.0
   Device(CUB1)
   {
     Name (_HID, "CIXH2031")     // _HID: Hardware ID
+#ifdef ENABLE_FIRMWARE_FIXES
+    Name (_UID, 0x07)  // SUB0..5 already use IDs 0..5 for CIXH2031.
+#else
     Name (_UID, 0x01)           // _UID: Unique ID
+#endif
     Name (_CCA, 0x00)           // _CCA: Cache Coherency Attribute
     Method (_STA)               // _STA: Device status
     {
@@ -1267,7 +1275,11 @@ Device (HUB2) //High Speed USB 2, USB2.0
   Device(CUB2)
   {
     Name (_HID, "CIXH2031")     // _HID: Hardware ID
+#ifdef ENABLE_FIRMWARE_FIXES
+    Name (_UID, 0x08)  // SUB0..5 already use IDs 0..5 for CIXH2031.
+#else
     Name (_UID, 0x02)           // _UID: Unique ID
+#endif
     Name (_CCA, 0x00)           // _CCA: Cache Coherency Attribute
     Method (_STA)               // _STA: Device status
     {
@@ -1364,7 +1376,11 @@ Device (HUB3) //High Speed USB 3, USB2.0
   Device(CUB3)
   {
     Name (_HID, "CIXH2031")     // _HID: Hardware ID
+#ifdef ENABLE_FIRMWARE_FIXES
+    Name (_UID, 0x09)  // SUB0..5 already use IDs 0..5 for CIXH2031.
+#else
     Name (_UID, 0x03)           // _UID: Unique ID
+#endif
     Name (_CCA, 0x00)           // _CCA: Cache Coherency Attribute
     Method (_STA)               // _STA: Device status
     {
