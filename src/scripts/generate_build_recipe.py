@@ -26,6 +26,8 @@ def recipe(config: dict[str, str], release: str, board: str, product: str,
         value = config.get(key, '')
         # Keep empty values explicit: several options distinguish unset from false.
         args[key] = value.lower() if key in BOOLS else value
+    if config.get('ENABLE_EXT4') == 'true':
+        args['ENABLE_EXT4'] = 'true'
     for key in ('FIRMWARE_NETWORK', 'RTL8126_UNDI', 'X86_OPROM_EMULATOR'):
         if config.get(key, 'auto') != 'auto':
             args[key] = config[key]
