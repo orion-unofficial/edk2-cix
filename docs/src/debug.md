@@ -63,14 +63,20 @@ remains on UART2.
 
 If the signed package exceeds its original slot, the reviewed Radxa
 1.3.0–1.3.3 vendor layouts allow an offline full-image test. Use a
-temporary directory on the build host. The result has no OTA companion
-and must stay off the board.
+temporary directory on the build host. If the build needs extra space, the result has no OTA
+companion. Keep both diagnostic builds off the board.
 
 ```sh
 make install RELEASE=edk2-202611/radxa-1.3.3/unofficial FIRMWARE_BOARD=O6 \
   ENABLE_FIRMWARE_FIXES=true FIRMWARE_TARGET=DEBUG \
   DEBUG_ALLOW_LARGE_IMAGE=1 INSTALL_ROOT="$(mktemp -d)"
 ```
+
+With fixes enabled and the vendor trusted firmware, 1.3.3 / 202611
+DEBUG on O6 required a `0x234000` FD and a signed FIP of `0x2352d3` bytes in the measured build. It used the extended full-only layout. O6N fitted its
+original slot with a `0x220000` FD and a FIP of `0x2212d3` bytes,
+so it retained OTA despite identical enlargement consent. Signing can
+change the final byte count. Neither result establishes hardware acceptance.
 
 The 1.2.4 O6 DEBUG build needed at least `0x23b000` bytes, above its
 loader ceiling. Use the limited RELEASE recipe for that loader.

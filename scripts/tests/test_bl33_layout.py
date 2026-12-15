@@ -17,7 +17,7 @@ from build_bl33 import build, required_size, resize_fdf
 from debug_build_policy import fd_size
 from firmware_chain import ChainError
 from reconstruction_common import ReconstructionError, unofficial_firmware_refs, show_file
-from ci.validate_firmware_ci_artifact import enlarged_layout
+from ci.validate_firmware_ci_artifact import debug_layout
 from tests.test_firmware_chain import SignedFirmwareFixture, vendor
 from validate_firmware_chain import check_flash, check_ota, validate_uefi
 from build.validate_release_inputs import source_fdf
@@ -147,27 +147,38 @@ class Bl33LayoutTests(unittest.TestCase):
                         self.assertEqual(show_file(ROOT, ref, "src/edk2-non-osi/Platform/CIX/Sky1/PackageTool/" + path),
                                          vendor(version, path))
 
-    def test_enlarged_debug_receipt_matches_reauthenticated_full_image(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            fixture = SignedFirmwareFixture(root / "pkg", version="1.3.3", payload=bytes(0x234000))
-            (fixture.package / "spi_flash_config_ota.json").write_bytes(vendor("1.3.3", "spi_flash_config_ota.json"))
-            (root / "Firmwares").mkdir()
-            (root / "Firmwares/bootloader3.img").write_bytes(fixture.uefi)
-            layout = prepare(root, fixture.package, True)
-            full, end = fixture.flash_fixture()
-            full[end:] = b"\xff" * (len(full) - end)
-            receipt = enlarged_layout(full, root)
-            self.assertEqual(receipt["measured_fd"], 0x234000)
-            self.assertEqual(receipt["bl33_layout"], layout)
-            ota = root / "cix_flash_ota.bin"
-            ota.write_bytes(fixture.ota_fixture())
-            with self.assertRaisesRegex(ReconstructionError, "stale OTA"):
-                enlarged_layout(full, root)
-            ota.unlink()
-            (root / "bl33-layout.json").write_text(json.dumps(dict(layout, offline_only=False)))
-            with self.assertRaisesRegex(ReconstructionError, "layout differs"):
-                enlarged_layout(full, root)
+    def test_adaptive_debug_receipt_matches_reauthenticated_full_image(self):
+        for board, size in (("O6", 0x234000), ("O6N", 0x220000)):
+            with self.subTest(board=board), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                fixture = SignedFirmwareFixture(root / "pkg", version="1.3.3", payload=bytes(size))
+                (fixture.package / "spi_flash_config_ota.json").write_bytes(vendor("1.3.3", "spi_flash_config_ota.json"))
+                (root / "Firmwares").mkdir()
+                (root / "Firmwares/bootloader3.img").write_bytes(fixture.uefi)
+                layout = prepare(root, fixture.package, True)
+                full, end = fixture.flash_fixture()
+                full[end:] = b"\xff" * (len(full) - end)
+                # Exercise the exact CIX ToC serial transformation and reject
+                # even a well-signed but unmodified source FIP in the final SPI.
+                with self.assertRaisesRegex(ReconstructionError, "packaged vendor"):
+                    debug_layout(full, root, board)
+                struct.pack_into("<I", full, 0x288004, 1234)
+                ota = root / "cix_flash_ota.bin"
+                if board == "O6N":
+                    with self.assertRaisesRegex(ReconstructionError, "missing original-layout OTA"):
+                        debug_layout(full, root, board)
+                    ota.write_bytes(fixture.ota_fixture())
+                receipt = debug_layout(full, root, board)
+                self.assertEqual(receipt["measured_fd"], size)
+                self.assertEqual(receipt["bl33_layout"], layout)
+                if board == "O6":
+                    ota.write_bytes(fixture.ota_fixture())
+                    with self.assertRaisesRegex(ReconstructionError, "stale OTA"):
+                        debug_layout(full, root, board)
+                    ota.unlink()
+                (root / "bl33-layout.json").write_text(json.dumps(dict(layout, offline_only=False)))
+                with self.assertRaisesRegex(ReconstructionError, "layout differs"):
+                    debug_layout(full, root, board)
 
     def test_changed_terminal_geometry_cannot_inherit_growth(self):
         for key, value in (("header", 0x200000), ("config_sha256", "0" * 64),
