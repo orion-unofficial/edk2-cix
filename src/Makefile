@@ -86,6 +86,11 @@ DEBUG_PRINT_ERROR_LEVEL_VERBOSE_DEFAULT := $(if $(filter TRUE,$(DEBUG_VERBOSE_NO
 DEBUG_PRINT_ERROR_LEVEL_EFFECTIVE := $(if $(strip $(DEBUG_PRINT_ERROR_LEVEL_NORMALIZED)),$(DEBUG_PRINT_ERROR_LEVEL_NORMALIZED),$(DEBUG_PRINT_ERROR_LEVEL_VERBOSE_DEFAULT))
 ENABLE_FIRMWARE_FIXES_NORMALIZED_RAW := $(if $(strip $(ENABLE_FIRMWARE_FIXES)),$(shell python3 "$(MAKE_INPUT_VALIDATOR)" normalize-bool --value "$(ENABLE_FIRMWARE_FIXES)" 2>/dev/null || printf '%s' __INVALID__),)
 ENABLE_FIRMWARE_FIXES_NORMALIZED := $(if $(filter __INVALID__,$(ENABLE_FIRMWARE_FIXES_NORMALIZED_RAW)),,$(ENABLE_FIRMWARE_FIXES_NORMALIZED_RAW))
+ifeq ($(ORION_EXT4),true)
+ifneq ($(ENABLE_FIRMWARE_FIXES_NORMALIZED),TRUE)
+$(error ENABLE_EXT4=true requires ENABLE_FIRMWARE_FIXES=true)
+endif
+endif
 ENABLE_CORE_ORDER ?=
 ENABLE_CORE_ORDER_NORMALIZED := $(if $(strip $(ENABLE_CORE_ORDER)),$(shell printf '%s' '$(ENABLE_CORE_ORDER)' | tr '[:upper:]' '[:lower:]'),)
 CIX_RELEASE ?=
@@ -435,6 +440,7 @@ CUSTOM_EDK2_BUILD_INPUTS := $(if $(filter custom,$(ARTEFACT_MODE)),$(CUSTOM_RELE
 	$(if $(filter custom,$(ARTEFACT_MODE)),$(ACTIVE_EXPERIMENTAL_UEFI_SETTINGS_OVERLAY_SOURCES) $(CUSTOM_EDK2_OVERLAY_SOURCES) $(MICROSOFT_SECURE_BOOT_PAYLOADS))
 CUSTOM_EDK2_BUILD_INPUTS += $(if $(filter custom,$(ARTEFACT_MODE)), \
 	$(REPO_ROOT)/scripts/orion-options.mk \
+	$(if $(filter true,$(ORION_EXT4)),$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Features/Ext4Pkg/Ext4Dxe/* edk2-platforms/Features/Ext4Pkg/*.inc edk2/RedfishPkg/Library/BaseUcs2Utf8Lib/*)) \
 	edk2-platforms/Silicon/CIX/Sky1/CixPkg.dec \
 	edk2-platforms/Silicon/CIX/Sky1/Include/OrionX86OpRomSetup.h \
 	$(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/CIX/Sky1/Drivers/Pci/PciBusDxe/OrionPciOptionRomSupport.c \
@@ -962,6 +968,7 @@ $(call BUILD_CONFIG_STAMP,%): FORCE
 		'FIRMWARE_VERSION=$(FIRMWARE_VERSION)' \
 		'UEFI_FW_VERSION=$(UEFI_FW_VERSION)' \
 		'ENABLE_FIRMWARE_FIXES=$(ENABLE_FIRMWARE_FIXES_NORMALIZED)' \
+		$(if $(filter true,$(ORION_EXT4)),'ENABLE_EXT4=true') \
 		'ENABLE_CORE_ORDER=$(ENABLE_CORE_ORDER_NORMALIZED)' \
 		$(if $(filter custom,$(ARTEFACT_MODE)),'FIRMWARE_NETWORK=$(ORION_NET)' 'RTL8126_UNDI=$(ORION_UNDI)' 'X86_OPROM_EMULATOR=$(ORION_X86)' 'ORION_X86_OPROM_EMULATOR=$(call orion_x86_define,$*)') \
 		'CIX_RELEASE=$(CIX_RELEASE_NORMALIZED)' \
@@ -1569,6 +1576,9 @@ Build/%/$(UEFI_TARGET)_GCC5/FV/SKY1_BL33_UEFI.fd: $(call BUILD_CONFIG_STAMP,%) $
 		build_extra_defines+=(-w -D ORION_FIRMWARE_NETWORK=$(ORION_NET_DEFINE) \
 			-D ORION_RTL8126_UNDI=$(ORION_UNDI_DEFINE) \
 			-D ORION_X86_OPROM_EMULATOR=$(call orion_x86_define,$*)); \
+		if [[ "$(ORION_EXT4)" == true ]]; then \
+			build_extra_defines+=(-D EXT4_DRIVER_SUPPORT=TRUE -D EXT4_ENABLE=TRUE); \
+		fi; \
 	fi; \
 	tool_def_overrides=(); \
 	tools_def_file="$${CONF_PATH:-edk2/Conf}/tools_def.txt"; \
