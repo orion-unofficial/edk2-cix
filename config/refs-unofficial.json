@@ -2236,10 +2236,10 @@
       "edk2_base": "edk2-stable202611",
       "immutable": false,
       "line": "1.3",
-      "object_id": "cc7fffc027270d9b30b6e17a9043e1183abb0709",
+      "object_id": "b2646fbe58a492b3485ccaf20d072a7676c73620",
       "radxa_release": "1.3.3",
       "ref": "source/unofficial/1.3/current",
-      "tree_id": "df6f83773cb9e11d282c6b3fc515b347cb5fb5fb",
+      "tree_id": "48380aa4a2178772ac5107d0e94809413be24e2a",
       "type": "unofficial-line-tip"
     },
     {
