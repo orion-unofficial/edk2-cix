@@ -12,11 +12,12 @@ import sys
 import tempfile
 import unittest
 
-from bl33_layout import BL2_2M, CIX_2M_BL1, RADXA_2M_BL1, limits, loader_limit, prepare, select
+from bl33_layout import BL2_2M, CIX_2M_BL1, RADXA_2M_BL1, check_fd, limits, loader_limit, prepare, select
 from build_bl33 import build, required_size, resize_fdf
 from debug_build_policy import fd_size
 from firmware_chain import ChainError
-from reconstruction_common import unofficial_firmware_refs, show_file
+from reconstruction_common import ReconstructionError, unofficial_firmware_refs, show_file
+from ci.validate_firmware_ci_artifact import enlarged_layout
 from tests.test_firmware_chain import SignedFirmwareFixture, vendor
 from validate_firmware_chain import check_flash, check_ota, validate_uefi
 from build.validate_release_inputs import source_fdf
@@ -82,9 +83,9 @@ class Bl33LayoutTests(unittest.TestCase):
             check_ota(control.ota_fixture(), control.selected)
             selected = dict(control.selected, output_bl1_sha256=CIX_2M_BL1, allow_large_bl33=True)
             self.assertEqual(limits(selected)["maximum_fd_size"], 0x200000)
-            with self.assertRaisesRegex(ChainError, r"loader ceiling 0x200000.*DEBUG_ALLOW_LARGE_IMAGE.*RELEASE.*1\.3\.3"):
+            with self.assertRaisesRegex(ChainError, r"loader ceiling 0x200000.*DEBUG_ALLOW_LARGE_IMAGE.*RELEASE.*CIX loader"):
                 check_ota(control.ota_fixture(), selected)
-            with self.assertRaisesRegex(ChainError, r"loader ceiling 0x200000.*DEBUG_ALLOW_LARGE_IMAGE.*RELEASE.*1\.3\.3"):
+            with self.assertRaisesRegex(ChainError, r"loader ceiling 0x200000.*DEBUG_ALLOW_LARGE_IMAGE.*RELEASE.*CIX loader"):
                 validate_uefi(control.uefi, selected)
 
     def test_size_selection_rebuilds_padded_fdf_without_changing_features(self):
@@ -109,6 +110,78 @@ class Bl33LayoutTests(unittest.TestCase):
         self.assertEqual(select(selected, 0x3FA000, True)["slot_size"], 0x3FA000)
         with self.assertRaisesRegex(ChainError, "maximum supported"):
             select(selected, 0x3FA001, True)
+
+    def test_audited_terminal_slots_with_real_vendor_inputs(self):
+        for version, original in (("1.3.0", 0x210000), ("1.3.1", 0x1F9000),
+                                  ("1.3.2", 0x229000), ("1.3.3", 0x229000)):
+            with self.subTest(version=version), tempfile.TemporaryDirectory() as tmp:
+                # Both boards share PackageTool. The FD alone fits exactly,
+                # but its signed wrapper must request the larger allocation.
+                fixture = SignedFirmwareFixture(Path(tmp), version=version, payload=bytes(original))
+                selected = fixture.selected
+                for consent in (False, True):
+                    choice = select(selected, original, consent)
+                    self.assertEqual(choice["slot_size"], original)
+                    self.assertFalse(choice["full_image_only"])
+                self.assertGreater(len(fixture.uefi), original)
+                with self.assertRaisesRegex(ChainError, "DEBUG_ALLOW_LARGE_IMAGE=1.*no OTA"):
+                    select(selected, len(fixture.uefi))
+                full, end = fixture.flash_fixture()
+                full[end:] = b"\xff" * (len(full) - end)
+                enabled = dict(selected, allow_large_bl33=True)
+                record = check_flash(full, enabled)["bl33_layout"]
+                self.assertEqual(record["slot_size"], 0x3FA000)
+                self.assertTrue(record["full_image_only"])
+                with self.assertRaisesRegex(ChainError, "reserved size"):
+                    check_ota(fixture.ota_fixture(), enabled)
+                full[-1] = 0
+                with self.assertRaisesRegex(ChainError, "unexpected data"):
+                    check_flash(full, enabled)
+                self.assertEqual(select(selected, 0x3FA000, True)["slot_size"], 0x3FA000)
+                with self.assertRaisesRegex(ChainError, "maximum supported allocation 0x3fa000"):
+                    select(selected, 0x3FA001, True)
+                for board in ("O6", "O6N"):
+                    ref = f"source/unofficial/{version}/edk2-stable202611"
+                    self.assertLessEqual(fd_size(source_fdf(ROOT, ref, board), "RELEASE"), original)
+                    for path in ("Firmwares/bootloader1.img", "spi_flash_config_all.json"):
+                        self.assertEqual(show_file(ROOT, ref, "src/edk2-non-osi/Platform/CIX/Sky1/PackageTool/" + path),
+                                         vendor(version, path))
+
+    def test_enlarged_debug_receipt_matches_reauthenticated_full_image(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            fixture = SignedFirmwareFixture(root / "pkg", version="1.3.3", payload=bytes(0x234000))
+            (fixture.package / "spi_flash_config_ota.json").write_bytes(vendor("1.3.3", "spi_flash_config_ota.json"))
+            (root / "Firmwares").mkdir()
+            (root / "Firmwares/bootloader3.img").write_bytes(fixture.uefi)
+            layout = prepare(root, fixture.package, True)
+            full, end = fixture.flash_fixture()
+            full[end:] = b"\xff" * (len(full) - end)
+            receipt = enlarged_layout(full, root)
+            self.assertEqual(receipt["measured_fd"], 0x234000)
+            self.assertEqual(receipt["bl33_layout"], layout)
+            ota = root / "cix_flash_ota.bin"
+            ota.write_bytes(fixture.ota_fixture())
+            with self.assertRaisesRegex(ReconstructionError, "stale OTA"):
+                enlarged_layout(full, root)
+            ota.unlink()
+            (root / "bl33-layout.json").write_text(json.dumps(dict(layout, offline_only=False)))
+            with self.assertRaisesRegex(ReconstructionError, "layout differs"):
+                enlarged_layout(full, root)
+
+    def test_changed_terminal_geometry_cannot_inherit_growth(self):
+        for key, value in (("header", 0x200000), ("config_sha256", "0" * 64),
+                           ("address", 0x405000), ("size", 0x229000)):
+            with self.subTest(key=key):
+                selected = copy.deepcopy(self.fixture.selected)
+                layout = selected["flash_layout"]
+                row = layout if key in ("header", "config_sha256") else layout["entries"]["7"]
+                row[key] = value
+                with self.assertRaisesRegex(ChainError, "maximum supported"):
+                    select(selected, 0x230000, True)
+        check_fd(0x400000, self.fixture.selected)
+        with self.assertRaisesRegex(ChainError, "reserved RAM"):
+            check_fd(0x400001, self.fixture.selected)
 
     def test_fd_runtime_memory_bound_is_separate_from_flash_capacity(self):
         selected = copy.deepcopy(self.fixture.selected)
@@ -153,6 +226,7 @@ class Bl33LayoutTests(unittest.TestCase):
             (stage / "Firmwares/bootloader3.img").write_bytes(self.fixture.uefi)
             result = prepare(stage, package, True)
             self.assertTrue(result["full_image_only"])
+            self.assertTrue(result["offline_only"])
             self.assertTrue((stage / "bl33-full-image-only").is_file())
             for name, original in before.items():
                 expected = json.loads(original)

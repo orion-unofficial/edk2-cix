@@ -230,6 +230,16 @@ def check_install_root(install_root: Path, required_bytes: int) -> None:
         )
 
 
+def require_temporary_root(root: Path) -> None:
+    """Keep enlarged qualification kits off the default or a mounted boot partition."""
+    target = root.resolve()
+    scratch = Path(tempfile.gettempdir()).resolve()
+    require(target != scratch and target.is_relative_to(scratch)
+            and not any(target.is_relative_to(Path(name).resolve()) for name in ("/boot", "/efi"))
+            and not any((parent / "EFI").is_dir() for parent in (target, *target.parents) if parent != scratch),
+            "Enlarged BL33 images are offline only. Use a new INSTALL_ROOT=$(mktemp -d) on temporary storage.")
+
+
 def deliver(source, root, relative, manifest, force):
     """Verify a private copy first and publish the entry script last."""
     files = manifest["sha256"]
@@ -293,6 +303,9 @@ def main() -> None:
     manifest = dict(schema=1, release=args.release, options=options, full_image_only=full_only,
                     build_commit=build, render_commit=render,
                     payload=rel.as_posix(), sha256=files)
+    if full_only:
+        manifest["offline_only"] = True
+        print("[stage] Offline qualification only. Do not flash: vendor secure NOR storage may overlap BL33.")
     mirror = args.dist_root / "staged" / Path(*safe_path_components(args.release)) / board / target
     mirror /= hashlib.sha256(json.dumps(manifest, sort_keys=True).encode()).hexdigest()[:16]
     require(mirror.resolve().is_relative_to(args.dist_root.resolve()), "staged path escapes dist")
@@ -301,6 +314,8 @@ def main() -> None:
     print(f"[stage] Current verified payload: {path}")
     print(f"[stage] Manifest: {path / RECEIPT}")
     if args.install_root is not None:
+        if full_only:
+            require_temporary_root(args.install_root)
         installed = deliver(path, args.install_root, rel, manifest, args.force)
         print(f"[install] Copied verified payload to {installed}")
 

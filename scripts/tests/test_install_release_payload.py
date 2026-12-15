@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import patch
 
 from build.install_release_payload import (FULL, OTA, OPTIONS, RECEIPT, REQUIRED, START,
-                                           deliver, digest, inspect_stage, verify_staged_utilities)
+                                           deliver, digest, inspect_stage, require_temporary_root, verify_staged_utilities)
 from reconstruction_common import ReconstructionError, show_file
 from tests.test_firmware_chain import SignedFirmwareFixture
 from validate_firmware_chain import check_outputs
@@ -60,15 +60,18 @@ class PayloadTests(unittest.TestCase):
             exported[name] = bytes(data)
         return exported
 
-    def stage_build(self, enlarged=False):
-        signed = SignedFirmwareFixture(self.root / "pkg", payload=bytes(0x220000 if enlarged else 512))
+    def stage_build(self, enlarged=False, version="1.3.1"):
+        board, target = self.options["FIRMWARE_BOARD"], self.options["FIRMWARE_TARGET"]
+        signed = SignedFirmwareFixture(self.root / "pkg", payload=bytes(0x234000 if enlarged else 512), version=version)
         full, end = signed.flash_fixture()
         if enlarged:
             full[end:] = b"\xff" * (len(full) - end)
         files = {name: name.encode() for name in REQUIRED}
         files[FULL] = full
         files["bl33-layout.json"] = json.dumps({"full_image_only": enlarged}).encode()
-        files.update(self.stage_tools("source/unofficial/1.3.1/edk2-stable202611"))
+        files.update(self.stage_tools(f"source/unofficial/{version}/edk2-stable202611"))
+        if board == "O6N":
+            del files["tools/LoadOpRom.efi"]
         if not enlarged:
             files[OTA] = signed.ota_fixture()
         for name, data in files.items():
@@ -80,7 +83,7 @@ class PayloadTests(unittest.TestCase):
             elif not name.endswith(".efi"):
                 self.write(self.raw / name, data)
         records = check_outputs(self.wt, dict(signed.selected, allow_large_bl33=enlarged),
-                                "O6", "RELEASE", "buildbox-firmware-build")
+                                board, target, "buildbox-firmware-build")
         self.report = {"status": "verified", "images": records}
 
     def inspect(self):
@@ -101,6 +104,35 @@ class PayloadTests(unittest.TestCase):
         self.write(self.source / OTA, b"stale")
         with self.assertRaises(ReconstructionError):
             self.inspect()
+
+    def test_enlarged_debug_stages_only_its_own_complete_kit(self):
+        require_temporary_root(self.dest)
+        for root in (Path("/boot/efi"), Path("/efi"), Path(tempfile.gettempdir())):
+            with self.assertRaisesRegex(ReconstructionError, "offline only"):
+                require_temporary_root(root)
+        for version in ("1.3.0", "1.3.1", "1.3.2", "1.3.3"):
+            for board in ("O6", "O6N"):
+                with self.subTest(version=version, board=board), tempfile.TemporaryDirectory() as tmp:
+                    self.root = Path(tmp).resolve()
+                    self.wt = self.root / "wt"
+                    self.raw = self.wt / f"src/Build/{board}/DEBUG_GCC"
+                    self.stage = self.wt / "dist/.orion-unique"
+                    self.rel = Path(f"edk2/radxa/orion-{board.lower()}/{version}/custom/debug/fixes")
+                    self.source = self.stage / self.rel
+                    self.options.update(FIRMWARE_BOARD=board, FIRMWARE_TARGET="DEBUG", DEBUG_ALLOW_LARGE_IMAGE="1")
+                    self.write(self.wt / "VERSION", version.encode())
+                    ref = f"source/unofficial/{version}/edk2-stable202611"
+                    self.write(self.wt / "scripts/firmware_layout.py", show_file(ROOT, ref, "scripts/firmware_layout.py"))
+                    self.stage_build(True, version)
+                    source, rel, files, full_only = self.inspect()
+                    self.assertTrue(full_only)
+                    self.assertEqual(rel, self.rel)
+                    result = deliver(source, self.dest, rel, {"sha256": files, "offline_only": True}, False)
+                    self.assertEqual(digest(result / FULL), files[FULL])
+                    self.assertFalse((result / OTA).exists())
+                    self.write(self.raw / OTA, b"stale")
+                    with self.assertRaisesRegex(ReconstructionError, "stale OTA"):
+                        self.inspect()
 
     def test_missing_conflicting_or_mutated_files(self):
         self.stage_build()

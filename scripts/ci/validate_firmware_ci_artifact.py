@@ -17,10 +17,10 @@ import sys
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from bl33_layout import check_fd
+from bl33_layout import AUDITED_BL1, check_fd
 from firmware_chain import ChainError, parse_fip
 from reconstruction_common import NATIVE_STMM_CHECKPOINT_TARGET, ReconstructionError, main_wrapper, ref_manifest_records, release_entry, rev_parse, tree_id
-from build.install_release_payload import REQUIRED
+from build.install_release_payload import GENFW_ZERO, REQUIRED
 from build.validate_bootloader1 import FLASH_HEADERS, STOCK, check_payload, extract_bl1, git_bytes, load_catalog
 
 
@@ -96,11 +96,17 @@ def expected_version(release: str, fixes: bool, experimental: bool, cix_signed: 
 
 
 def validate_build_options(path: Path, board: str, version: str, fixes: bool, experimental: bool,
-                           diagnostic: str = "", selectors: dict | None = None) -> None:
+                           diagnostic: str = "", selectors: dict | None = None,
+                           debug_fd: int = 0) -> str:
     fields = [line.partition(": ") for line in read_text(path).splitlines()]
     platform = f"src/edk2-platforms/Platform/Radxa/Orion/{board}/{board}"
     for name, expected in (("Active Platform", platform + ".dsc"), ("Flash Image Definition", platform + ".fdf")):
-        require([value for key, _, value in fields if key == name] == [expected],
+        actual = [value for key, _, value in fields if key == name]
+        if debug_fd and name == "Flash Image Definition":
+            require(len(actual) == 1 and Path(actual[0]).parts[-2:] == ("bl33-sizing", f"{board}-{debug_fd:x}.fdf"),
+                    "BuildOptions mismatch: expected the measured DEBUG FDF")
+            continue
+        require(actual == [expected],
                 f"BuildOptions mismatch: {name}, expected {expected}")
     definitions = [value for key, _, value in fields if key == "gCommandLineDefines"]
     require(len(definitions) == 1, "expected exactly one BuildOptions command-line defines field")
@@ -111,6 +117,11 @@ def validate_build_options(path: Path, board: str, version: str, fixes: bool, ex
                                for key, value in zip(parsed.keys, parsed.values, strict=True)])
     except (SyntaxError, TypeError, ValueError) as exc:
         raise ReconstructionError("BuildOptions has invalid command-line defines") from exc
+    if debug_fd:
+        actual_version = defines.get("UEFI_FW_VERSION", "")
+        require(re.fullmatch(re.escape(version) + r"-debug[+][0-9a-f]{7,40}", actual_version),
+                "expected DEBUG firmware with source identity")
+        version = actual_version
     for key, expected in {
         "ARCH": "AARCH64",
         "DEBUG_VERBOSE": "TRUE" if diagnostic else "FALSE",
@@ -127,6 +138,7 @@ def validate_build_options(path: Path, board: str, version: str, fixes: bool, ex
         mask = {"error": 0x80000000, "bm": 0x400}[diagnostic]
         require(str(defines.get("DEBUG_PRINT_ERROR_LEVEL", "")).lower() in {f"0x{mask:08x}", hex(mask), str(mask)},
                 "BuildOptions mismatch: wrong diagnostic mask")
+    return version
 
 
 def validate_image_version(image: bytes, version: str, bl1_digest: str) -> int:
@@ -224,28 +236,41 @@ def validate_source(report: dict, repo: Path, release: str, board: str, leaf: st
 
 
 def validate_install(root: Path, report: dict, source: dict, board: str, version: str,
-                     release: str, fixes: bool, image_digest: str, options: Path, suffix: tuple[str, ...]) -> dict:
+                     release: str, fixes: bool, image_digest: str, options: Path, suffix: tuple[str, ...],
+                     *, enlarged_debug: bool = False) -> dict:
     """Bind both BL1 records and the temporary medium to one fresh producer."""
     root = root.resolve()
     manifest = evidence_path(root, "payload-manifest.json")
     data = read_report(manifest)
     relative = Path("edk2/radxa") / ("orion-" + board.lower()) / version / "custom"
+    if enlarged_debug:
+        relative /= "debug"
+        require(data.get("offline_only") is True and data["options"].get("DEBUG_ALLOW_LARGE_IMAGE") == "1",
+                "missing offline DEBUG layout consent")
     if fixes:
         relative /= "fixes"
     require(manifest.parent == root / relative and data.get("payload") == relative.as_posix(),
             f"installed payload path differs from {relative}")
     for key, wanted in (("build_commit", source["harness_commit"]), ("render_commit", source["render_commit"]),
-                        ("schema", 1), ("release", release), ("full_image_only", False)):
+                        ("schema", 1), ("release", release), ("full_image_only", enlarged_debug)):
         require(data.get(key) == wanted, f"installed {key} differs from the selected build")
     for key, wanted in (("FIRMWARE_BOARD", board), ("ENABLE_FIRMWARE_FIXES", str(fixes).lower()),
-                        ("FIRMWARE_TARGET", "RELEASE"), ("ARTEFACT_MODE", "custom"),
+                        ("FIRMWARE_TARGET", "DEBUG" if enlarged_debug else "RELEASE"), ("ARTEFACT_MODE", "custom"),
                         ("ENABLE_EXPERIMENTAL_UEFI_SETTINGS", "false")):
         require(data["options"].get(key) == wanted, f"installed {key} differs from the selected build")
     files = data["sha256"]
     require(files.get(FULL_IMAGE) == image_digest, "installed SPI digest differs from the fresh raw image")
     require(files.get("BuildOptions") == hashlib.sha256(options.read_bytes()).hexdigest(),
             "installed BuildOptions differ from producer")
-    expected = REQUIRED | {"bl33-layout.json", "cix_flash_ota.bin"}
+    expected = REQUIRED | {"bl33-layout.json"}
+    if enlarged_debug:
+        updater = "bb75273d604da80daa694b612108cba9e2c6931b9ad0f684ca96c9bc18c27e34"
+        require(files.get("FlashUpdate.efi") == GENFW_ZERO["FlashUpdate.efi"][updater],
+                "wrong full-image updater")
+        require((manifest.parent / "bl33-layout.json").read_bytes() ==
+                (options.parent / "bl33-layout.json").read_bytes(), "installed BL33 layout differs from producer")
+    else:
+        expected.add("cix_flash_ota.bin")
     if board == "O6":
         expected.add("tools/LoadOpRom.efi")
     require(set(files) == expected, "missing or unexpected update files")
@@ -274,14 +299,44 @@ def validate_install(root: Path, report: dict, source: dict, board: str, version
     return dict(report, images=[raw])
 
 
+def enlarged_layout(image: bytes, output: Path) -> dict:
+    """Independently authenticate the larger full image against the pinned primary layout."""
+    from validate_firmware_chain import check_flash, flash_entries, load_catalog as trust_catalog
+    from bl33_layout import validation_layout
+    reference = one_record([row for row in trust_catalog() if row["bl1_sha256"] == AUDITED_BL1], "loader")
+    layout = one_record([row for row in reference["flash_layouts"] if row["entries"]["7"]["size"] == 0x229000],
+                        "primary flash layout")
+    selected = dict(reference, flash_layout=layout, allow_large_bl33=True)
+    try:
+        allocation = check_flash(image, selected)["bl33_layout"]
+        slots = flash_entries(image, validation_layout(selected, True))
+        fd = parse_fip(slots[7])["nt-fw"]
+    except ChainError as error:
+        raise ReconstructionError(str(error)) from error
+    require(hashlib.sha256(slots[2]).hexdigest() == reference["trusted_fip_sha256"], "changed vendor trusted FIP")
+    require(allocation["full_image_only"] and allocation["slot_size"] == 0x3FA000
+            and allocation["address"] == 0x406000 and len(slots[7]) > len(fd) > 0,
+            "expected an enlarged signed BL33")
+    require(not (output / "cix_flash_ota.bin").exists(), "stale OTA alongside enlarged SPI image")
+    expected = dict(allocation, offline_only=True, vendor_bl1_sha256=AUDITED_BL1,
+                    payload_sha256=hashlib.sha256(slots[7]).hexdigest())
+    require(read_report(output / "bl33-layout.json") == expected, "layout differs from signed image")
+    return dict(bl33_layout=expected, measured_fd=len(fd))
+
+
 def validate(output: Path, release: str, board: str, fixes: bool, experimental: bool,
              cix_signed: bool = False, *, repo: Path = ROOT, source_sfh: bool = False,
              diagnostic: str = "", network: str | None = None, undi: str = "auto",
-             emulator: str = "auto", installed: Path | None = None) -> dict:
+             emulator: str = "auto", installed: Path | None = None,
+             enlarged_debug: bool = False) -> dict:
     version_target = release.removesuffix("-checkpoint") if release == NATIVE_STMM_CHECKPOINT_TARGET else release
     match = RELEASE.fullmatch(version_target)
     require(match is not None, f"expected a canonical Unofficial release target, got {release!r}")
     require(board in {"O6", "O6N"}, f"unsupported board: {board}")
+    if enlarged_debug:
+        require(installed is not None and release == "edk2-202611/radxa-1.3.3/unofficial" and fixes
+                and not any((experimental, cix_signed, source_sfh, diagnostic, network)),
+                "enlarged DEBUG requires a temporary primary vendor-backed installation")
     version = expected_version(match[2], fixes, experimental, cix_signed)
     if diagnostic:
         require((board, fixes, experimental, cix_signed, source_sfh) == ("O6", True, False, False, False),
@@ -315,14 +370,17 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
         require(undi == emulator == "auto", "explicit driver selections require a network policy")
     expected_parent = output / release / mode / board
     leaf = image.parent.name
-    require(image.parent.parent == expected_parent and bool(re.fullmatch(r"RELEASE_[A-Z0-9]+", leaf)),
+    target = "DEBUG" if enlarged_debug else "RELEASE"
+    require(image.parent.parent == expected_parent and bool(re.fullmatch(target + r"_[A-Z0-9]+", leaf)),
             f"full flash image is outside the selected release, mode or board: {image}")
     require(all(item.parent == image.parent for item in (options, bl1_report, chain, producer)),
             "firmware build and validation evidence must be siblings of the full flash image")
     require(image.stat().st_size == FLASH_SIZE, "full flash image is not exactly 8 MiB")
     image_bytes = image.read_bytes()
     require(len(image_bytes) == FLASH_SIZE, "full flash image size changed while reading")
-    validate_build_options(options, board, version, fixes, experimental, diagnostic, selectors)
+    extra = enlarged_layout(image_bytes, image.parent) if enlarged_debug else {}
+    version = validate_build_options(options, board, version, fixes, experimental, diagnostic, selectors,
+                                     extra.pop("measured_fd", 0))
     signature_path = ("src", "Build", board, leaf, FULL_IMAGE)
     catalog = load_catalog()
     image_digest = hashlib.sha256(image_bytes).hexdigest()
@@ -331,7 +389,7 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
         require(not any((diagnostic, experimental, cix_signed, network, source_sfh)) and match[2] in ("1.2.4", "1.3.3"),
                 "temporary installation checks require ordinary primary firmware")
         report = validate_install(installed, report, read_report(producer), board, match[2], release, fixes, image_digest,
-                                  options, signature_path)
+                                  options, signature_path, enlarged_debug=enlarged_debug)
     bl1_digest = validate_bl1_report(report, extract_bl1(image_bytes, str(image)),
                                      catalog, selected_bl1(repo, match[2], cix_signed), signature_path)
     fd_bytes = validate_image_version(image_bytes, version, bl1_digest)
@@ -339,7 +397,7 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     source = validate_source(read_report(producer), repo, release, board, leaf, image_digest, options)
     return {"image": str(image.relative_to(output)), "sha256": image_digest, "size": len(image_bytes),
             **({"selection": selectors} if selectors is not None else {}),
-            "bl33_fd_bytes": fd_bytes, "version": version, "bl1_sha256": bl1_digest, "firmware_chain_verified": True, **source}
+            **extra, "bl33_fd_bytes": fd_bytes, "version": version, "bl1_sha256": bl1_digest, "firmware_chain_verified": True, **source}
 
 
 def main() -> None:
@@ -349,6 +407,7 @@ def main() -> None:
     parser.add_argument("--board", choices=("O6", "O6N"), required=True)
     parser.add_argument("--fixes", choices=("true", "false"), required=True)
     parser.add_argument("--experimental", choices=("true", "false"), required=True)
+    parser.add_argument("--enlarged-debug", action="store_true")
     parser.add_argument("--installed", type=Path, help="verify one fresh primary installation")
     parser.add_argument("--network")
     parser.add_argument("--rtl8126-undi", default="auto")
@@ -358,7 +417,8 @@ def main() -> None:
     args = parser.parse_args()
     receipt = validate(args.output, args.release, args.board, args.fixes == "true",
                        args.experimental == "true", args.cix_signed, diagnostic=args.diagnostic,
-                       network=args.network, undi=args.rtl8126_undi, emulator=args.x86_oprom_emulator, installed=args.installed)
+                       network=args.network, undi=args.rtl8126_undi, emulator=args.x86_oprom_emulator, installed=args.installed,
+                       enlarged_debug=args.enlarged_debug)
     print(json.dumps(receipt, sort_keys=True))
 
 

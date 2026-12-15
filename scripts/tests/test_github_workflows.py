@@ -110,7 +110,13 @@ class GitHubWorkflowTests(unittest.TestCase):
         self.assertIn("scripts/ci/check_orion_network_inventory.py", ordinary)
         self.assertIn("qualification/orion-160-${GITHUB_SHA}/harness", selection)
         self.assertEqual(re.findall(r"(?m)^ +path: (.+)$", selection), ['${{ runner.temp }}/preboot/*.json'])
-        for build_job in (ordinary, signed, signed_stmm, selection):
+        normal, enlarged = ordinary.split("- name: Check genuine primary DEBUG size", 1)
+        self.assertIn('FIRMWARE_TARGET=DEBUG DEBUG_ALLOW_LARGE_IMAGE=1', enlarged)
+        self.assertIn('--enlarged-debug', enlarged)
+        self.assertIn('--receipt "$evidence/firmware-debug.json"', enlarged)
+        self.assertNotIn("matrix.board == 'O6'", enlarged)
+        self.assertNotIn("if make install", enlarged)
+        for build_job in (normal, enlarged, signed, signed_stmm, selection):
             self.assertEqual(build_job.count("CI_FIRMWARE_EVIDENCE=1"), 1)
         self.assertEqual(workflow.count("dist/**/firmware-build-source.json"), 2)
 

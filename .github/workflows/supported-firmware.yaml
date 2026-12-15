@@ -594,25 +594,31 @@ jobs:
         if: >-
           ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'qualification/orion-160-') &&
               matrix.release == 'edk2-202611/radxa-1.3.3/unofficial' &&
-              matrix.board == 'O6' && matrix.firmware_fixes && !matrix.experimental }}
+              matrix.firmware_fixes && !matrix.experimental }}
+        env:
+          RELEASE: ${{ matrix.release }}
+          FIRMWARE_BOARD: ${{ matrix.board }}
+          EDK2_CIX_WORKTREE_NAMESPACE: ${{ matrix.key }}-debug
         shell: bash
         run: |
           set -euo pipefail
           media="$(mktemp -d)"
-          log="$RUNNER_TEMP/primary-debug.log"
-          if make install INSTALL_ROOT="$media" BUILD_DIST_ROOT="$RUNNER_TEMP/debug-dist" \
-              RELEASE=edk2-202611/radxa-1.3.3/unofficial ARTEFACT_MODE=custom FIRMWARE_BOARD=O6 \
-              FIRMWARE_DISTRO=trixie ENABLE_FIRMWARE_FIXES=true ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
-              FIRMWARE_TARGET=DEBUG DEBUG_ALLOW_LARGE_IMAGE=1 CIX_RELEASE= 2>&1 | tee "$log"; then
-            test "$(find "$media" -name payload-manifest.json | wc -l)" -eq 1
-            jq -e '.options.FIRMWARE_TARGET == "DEBUG"' "$(find "$media" -name payload-manifest.json)"
-          else
-            hex='0x[[:xdigit:]]+'
-            grep -E -e "BL33 FIP size $hex exceeds maximum supported allocation $hex" \
-              -e "BL33 FD $hex exceeds reserved RAM $hex" \
-              -e "compressed BL33 needs an FD of at least $hex; .*permit only $hex, before FIP overhead" "$log"
-            test -z "$(ls -A "$media")"
-          fi
+          output="$RUNNER_TEMP/debug-dist"
+          evidence=.cache/edk2-cix/qualification/debug
+          mkdir -p "$evidence"
+          make install CI_FIRMWARE_EVIDENCE=1 INSTALL_ROOT="$media" BUILD_DIST_ROOT="$output" \
+            RELEASE="$RELEASE" ARTEFACT_MODE=custom FIRMWARE_BOARD="$FIRMWARE_BOARD" \
+            FIRMWARE_DISTRO=trixie ENABLE_FIRMWARE_FIXES=true ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
+            FIRMWARE_TARGET=DEBUG DEBUG_ALLOW_LARGE_IMAGE=1 CIX_RELEASE=
+          python3 scripts/ci/validate_firmware_ci_artifact.py --output "$output/build" \
+            --release "$RELEASE" --board "$FIRMWARE_BOARD" --fixes true --experimental false \
+            --installed "$media" --enlarged-debug | tee "$evidence/firmware-debug.json"
+          cp "$(find "$media" -name payload-manifest.json)" "$evidence/debug-manifest.json"
+          rustup toolchain install 1.85.1 --profile minimal
+          RUSTUP_TOOLCHAIN=1.85.1 python3 scripts/ci/qualify_firmware_emulator.py \
+            --profile extended --cache .cache/edk2-cix/firmware/sky1emu \
+            --receipt "$evidence/firmware-debug.json" --output "$output/build" \
+            | tee "$evidence/emulator-debug.json"
       - name: Upload build evidence
         if: ${{ always() && env.ACT != 'true' }}
         uses: actions/upload-artifact@v7
