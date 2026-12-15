@@ -210,6 +210,12 @@
   })
 #endif
 
+#ifdef ENABLE_FIRMWARE_FIXES
+#define CIX_LINLON_SLAVE Package () { "cix,linlon-dpu-slave", One },
+#else
+#define CIX_LINLON_SLAVE
+#endif
+
 #define DPU_PORT_INIT(RemoteDeviceReference1,RemotePort1,RemoteEndPoint1, \
                       RemoteDeviceReference2,RemotePort2,RemoteEndPoint2, DeviceId) \
      Name (_DSD, Package () { \
@@ -218,6 +224,7 @@
               Package () { "aclk_freq_fixed", 800000000 },  \
               Package () { "enabled_by_gop", 0 }, \
               Package () { "device-id", DeviceId }, \
+              CIX_LINLON_SLAVE \
             },\
             ToUUID("dbb8e3e6-5886-4ba6-8795-1319f52a966b"),\
             Package () {\
