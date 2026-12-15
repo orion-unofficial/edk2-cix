@@ -590,6 +590,29 @@ jobs:
           "$RUNNER_TEMP/inline/bin/python" scripts/ci/probe_vendor_inline_ecc.py \
             --receipt .cache/edk2-cix/qualification/firmware.json --output dist/build \
             | tee .cache/edk2-cix/qualification/vendor-inline-ecc.json
+      - name: Check genuine primary DEBUG size and isolated installation
+        if: >-
+          ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'qualification/orion-160-') &&
+              matrix.release == 'edk2-202611/radxa-1.3.3/unofficial' &&
+              matrix.board == 'O6' && matrix.firmware_fixes && !matrix.experimental }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          media="$(mktemp -d)"
+          log="$RUNNER_TEMP/primary-debug.log"
+          if make install INSTALL_ROOT="$media" BUILD_DIST_ROOT="$RUNNER_TEMP/debug-dist" \
+              RELEASE=edk2-202611/radxa-1.3.3/unofficial ARTEFACT_MODE=custom FIRMWARE_BOARD=O6 \
+              FIRMWARE_DISTRO=trixie ENABLE_FIRMWARE_FIXES=true ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
+              FIRMWARE_TARGET=DEBUG DEBUG_ALLOW_LARGE_IMAGE=1 CIX_RELEASE= 2>&1 | tee "$log"; then
+            test "$(find "$media" -name payload-manifest.json | wc -l)" -eq 1
+            jq -e '.options.FIRMWARE_TARGET == "DEBUG"' "$(find "$media" -name payload-manifest.json)"
+          else
+            hex='0x[[:xdigit:]]+'
+            grep -E -e "BL33 FIP size $hex exceeds maximum supported allocation $hex" \
+              -e "BL33 FD $hex exceeds reserved RAM $hex" \
+              -e "compressed BL33 needs an FD of at least $hex; .*permit only $hex, before FIP overhead" "$log"
+            test -z "$(ls -A "$media")"
+          fi
       - name: Upload build evidence
         if: ${{ always() && env.ACT != 'true' }}
         uses: actions/upload-artifact@v7
