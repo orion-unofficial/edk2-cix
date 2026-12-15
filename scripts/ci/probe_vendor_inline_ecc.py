@@ -397,6 +397,33 @@ def irq_telemetry(bl1: bytes, vendor: Vendor) -> dict:
     return {"model_uart_base": SE_UART2, "synthetic_status": causes, "trace": trace, "output": observed}
 
 
+def later_overrides(bl1: bytes) -> list[dict]:
+    """Trace the named IECC check helpers. Intercept the entire BSET writer."""
+    results = []
+    for entry, enabled in ((0x29768, 1), (0x297b8, 0)):
+        for status in (0, 1):
+            model = DriverRun(bl1, LATER, 15, inline=False)
+            original = bytes(range(43)) + b"\xff\x55"
+            model.uc.mem_write(BSET, original)
+            submitted = []
+
+            def submit() -> int:
+                require(model.r(UC_ARM_REG_R0) == 0x1007 and model.r(UC_ARM_REG_R2) == len(original),
+                        "unexpected SE configuration write")
+                submitted.append(bytes(model.uc.mem_read(model.r(UC_ARM_REG_R1), len(original))))
+                return status
+
+            model.stubs[0x28fa8] = submit
+            model.run(entry)
+            require(model.bset_reads == 1 and submitted == [original[:0x2b] + bytes([enabled]) + original[0x2c:]],
+                    "unexpected change outside the Inline override")
+            require(not model.events and not model.ddrc_reads and not model.ddr,
+                    "override helper accessed a controller")
+            require(model.r(UC_ARM_REG_R0) == status, "override helper lost the writer result")
+            results.append({"entry": entry, "requested_override": enabled, "model_writer_result": status})
+    return results
+
+
 def later_policy(bl1: bytes) -> tuple[list[dict], list[dict]]:
     dfs = []
     for inline, requested, rate, expected in (
@@ -472,6 +499,7 @@ def qualified_image(receipt: Path, root: Path) -> dict:
               "irq_telemetry": irq_telemetry(bl1, vendor)}
     if vendor == LATER:
         result["dfs"], result["stored_getter"] = later_policy(bl1)
+        result["override_helpers"] = later_overrides(bl1)
     return result
 
 
@@ -517,7 +545,7 @@ def probe(legacy_image: Path, later_image: Path) -> dict:
                    "cases": priming(legacy, LEGACY), "irq_telemetry": irq_telemetry(legacy, LEGACY)},
         "later": {"flash_sha256": LATER.flash_sha256, "se_sha256": LATER.se_sha256,
                   "cases": priming(later, LATER), "irq_telemetry": irq_telemetry(later, LATER),
-                  "dfs": dfs, "stored_getter": getter},
+                  "dfs": dfs, "stored_getter": getter, "override_helpers": later_overrides(later)},
         "geometry_projection_32_gib": {str(inline): map_model(32, inline, False) for inline in (False, True)},
         "scope": "Exact SE CPU slices; synthetic configuration, channel, MMIO, delay and log helpers. "
                  "Demonstrates software control flow only; no physical DDR, range, correction, rate or retention evidence.",
