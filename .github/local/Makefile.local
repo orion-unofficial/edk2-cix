@@ -154,11 +154,6 @@ DEBUG_PRINT_ERROR_LEVEL_EFFECTIVE := $(if $(strip $(DEBUG_PRINT_ERROR_LEVEL_NORM
 ENABLE_FIRMWARE_FIXES_NORMALIZED_RAW := $(if $(strip $(ENABLE_FIRMWARE_FIXES)),$(shell python3 "$(MAKE_INPUT_VALIDATOR)" normalize-bool --value "$(ENABLE_FIRMWARE_FIXES)" 2>/dev/null || printf '%s' __INVALID__),)
 ENABLE_FIRMWARE_FIXES_NORMALIZED := $(if $(filter __INVALID__,$(ENABLE_FIRMWARE_FIXES_NORMALIZED_RAW)),,$(ENABLE_FIRMWARE_FIXES_NORMALIZED_RAW))
 ifeq ($(ORION_EXT4),true)
-ifneq ($(ENABLE_FIRMWARE_FIXES_NORMALIZED),TRUE)
-$(error ENABLE_EXT4=true requires ENABLE_FIRMWARE_FIXES=true)
-endif
-endif
-ifeq ($(ORION_EXT4),true)
 ifneq ($(filter build-all% __build-all% buildbox-deb __buildbox-deb deterministic-replay __deterministic-replay,$(MAKECMDGOALS)),)
 $(error ENABLE_EXT4=true requires an individual custom firmware build)
 endif
