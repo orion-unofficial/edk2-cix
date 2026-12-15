@@ -312,8 +312,17 @@ def payload_mapping(
         layout_report = build_dir / "bl33-layout.json"
         if layout_report.is_file():
             layout = json.loads(layout_report.read_text())
-            if layout.get("full_image_only"):
-                payload = [(source, dest) for source, dest in payload if dest.name != "cix_flash_ota.bin"]
+            if layout.get("full_image_only") is True:
+                if layout.get("offline_only") is not True or (build_dir / "cix_flash_ota.bin").exists():
+                    raise RuntimeError("Invalid offline BL33 layout or stale OTA image")
+                # No Shell entry point, updater or recognised update filename.
+                return [
+                    (build_dir / "cix_flash_all.bin", pathlib.Path("bl33-offline.spi")),
+                    (build_dir / "BuildOptions", pathlib.Path("BuildOptions")),
+                    (layout_report, pathlib.Path("bl33-layout.json")),
+                ]
+            if layout.get("full_image_only") is not False or layout.get("offline_only", False) is not False:
+                raise RuntimeError("Invalid BL33 deployment policy")
             payload.append((layout_report, pathlib.Path("bl33-layout.json")))
     return payload
 
@@ -325,7 +334,12 @@ def stage_payload(
     target: str,
     artefact_mode: str,
     output_dir: pathlib.Path,
+    *,
+    allow_offline: bool = False,
 ) -> pathlib.Path:
+    payload = payload_mapping(repo_root, board, target, artefact_mode)
+    if not allow_offline and any(dest.name == "bl33-offline.spi" for _, dest in payload):
+        raise RuntimeError("Enlarged BL33 is offline only and cannot be installed or archived")
     if output_dir.exists():
         shutil.rmtree(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -337,7 +351,7 @@ def stage_payload(
     if should_stage_load_op_rom(board, artefact_mode):
         zero_debug_names.add("LoadOpRom.efi")
 
-    for source, relative_destination in payload_mapping(repo_root, board, target, artefact_mode):
+    for source, relative_destination in payload:
         destination = output_dir / relative_destination
         if artefact_mode == "custom" and source.name in zero_debug_names:
             assert genfw is not None
@@ -369,13 +383,13 @@ def install_payload(
     destination = install_root / version
     if relative_leaf.parts:
         destination /= relative_leaf
-    if destination.exists():
-        shutil.rmtree(destination)
     with tempfile.TemporaryDirectory(prefix=f"{product}-{version}-stage-") as tmpdir_text:
         stage_dir = pathlib.Path(tmpdir_text) / version
         if relative_leaf.parts:
             stage_dir /= relative_leaf
         stage_payload(repo_root, board, product, target, artefact_mode, stage_dir)
+        if destination.exists():
+            shutil.rmtree(destination)
         try:
             shutil.copytree(stage_dir, destination)
         except PermissionError as exc:
@@ -452,6 +466,7 @@ def main() -> None:
             args.target,
             args.artefact_mode,
             args.output_dir.resolve(),
+            allow_offline=True,
         )
         if not suppress_output:
             print(destination)
