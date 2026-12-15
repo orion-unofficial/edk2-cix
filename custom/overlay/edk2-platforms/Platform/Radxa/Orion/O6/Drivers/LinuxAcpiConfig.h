@@ -1,6 +1,9 @@
 #ifndef __LINUX_ACPI_CONFIG_H__
 #define __LINUX_ACPI_CONFIG_H__
 
+// SCMI sensor IDs 14 and 15 have reported temperatures on O6.
+#define ORION_SCMI_NTC
+
 #define USBC_PHY_MODE_USB    0x1
 #define USBC_PHY_MODE_DP     0x2
 #define USBC_PHY_MODE_COMBO  0x3 // USB and DP
