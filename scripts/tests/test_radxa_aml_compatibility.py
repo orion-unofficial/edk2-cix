@@ -136,6 +136,15 @@ class AmlAdaptationTests(unittest.TestCase):
                     adapt_source_libraries(self.repo, before)
 
 
+def materialized_module(tree):
+    # Compatibility updates are a delta. Include the current mirrored module
+    # and the Make dependency already present for the gated BufferSize fix.
+    files = {path: tree.blob(path) for path in tree.entries if path.startswith(AML_OVERLAY)}
+    files['src/Makefile'] = tree.blob('src/Makefile')
+    files.update(aml_library_updates(tree))
+    return files
+
+
 class RealAmlCompileTests(unittest.TestCase):
     def test_retained_sources_and_header_selection(self):
         refs = selected_unofficial_source_refs(ROOT)
@@ -171,7 +180,7 @@ class RealAmlCompileTests(unittest.TestCase):
 
     def test_make_dependency_and_basetools_module_selection(self):
         source = selected_tree(GitTree(ROOT, rev_parse(ROOT, OLD)))
-        updates = aml_library_updates(source)
+        updates = materialized_module(source)
         makefile = updates['src/Makefile'].decode()
         self.assertRegex(makefile, r'(?m)^Build/%/.*SKY1_BL33_UEFI.fd: .*\$\(CUSTOM_EDK2_BUILD_INPUTS\)')
         with tempfile.TemporaryDirectory(prefix='radxa-aml-resolution-') as temporary:
@@ -232,7 +241,7 @@ class RealAmlCompileTests(unittest.TestCase):
             self.skipTest('complete vendor module qualification requires GCC; set AML_TEST_CC')
         source = GitTree(ROOT, rev_parse(ROOT, OLD))
         selected = selected_tree(source)
-        updates = aml_library_updates(selected)
+        updates = materialized_module(selected)
         self.assertIn(AML_CODEGEN, updates)
         with tempfile.TemporaryDirectory(prefix='radxa-aml-compile-') as temporary:
             root = Path(temporary)

@@ -10,7 +10,7 @@
    - [UEFI Setup](platform-settings.md)
    - [Linux and ACPI](acpi-upgrade-coverage.md)
    - [Troubleshoot boot and collect logs](debug.md)
-- [Contribute and maintain](maintenance-and-ci.md)
+- [Maintenance and CI](maintenance-and-ci.md)
    - [Source checkpoints](source-checkpoint-maintenance.md)
    - [Release matrix expansion](release-expansion.md)
    - [Custom ACPI source overlays](custom-acpi-overlays.md)

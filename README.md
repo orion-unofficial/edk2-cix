@@ -23,9 +23,9 @@ From the root of the `build` checkout, a bare `make` reproduces the
 selected Radxa release for O6. Use [the custom build instructions](docs/src/build.md)
 to build Unofficial firmware.
 
-## Work on the project
+## Repository maintenance
 
-Contributors can start with [repository maintenance](MAINTENANCE.md).
+Contributors can start with [`MAINTENANCE.md`](MAINTENANCE.md).
 Firmware developers and qualification engineers can use the
 [engineering reference](docs/src/engineering.md).
 

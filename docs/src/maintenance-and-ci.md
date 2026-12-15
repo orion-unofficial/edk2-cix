@@ -5,6 +5,8 @@ for repository layout, source work, ref publication, local workflow
 reproduction and evidence retention. Use [verify a built image](release-qualification.md)
 to interpret the checks for a specific artifact.
 
+The source checks and their tests are retained by minimised exports.
+
 ## Qualification policy
 
 `Firmware qualification` runs for every push to `build`, pull request targeting

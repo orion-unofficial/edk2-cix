@@ -424,6 +424,10 @@ AML_PUBLIC_HEADER = "src/edk2/DynamicTablesPkg/Include/Library/AmlLib/AmlLib.h"
 # Reviewed source evidence: the vendor's 202208/202605 private method and the
 # public declaration added by upstream 95a7323e86126560e0a37b3801bc6c12a8428cda.
 AML_PRIVATE_METHOD_SHA256 = "8ca9649636e27e94d53f6d2d87c7c51187f3858f59902d6ca0ae6462de3933f6"
+# The retained public provider also spells these two pointer types using
+# the AML_HANDLE typedefs. Its method body is identical. Only accept this
+# declaration on the public path, never to export an unknown private method.
+AML_HANDLE_METHOD_SHA256 = "f074603dcc646f89011dae567952a34826e12658e58b136ae7fcedb6a61814bf"
 AML_PUBLIC_SIGNATURE_SHA256 = "6958de4323d7d97369eb5f257ab17e7948642b64d796380757b649445d5336c6"
 
 
@@ -481,7 +485,7 @@ def aml_library_updates(tree: GitTree) -> dict[str, bytes]:
         except (ValueError, AttributeError) as exc:
             raise ReconstructionError("invalid custom CIX AML method body") from exc
         method = b"STATIC\n" + normalized[declaration.start():end]
-        if hashlib.sha256(method).hexdigest() != AML_PRIVATE_METHOD_SHA256:
+        if hashlib.sha256(method).hexdigest() not in {AML_PRIVATE_METHOD_SHA256, AML_HANDLE_METHOD_SHA256}:
             raise ReconstructionError("unreviewed custom CIX AML method implementation")
     elif count != 1:
         raise ReconstructionError("unexpected private CIX AML method declarations")
