@@ -41,6 +41,15 @@ class CustomAslFlagsTests(unittest.TestCase):
         for objects, ref in inputs.items():
             yield ref, tuple(blobs[obj] for obj in objects)
 
+    def test_compiled_audio_clock_tuple(self):
+        from ci.compare_orion_acpi import audio_clocks
+        good = 'Package(3){9,"axiclk",DMA1}'
+        audio_clocks('Name(CLKA,Package(1){' + good + '})')
+        for bad in (good.replace('9,', '239,'), good.replace('DMA1', 'DMA0'),
+                    good.replace('axiclk', ''), good + ',' + good):
+            with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, 'DMA1 AUDSS'):
+                audio_clocks('Name(CLKA,Package(1){' + bad + '})')
+
     def test_dma_supplier_domains(self):
         inc = 'src/edk2-platforms/Silicon/CIX/Sky1/Include/Protocol/'
         paths = (SOC_TABLES + 'Dsdt-Dma.asl', SOC_TABLES + 'Dsdt-Audss.asl',

@@ -104,6 +104,13 @@ def display(dsdt, board):
         require(dsdt.count('"' + hid + '"') == int(board == 'o6'), f'{hid}: board panel scope')
 
 
+def audio_clocks(aclk):
+    # Match complete tuples. SCMI 239 also ends in the AUDSS clock digit 9.
+    tables = re.findall(r'Name\(CLKA,Package\(\d+\)\{((?:Package\(3\)\{[^{}]*\},?)+)\}\)', aclk)
+    require(len(tables) == 1 and re.findall(r'Package\(3\)\{([^{}]*,DMA[01])\}', tables[0])
+            == ['9,"axiclk",DMA1'], 'DMA1 AUDSS supplier')
+
+
 def suppliers(dsdt):
     d0, d1 = device(dsdt, 'DMA0'), device(dsdt, 'DMA1')
     require('"CIXHA014"' in d0 and '"CIXH1006"' in d1, 'DMA identities')
@@ -115,9 +122,9 @@ def suppliers(dsdt):
         require(prop not in d0 + d1, f'redundant {prop}')
     require(device(dsdt, 'ACRU') and 'Name(CLKT,Package(1){Package(3){239,"",DMA0}}' in d1,
             'DMA0 SCMI supplier')
-    audio = device(dsdt, 'ADSS')
-    require('Device(ACLK)' in audio and 'Name(CLKA,' in audio
-            and audio.count('9,"axiclk",DMA1}') == 1, 'DMA1 AUDSS supplier')
+    aclk = device(dsdt, 'ACLK')
+    require('Device(ACLK){' + aclk + '}' in device(dsdt, 'ADSS'), 'AUDSS clock provider scope')
+    audio_clocks(aclk)
     for name, hid, protocol in [('DVFS', 'CIXHA008', 19), ('CLKS', 'CIXHA009', 20)]:
         child = device(dsdt, name)
         require(hid in child and f'"reg",{protocol}' in child, f'{name}: SCMI child')
