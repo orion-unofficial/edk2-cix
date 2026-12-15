@@ -240,7 +240,7 @@ def validate_source(report: dict, repo: Path, release: str, board: str, leaf: st
 
 def validate_install(root: Path, report: dict, source: dict, board: str, version: str,
                      release: str, fixes: bool, image_digest: str, options: Path, suffix: tuple[str, ...],
-                     *, adaptive_debug: bool = False) -> dict:
+                     *, adaptive_debug: bool = False, ext4: bool = False) -> dict:
     """Bind both BL1 records and the temporary medium to one fresh producer."""
     root = root.resolve()
     manifest = evidence_path(root, "payload-manifest.json")
@@ -252,7 +252,9 @@ def validate_install(root: Path, report: dict, source: dict, board: str, version
         require(data.get("offline_only", False) is full_only and data["options"].get("DEBUG_ALLOW_LARGE_IMAGE") == "1",
                 "missing offline DEBUG layout consent")
     if fixes:
-        relative /= "fixes"
+        relative /= "fixes+ext4" if ext4 else "fixes"
+    require(data["options"].get("ENABLE_EXT4", "") in ({"true"} if ext4 else {"", "false"}),
+            "installed ext4 selection differs from the requested build")
     if full_only:
         relative = Path("offline-only") / relative.relative_to("edk2/radxa")
     require(manifest.parent == root / relative and data.get("payload") == relative.as_posix(),
@@ -364,7 +366,7 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
              cix_signed: bool = False, *, repo: Path = ROOT, source_sfh: bool = False,
              diagnostic: str = "", network: str | None = None, undi: str = "auto",
              emulator: str = "auto", installed: Path | None = None,
-             adaptive_debug: bool = False) -> dict:
+             adaptive_debug: bool = False, ext4: bool = False) -> dict:
     version_target = release.removesuffix("-checkpoint") if release == NATIVE_STMM_CHECKPOINT_TARGET else release
     match = RELEASE.fullmatch(version_target)
     require(match is not None, f"expected a canonical Unofficial release target, got {release!r}")
@@ -406,6 +408,10 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
         }
     else:
         require(undi == emulator == "auto", "explicit driver selections require a network policy")
+    if ext4:
+        require(fixes, "ext4 requires firmware fixes")
+        mode += "+ext4"
+        selectors = {**(selectors or {}), "EXT4_DRIVER_SUPPORT": "TRUE", "EXT4_ENABLE": "TRUE"}
     expected_parent = output / release / mode / board
     leaf = image.parent.name
     target = "DEBUG" if adaptive_debug else "RELEASE"
@@ -427,7 +433,7 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
         require(not any((diagnostic, experimental, cix_signed, network, source_sfh)) and match[2] in ("1.2.4", "1.3.3"),
                 "temporary installation checks require ordinary primary firmware")
         report = validate_install(installed, report, read_report(producer), board, match[2], release, fixes, image_digest,
-                                  options, signature_path, adaptive_debug=adaptive_debug)
+                                  options, signature_path, adaptive_debug=adaptive_debug, ext4=ext4)
     bl1_digest = validate_bl1_report(report, extract_bl1(image_bytes, str(image)),
                                      catalog, selected_bl1(repo, match[2], cix_signed), signature_path)
     fd_bytes = validate_image_version(image_bytes, version, bl1_digest)
@@ -449,6 +455,7 @@ def main() -> None:
     parser.add_argument("--experimental", choices=("true", "false"), required=True)
     parser.add_argument("--adaptive-debug", action="store_true")
     parser.add_argument("--installed", type=Path, help="verify one fresh primary installation")
+    parser.add_argument("--ext4", action="store_true")
     parser.add_argument("--network")
     parser.add_argument("--rtl8126-undi", default="auto")
     parser.add_argument("--x86-oprom-emulator", default="auto")
@@ -458,7 +465,7 @@ def main() -> None:
     receipt = validate(args.output, args.release, args.board, args.fixes == "true",
                        args.experimental == "true", args.cix_signed, diagnostic=args.diagnostic,
                        network=args.network, undi=args.rtl8126_undi, emulator=args.x86_oprom_emulator, installed=args.installed,
-                       adaptive_debug=args.adaptive_debug)
+                       adaptive_debug=args.adaptive_debug, ext4=args.ext4)
     print(json.dumps(receipt, sort_keys=True))
 
 
