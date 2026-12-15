@@ -161,6 +161,7 @@ def memory_config(data: bytes) -> dict:
     stored_hash = struct.unpack_from("<I", data, 0x0c)[0]
     require(stored_hash == feat_hash, "FEAT hash does not match quick configuration")
     return {"sha256": digest(data), "version": f"{major}.{minor}", "cdcb_offset": 0x20,
+            "quick_se_log_level_raw": (data[7] >> 3) & 0xf,
             "cdcb_length": size, "header_checksum": cdcb[0x11], "feature_hash": feat_hash,
             "trailing_bytes": len(data) - size - 0x20, "directory": directory,
             "bset": bset[0], "features": features, "profiles": configs}
@@ -263,6 +264,39 @@ def parse_binary_snapshot(data: bytes) -> dict[int, list[dict]]:
     return channels
 
 
+def saved_word(rows: list[dict], channel: int, register_type: int, offset: int) -> int | None:
+    values = [row["value"] for row in rows if row["type"] == register_type and row["offset"] == offset]
+    require(len(values) <= 1, f"ambiguous DDR snapshot channel {channel} offset {offset:#x}")
+    return values[0] if values else None
+
+
+def ecc_status_candidates(channels: dict, register_type: int) -> dict:
+    """Decode saved DDRC status using the CIX BSP and SE IRQ table. Preserve absent evidence."""
+    result = {}
+    for channel, rows in channels.items():
+        status = saved_word(rows, channel, register_type, 0x580)
+        if status is None:
+            result[channel] = None
+            continue
+        # The BSP prefers CE on a simultaneous CE/UE. The SE visits both banks.
+        capture = {}
+        for kind, mask, base in (("ce", 3, 0x438), ("ue", 12, 0x428)):
+            if status & mask:
+                low = saved_word(rows, channel, register_type, base)
+                high = saved_word(rows, channel, register_type, base + 4)
+                capture[kind] = None if low is None or high is None else ((high & 0xff) << 32) | low
+        flags = {
+            0: "inline_ce", 1: "inline_multiple_ce", 2: "inline_ue", 3: "inline_multiple_ue",
+            6: "writeback_failed", 7: "scrub_complete", 8: "scrub_read_ce",
+            9: "link_write_sbe", 10: "link_write_dbe", 11: "link_read_sbe",
+            12: "link_read_dbe", 13: "link_rmw_read_dbe",
+        }
+        result[channel] = {"raw": status, "causes": [name for bit, name in flags.items() if status & (1 << bit)],
+                           "unclassified_bits": status & ~sum(1 << bit for bit in flags),
+                           "candidate_controller_addresses": capture}
+    return result
+
+
 def controller_candidates(channels: dict, register_type: int) -> dict:
     result = {}
     for channel, rows in channels.items():
@@ -272,10 +306,9 @@ def controller_candidates(channels: dict, register_type: int) -> dict:
             0x268: (("read_link_fsp1", 8, 1), ("write_link_fsp1", 16, 1)),
             0x26c: (("read_link_fsp2", 16, 1), ("write_link_fsp2", 24, 1)),
         }.items():
-            values = [row["value"] for row in rows if row["type"] == register_type and row["offset"] == offset]
-            require(len(values) <= 1, f"ambiguous DDR snapshot channel {channel} offset {offset:#x}")
+            value = saved_word(rows, channel, register_type, offset)
             for name, shift, mask in keys:
-                fields[name] = (values[0] >> shift) & mask if values else None
+                fields[name] = (value >> shift) & mask if value is not None else None
         result[channel] = fields
     return result
 
@@ -347,6 +380,7 @@ def main(argv: list[str] | None = None) -> int:
                         "controller field decoding requires a recognised SE identity from the same capture")
                 fields = controller_candidates(snapshot, args.snapshot_controller_type)
                 report["candidate_controller_fields"] = fields
+                report["candidate_ecc_status"] = ecc_status_candidates(snapshot, args.snapshot_controller_type)
                 report["inline_ecc_evidence"] = inline_ecc_evidence(fields, report.get("cdob"))
         if args.capacity_gib:
             report["four_channel_orion_map_model"] = {

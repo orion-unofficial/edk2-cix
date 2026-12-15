@@ -40,7 +40,9 @@ def cdc_fixture():
 class DecoderTests(unittest.TestCase):
     def test_cdcb_profiles_and_corruption(self):
         data = cdc_fixture()
+        data[7] = 0x8f
         report = ddr.memory_config(data)
+        self.assertEqual(report["quick_se_log_level_raw"], 1)
         self.assertEqual(report["bset"]["overrides"]["MemIEcc"], 0xff)
         self.assertEqual(report["bset"]["unknown_policy_encodings"], {})
         self.assertEqual(report["features"][0]["defaults"]["MemIEcc"], 0)
@@ -138,6 +140,26 @@ class DecoderTests(unittest.TestCase):
             with redirect_stderr(io.StringIO()) as error:
                 self.assertEqual(ddr.main(["--snapshot", str(path), "--snapshot-controller-type", "0"]), 1)
             self.assertIn("recognised SE identity", error.getvalue())
+
+    def test_saved_ecc_causes_and_capture_banks(self):
+        def row(offset, value, kind=1):
+            return {"offset": offset, "type": kind, "value": value}
+
+        mixed = [row(0x580, 0xffff, 0), row(0x580, 0x800009cf),
+                 row(0x438, 0x12345678), row(0x43c, 0x9abc), row(0x428, 0x76543210)]
+        report = ddr.ecc_status_candidates({0: mixed, 1: [row(0x580, 0, 0)],
+                                            2: [row(0x580, 0)], 3: [row(0x580, 0x3200)]}, 1)
+        self.assertEqual(report[0]["causes"], ["inline_ce", "inline_multiple_ce", "inline_ue",
+                                               "inline_multiple_ue", "writeback_failed", "scrub_complete",
+                                               "scrub_read_ce", "link_read_sbe"])
+        self.assertEqual(report[0]["unclassified_bits"], 0x80000000)
+        self.assertEqual(report[0]["candidate_controller_addresses"], {"ce": 0xbc12345678, "ue": None})
+        self.assertIsNone(report[1])
+        self.assertEqual(report[2]["causes"], [])
+        self.assertEqual(report[3]["causes"], ["link_write_sbe", "link_read_dbe", "link_rmw_read_dbe"])
+        self.assertEqual(report[3]["candidate_controller_addresses"], {})
+        with self.assertRaisesRegex(ValueError, "ambiguous DDR snapshot"):
+            ddr.ecc_status_candidates({0: mixed + [row(0x438, 0)]}, 1)
 
     def test_inline_ecc_saved_state_cannot_attest_protection(self):
         fields = {0: {"inline_mode": 3}, 1: {"inline_mode": None},

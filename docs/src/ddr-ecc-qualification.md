@@ -48,6 +48,13 @@ SE binaries. Link bits require the active FSP, the capture phase and
 matching DRAM MR22 for each active rank/channel. Preserve the original dump
 and its provenance. [CIX crash snapshot format](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_dst/se_crash_monitor/se_ddr.c)
 
+`candidate_ecc_status` distinguishes a missing +0x580 row from zero.
+It separates Inline CE/UE, Link, writeback and scrub indications and
+retains unknown bits. For each indicated Inline bank the decoder uses
+the BSP's 40-bit controller address if both words are present. Check
+capture validity, interleaving and the actual EFI map before attributing
+an event to a physical page. Multiple-event bits supply no exact count.
+
 When a matching CDOB is supplied, the report compares the saved Inline mode
 fields with the declared active-channel mask. Complete coverage means every
 declared channel has a mode sample. Effective protection remains unknown
@@ -60,25 +67,64 @@ Unicorn 2.1.4, use the exact O6 1.2.4 and 1.3.3 images pinned in
 
 ```sh
 python3 scripts/ci/probe_vendor_inline_ecc.py --legacy "$LEGACY" --later "$LATER"
+python3 scripts/ci/probe_vendor_inline_ecc.py --ms-r1 cix_flash_all2_MGP1WSB_20260429.bin
 ```
 
-## What proves Inline protection
+## Priming and mode selection
 
-Both vendor SE generations write `+0x410[25:24]` mode 1, invoke mode-4
-priming BIST, then enter mode 3 even on timeout or a nonzero failure
-mask. The probe executes the relevant vendor instructions with modelled
-I/O. Optional MBIST and the training result cannot attest this step.
-The later SE's Inline getter reads a stored override. Inline bypasses
-the normal training DFS branch. Check runtime rate through supported
-telemetry without forcing a switch.
+Both Radxa SE generations write `+0x410[25:24]` mode 1, invoke mode-4
+priming BIST, then enter mode 3 even after timeout or a nonzero failure
+mask. This does not predict how often priming succeeds. The probe runs
+the original instructions, then models an interlock at BIST return.
+Only a fresh start, completion and pass on every active controller
+with zero failure mask allow the final transition. The interlock stops
+the emulator on failure. The signed SE remains unchanged. A source
+implementation must bound polling, record the result before reuse,
+and stop or recover before releasing the AP on missing or failed results.
+The later Inline getter reads a stored override. Inline bypasses the
+normal training DFS branch. Record the active FSP, rate and DFS policy.
 
-Require a supported, non-mutating same-boot diagnostic from CIX for the
-exact stepping. Record positive mode-4 completion **and pass** on every
-active controller across the intended ranks and protected ranges, parity
-exclusions, effective mode, active FSP, rate and DFS policy. Source SE
-must stop or enter qualified recovery on timeout, failed or missing
-results before exposing protected memory to the AP. Mode 3 alone cannot
-admit the map. Require non-clearing error telemetry.
+The [April MS-R1 update](https://pc-file.s3.us-west-1.amazonaws.com/MS-R1/BIOS/cix_flash_all2_MGP1WSB_20260429.zip)
+also ignores a failed return. Missing completion stays in the poll at
+BL1 offset `0x265fe` with no local timeout. The probe stops after 64
+samples. Its CDCB 1.6 has four four-channel profiles and inherits disabled
+ECC defaults. Use board-matched training and geometry throughout.
+MetaComputing FML13V04 shares the older Radxa SE window.
+
+The [J721E driver](https://github.com/u-boot/u-boot/blob/ece349ade2973e220f524ce59e59711cc919263f/drivers/ram/k3-ddrss/lpddr4_if.h#L53-L57)
+names detection and detection with correction separately. Its
+[controller fields](https://github.com/u-boot/u-boot/blob/ece349ade2973e220f524ce59e59711cc919263f/drivers/ram/k3-ddrss/j721e/lpddr4_ddr_controller_macros.h)
+include writeback, scrubbing and check-bit XOR controls, but the layout
+differs. Sky1 mode 1 is a generation candidate and mode 2 remains a
+detection-only hypothesis. Mode 3 is the vendor's final setting.
+Disabling writeback or scrubbing cannot establish what a read returns.
+Radxa Setup and BSET select disable, enable or inherit. The SE wrapper
+tests the feature as a Boolean. Separate modes need an early SE path
+with verified semantics. No safe Sky1 injection interface was established.
+
+## Serial evidence
+
+Capture **UART2** from power-on with an independent recorder. In all
+three SE slices the logger writes the PL011 at SE `0x440d0000`, shared
+with the AP console at `0x040d0000`. With Link ECC off and UART initially
+enabled, the AP release tail keeps SE TX enabled and disables RX for
+Inline. With ECC off it disables SE TX. The probe exercises that decision,
+the IRQ handler and the formatter with synthetic registers. IRQ lines
+include `IECC_SBE`, `IECC_DBE` and `ECC_SBE_RD`. A muted handler still
+acknowledges the modelled causes. Physical visibility after AP takeover
+and during a crash remains unverified.
+
+The examined type-3 quick headers have `+4[30:27] = 0xf`. On the normal
+configuration path this falls back to log level 1. The model sees IRQ
+messages at level 1 but the Radxa BIST timeout line needs level 3.
+Other filters and a full FIFO can suppress output. Preserve raw bytes.
+The AP's `PrePiStart` and subsequent UEFI checkpoints use
+`CixBasePostCodeLibMmio` through `SerialPortWrite` and `PL011UartWrite`.
+Stock Radxa routes them to UART3. The custom default uses UART2 and
+already waits for TX empty and BUSY clear after non-empty writes.
+Stock O6 1.2.4 progress output was observed truncated near configuration
+initialisation. The cause and any physical fix remain open. EC output
+and AP checkpoints cannot establish earlier SE training.
 
 The later [SE crash collector](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_dst/se_crash_monitor/se_crash_drv.c)
 can report `+0x580` but omits `+0x410`, the CE/UE capture banks, master
@@ -136,38 +182,36 @@ firmware reports separate low and high SMBIOS Type 19 ranges from CDOB
 `AvailableSize`, excluding the physical address hole. Use EFI for memory
 admission and verify the reported ranges against the actual board map.
 
-## Hardware sequence
+## Exploratory tester sequence
 
-Vendor-controlled Inline qualification and Linux interrupt ownership
-are independent. Neither is authorised by offline results.
+Obtain owner approval and informed tester consent before distribution
+or experiments. Keep SE ownership. Use a spare board with independent
+recovery and no persistent storage exposed to the test environment.
 
-1. Admit an exact, recoverable spare four-channel 32 GiB O6 and its DRAM
-   profile. Keep stock 1.3.2 RELEASE as the first control. Admit 1.3.3
-   separately for the pilot because BL33 differs despite matching early
-   payloads. Record the board, fitted parts, full image, BL1/SE, type 3,
-   BL33 and all firmware selectors.
-2. Require two matching independent SPI reads and proven recovery of the
-   directory, Setup variable and type-3 erase units. A type-7-only OTA
-   cannot restore BSET. Keep the OS and persistent data isolated.
-3. Compare cold boots with ECC off, Inline only (`MemIEcc=1` through HII),
-   then restored off. Keep both Link directions, optional MBIST and MTE
-   off. At each change verify the Setup payload, BSET checksum, type-3
-   readback and unchanged unrelated fields. Intercept automatic resets
-   in Setup or the shell before a separate full power cycle.
-4. Capture SE and AP UART from power-on, the effective-state diagnostic,
-   authorised 24-byte CDOB and complete EFI `memmap` before the OS.
-   Require channel mask `0x0f`, the expected 32768 to 28672 MiB transition
-   and disappearance of high RAM. Check all reservations and the physical
-   gap. Stop before OS boot on any missing or failed evidence, unexpected
-   training, persistence or map result. Use approved recovery if necessary.
-5. Only on an admitted map, compare CPU memory integrity up to the highest
-   usable pages, checksummed storage/USB DMA, GPU, media and audio with
-   the same SMMU policy. Compare faults and bounce behaviour. After
-   restoring the baseline recheck SPI, variables, training and maps.
-6. Require matched bench evidence or separately approved fault tests.
-   Demonstrate correction with a known single-bit error, an attributable
-   SE correctable event and the original data returned from DRAM.
-   Qualify uncorrectable detection and containment independently.
+1. Record fitted DRAM, firmware selectors, full image, BL1/SE, type 3
+   and BL33 identities. Prove restoration from two matching SPI reads,
+   including Setup, directory and type-3 erase units. A type-7 OTA
+   cannot restore BSET. Capture an ECC-disabled cold control.
+2. Compare Inline only and the restored control on the same build.
+   Hold both Link directions, optional MBIST and MTE off. Verify Setup,
+   BSET, the unrelated fields and the cold-boot readback. Capture UART,
+   effective mode, CDOB, EFI `memmap` and reservations before OS boot.
+3. Prefer positive mode-4 completion and pass for every controller and
+   rank. If that record is unavailable, consider an isolated exploratory
+   boot only with corroborating training, mode and geometry, working
+   telemetry, recovery and data isolation. Stop on any reported failure,
+   timeout, unexplained map change, telemetry loss or integrity mismatch.
+4. Use a disposable RAM environment. Exercise usable pages including
+   high RAM with address, walking-bit and reproducible random patterns.
+   Compare checksummed DMA with the same SMMU policy. Reserve firmware,
+   live code and test buffers. Capture faults externally. After restoration
+   recheck SPI, variables, training, geometry and integrity.
+
+Repeated cold boots and sustained integrity support exploratory use.
+For production establish protected ranges and parity exclusions, then
+correlate an attributable Inline correction with independently known
+data returned from DRAM. Qualify uncorrectable-error containment
+separately. Any fault injection needs a safe contract and separate approval.
 
 For Link ECC verify the fitted DRAM revision, per-FSP MR22 and DBI on all
 ranks. Qualify each direction, both together and the Inline combination.
@@ -247,8 +291,7 @@ as the ECC mask without consulting it. The later SE table at
 `+0x438/+0x43c` and `+0x428/+0x42c`, and acknowledgement via
 `+0x5a4`. The SE captures before acknowledgement and reads the ACK
 register before OR-ing in a cause. The BSP writes its status snapshot
-before capture. Confirm mask polarity, capture latching, overflow and
-same-bit arrival during acknowledgement with CIX. The multiple bits
-indicate coalescing without supplying an event count. Agree how the AP
+before capture. Establish read side effects, mask polarity, capture
+latching, overflow and same-bit arrival during acknowledgement. Agree how the AP
 handles pending and non-ECC causes on the same controller line.
 [CIX vendor DDR handler](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_dst/dst_ddr_exception.c)
