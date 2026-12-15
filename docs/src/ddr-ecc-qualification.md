@@ -122,6 +122,11 @@ The examined type-3 quick headers have `+4[30:27] = 0xf`. On the normal
 configuration path this falls back to log level 1. The model sees IRQ
 messages at level 1 but the Radxa BIST timeout line needs level 3.
 Other filters and a full FIFO can suppress output. Preserve raw bytes.
+Use `python3 scripts/diagnostics/inspect_ddr_config.py --se-uart uart2.bin`
+on a saved raw stream. The decoder reports byte offsets for recognised
+lines, distinguishes Inline and Link events, and retains four Inline words
+only after a matching, uninterrupted detail line. A BIST timeout alone
+does not identify the BIST mode. Check unparsed fragments in the raw log.
 The AP's `PrePiStart` and subsequent UEFI checkpoints use
 `CixBasePostCodeLibMmio` through `SerialPortWrite` and `PL011UartWrite`.
 Stock Radxa routes them to UART3. The custom default uses UART2 and
