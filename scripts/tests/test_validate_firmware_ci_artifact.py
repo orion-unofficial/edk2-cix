@@ -98,6 +98,50 @@ class FirmwareEvidenceTests(unittest.TestCase):
     def validate(self):
         return evidence.validate(self.output, RELEASE, BOARD, *self.flags)
 
+    def test_install_requires_both_matching_bl1_records_and_exact_current_payload(self):
+        self.fixture(fixes=True)
+        producer = json.loads(self.producer.read_text())
+        root = self.output.parent / "media"
+        rel = "edk2/radxa/orion-o6/1.2.4/custom/fixes"
+        payload = root / rel
+        payload.mkdir(parents=True)
+        files = {evidence.FULL_IMAGE: self.image.read_bytes(), "BuildOptions": self.options.read_bytes(),
+                 "FlashUpdate.efi": b"tool", "startup.nsh": b"script", "cix_flash_ota.bin": b"ota"}
+        for name in evidence.REQUIRED | {"bl33-layout.json", "tools/LoadOpRom.efi"}:
+            files.setdefault(name, name.encode())
+        for name, data in files.items():
+            (payload / name).parent.mkdir(exist_ok=True)
+            (payload / name).write_bytes(data)
+        manifest = payload / "payload-manifest.json"
+        meta = dict(payload=rel, schema=1, full_image_only=False, build_commit=producer["harness_commit"],
+                    render_commit=self.render, release=RELEASE, options=dict(
+                        FIRMWARE_BOARD=BOARD, FIRMWARE_TARGET="RELEASE", ARTEFACT_MODE="custom",
+                        ENABLE_FIRMWARE_FIXES="true", ENABLE_EXPERIMENTAL_UEFI_SETTINGS="false"),
+                    sha256={name: hashlib.sha256(data).hexdigest() for name, data in files.items()})
+        manifest.write_text(json.dumps(meta))
+        raw, = self.bl1_receipt["images"]
+        staged = dict(raw, image=f"/runner/release/dist/.orion-12345678/{rel}/{evidence.FULL_IMAGE}")
+
+        def check():
+            return evidence.validate(self.output, RELEASE, BOARD, *self.flags, installed=root)
+
+        for images in ([raw], [raw, raw], [raw, dict(staged, sha256="0" * 64)], [raw, staged, staged]):
+            self.bootloader.write_text(json.dumps(dict(self.bl1_receipt, images=images)))
+            with self.assertRaisesRegex(ReconstructionError, "BL1 record"):
+                check()
+        self.bootloader.write_text(json.dumps(dict(self.bl1_receipt, images=[raw, staged])))
+        with self.assertRaises(ReconstructionError):
+            self.validate()
+        self.assertEqual(check()["sha256"], meta["sha256"][evidence.FULL_IMAGE])
+        for field in ("release", "render_commit", "build_commit", "payload"):
+            manifest.write_text(json.dumps(dict(meta, **{field: "other"})))
+            with self.assertRaisesRegex(ReconstructionError, "installed "):
+                check()
+        manifest.write_text(json.dumps(meta))
+        (payload / "startup.nsh").write_bytes(b"wrong script")
+        with self.assertRaisesRegex(ReconstructionError, "installed bytes"):
+            check()
+
     def test_accepts_matching_producer_and_complete_chain(self):
         version = self.fixture(experimental=True)
         receipt = self.validate()

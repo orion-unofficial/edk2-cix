@@ -20,6 +20,7 @@ if not __package__:
 from bl33_layout import check_fd
 from firmware_chain import ChainError, parse_fip
 from reconstruction_common import NATIVE_STMM_CHECKPOINT_TARGET, ReconstructionError, main_wrapper, ref_manifest_records, release_entry, rev_parse, tree_id
+from build.install_release_payload import REQUIRED
 from build.validate_bootloader1 import FLASH_HEADERS, STOCK, check_payload, extract_bl1, git_bytes, load_catalog
 
 
@@ -222,10 +223,61 @@ def validate_source(report: dict, repo: Path, release: str, board: str, leaf: st
             "source_ref": ref, "source_commit": commit, "source_tree": tree}
 
 
+def validate_install(root: Path, report: dict, source: dict, board: str, version: str,
+                     release: str, fixes: bool, image_digest: str, options: Path, suffix: tuple[str, ...]) -> dict:
+    """Bind both BL1 records and the temporary medium to one fresh producer."""
+    root = root.resolve()
+    manifest = evidence_path(root, "payload-manifest.json")
+    data = read_report(manifest)
+    relative = Path("edk2/radxa") / ("orion-" + board.lower()) / version / "custom"
+    if fixes:
+        relative /= "fixes"
+    require(manifest.parent == root / relative and data.get("payload") == relative.as_posix(),
+            f"installed payload path differs from {relative}")
+    for key, wanted in (("build_commit", source["harness_commit"]), ("render_commit", source["render_commit"]),
+                        ("schema", 1), ("release", release), ("full_image_only", False)):
+        require(data.get(key) == wanted, f"installed {key} differs from the selected build")
+    for key, wanted in (("FIRMWARE_BOARD", board), ("ENABLE_FIRMWARE_FIXES", str(fixes).lower()),
+                        ("FIRMWARE_TARGET", "RELEASE"), ("ARTEFACT_MODE", "custom"),
+                        ("ENABLE_EXPERIMENTAL_UEFI_SETTINGS", "false")):
+        require(data["options"].get(key) == wanted, f"installed {key} differs from the selected build")
+    files = data["sha256"]
+    require(files.get(FULL_IMAGE) == image_digest, "installed SPI digest differs from the fresh raw image")
+    require(files.get("BuildOptions") == hashlib.sha256(options.read_bytes()).hexdigest(),
+            "installed BuildOptions differ from producer")
+    expected = REQUIRED | {"bl33-layout.json", "cix_flash_ota.bin"}
+    if board == "O6":
+        expected.add("tools/LoadOpRom.efi")
+    require(set(files) == expected, "missing or unexpected update files")
+    paths = list(root.rglob("*"))
+    require(not any(p.is_symlink() for p in paths), "symlink on install medium")
+    require({p for p in paths if p.is_file()} == {manifest} | {manifest.parent / n for n in files},
+            "unexpected installation contents")
+    for name, digest in files.items():
+        path = manifest.parent / name
+        require(path == path.resolve() and path.is_relative_to(manifest.parent) and
+                hashlib.sha256(path.read_bytes()).hexdigest() == digest, f"installed bytes differ for {name}")
+
+    # Normal raw builds require exactly one BL1 record. An install produces
+    # exactly two, for the raw output and its invocation-private export.
+    images = report.get("images")
+    require(isinstance(images, list) and len(images) == 2 and all(isinstance(i, dict) for i in images),
+            "expected raw and staged BL1 records")
+    raw, staged = images
+    raw_path = Path(str(raw.get("image", "")))
+    require(raw_path.is_absolute() and len(raw_path.parts) > len(suffix), "invalid raw BL1 source path")
+    dist = raw_path.parents[len(suffix) - 1] / "dist"
+    path = Path(str(staged.get("image", "")))
+    require(path.is_relative_to(dist) and path != dist and re.fullmatch(r"[.]orion-[A-Za-z0-9]{8}", path.relative_to(dist).parts[0])
+            and path.relative_to(dist).parts[1:] == (*relative.parts, FULL_IMAGE)
+            and staged == dict(raw, image=str(path)), "staged BL1 record differs from raw build")
+    return dict(report, images=[raw])
+
+
 def validate(output: Path, release: str, board: str, fixes: bool, experimental: bool,
              cix_signed: bool = False, *, repo: Path = ROOT, source_sfh: bool = False,
              diagnostic: str = "", network: str | None = None, undi: str = "auto",
-             emulator: str = "auto") -> dict:
+             emulator: str = "auto", installed: Path | None = None) -> dict:
     version_target = release.removesuffix("-checkpoint") if release == NATIVE_STMM_CHECKPOINT_TARGET else release
     match = RELEASE.fullmatch(version_target)
     require(match is not None, f"expected a canonical Unofficial release target, got {release!r}")
@@ -273,10 +325,16 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     validate_build_options(options, board, version, fixes, experimental, diagnostic, selectors)
     signature_path = ("src", "Build", board, leaf, FULL_IMAGE)
     catalog = load_catalog()
-    bl1_digest = validate_bl1_report(read_report(bl1_report), extract_bl1(image_bytes, str(image)),
+    image_digest = hashlib.sha256(image_bytes).hexdigest()
+    report = read_report(bl1_report)
+    if installed is not None:
+        require(not any((diagnostic, experimental, cix_signed, network, source_sfh)) and match[2] in ("1.2.4", "1.3.3"),
+                "temporary installation checks require ordinary primary firmware")
+        report = validate_install(installed, report, read_report(producer), board, match[2], release, fixes, image_digest,
+                                  options, signature_path)
+    bl1_digest = validate_bl1_report(report, extract_bl1(image_bytes, str(image)),
                                      catalog, selected_bl1(repo, match[2], cix_signed), signature_path)
     fd_bytes = validate_image_version(image_bytes, version, bl1_digest)
-    image_digest = hashlib.sha256(image_bytes).hexdigest()
     validate_chain_report(read_report(chain), image_digest, bl1_digest, cix_signed, signature_path)
     source = validate_source(read_report(producer), repo, release, board, leaf, image_digest, options)
     return {"image": str(image.relative_to(output)), "sha256": image_digest, "size": len(image_bytes),
@@ -291,6 +349,7 @@ def main() -> None:
     parser.add_argument("--board", choices=("O6", "O6N"), required=True)
     parser.add_argument("--fixes", choices=("true", "false"), required=True)
     parser.add_argument("--experimental", choices=("true", "false"), required=True)
+    parser.add_argument("--installed", type=Path, help="verify one fresh primary installation")
     parser.add_argument("--network")
     parser.add_argument("--rtl8126-undi", default="auto")
     parser.add_argument("--x86-oprom-emulator", default="auto")
@@ -299,7 +358,7 @@ def main() -> None:
     args = parser.parse_args()
     receipt = validate(args.output, args.release, args.board, args.fixes == "true",
                        args.experimental == "true", args.cix_signed, diagnostic=args.diagnostic,
-                       network=args.network, undi=args.rtl8126_undi, emulator=args.x86_oprom_emulator)
+                       network=args.network, undi=args.rtl8126_undi, emulator=args.x86_oprom_emulator, installed=args.installed)
     print(json.dumps(receipt, sort_keys=True))
 
 

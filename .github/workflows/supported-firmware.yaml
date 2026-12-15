@@ -510,6 +510,10 @@ jobs:
         uses: docker/setup-qemu-action@v4
       - name: Compile and package through the public Makefile
         env:
+          VERIFY_INSTALL: >-
+            ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'qualification/orion-160-') &&
+                !matrix.experimental &&
+                (contains(matrix.release, '/radxa-1.2.4/') || contains(matrix.release, '/radxa-1.3.3/')) }}
           RELEASE: ${{ matrix.release }}
           FIRMWARE_BOARD: ${{ matrix.board }}
           ENABLE_FIRMWARE_FIXES: ${{ matrix.firmware_fixes }}
@@ -519,7 +523,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p .cache/edk2-cix/qualification
-          make build \
+          # Validate the raw image and the copied payload from the same invocation.
+          target=(build)
+          verify=()
+          if [[ "$VERIFY_INSTALL" == true ]]; then
+            media="$(mktemp -d)"
+            target=(install INSTALL_ROOT="$media")
+            verify=(--installed "$media")
+          fi
+          make "${target[@]}" \
             CI_FIRMWARE_EVIDENCE=1 \
             RELEASE="${RELEASE}" \
             ARTEFACT_MODE=custom \
@@ -534,46 +546,14 @@ jobs:
             2>&1 | tee .cache/edk2-cix/qualification/build.log
           python3 scripts/ci/validate_firmware_ci_artifact.py --output dist/build \
             --release "${RELEASE}" --board "${FIRMWARE_BOARD}" --fixes "${ENABLE_FIRMWARE_FIXES}" \
-            --experimental "${ENABLE_EXPERIMENTAL_UEFI_SETTINGS}" | tee .cache/edk2-cix/qualification/firmware.json
+            --experimental "${ENABLE_EXPERIMENTAL_UEFI_SETTINGS}" "${verify[@]}" \
+            | tee .cache/edk2-cix/qualification/firmware.json
           python3 scripts/ci/check_orion_network_inventory.py --output dist/build --board "${FIRMWARE_BOARD}" \
             --receipt .cache/edk2-cix/qualification/firmware.json >.cache/edk2-cix/qualification/network-inventory.json
-      - name: Verify fresh installation to temporary media for staged primary builds
-        if: >-
-          ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'qualification/orion-160-') &&
-              !matrix.experimental &&
-              (contains(matrix.release, '/radxa-1.2.4/') || contains(matrix.release, '/radxa-1.3.3/')) }}
-        shell: bash
-        env:
-          RELEASE: ${{ matrix.release }}
-          FIRMWARE_BOARD: ${{ matrix.board }}
-          ENABLE_FIRMWARE_FIXES: ${{ matrix.firmware_fixes }}
-          EDK2_CIX_WORKTREE_NAMESPACE: ${{ matrix.key }}
-        run: |
-          set -euo pipefail
-          media="$(mktemp -d)"
-          make install INSTALL_ROOT="$media" BUILD_DIST_ROOT="$RUNNER_TEMP/install-check" \
-            RELEASE="$RELEASE" FIRMWARE_BOARD="$FIRMWARE_BOARD" ENABLE_FIRMWARE_FIXES="$ENABLE_FIRMWARE_FIXES" \
-            ARTEFACT_MODE=custom FIRMWARE_TARGET=RELEASE FIRMWARE_DISTRO=trixie ENABLE_CORE_ORDER=cix \
-            ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false DEBUG_VERBOSE=false CIX_RELEASE=
-          python3 - "$media" <<'PYTHON'
-          import hashlib, json, os, sys
-          from pathlib import Path
-          root = Path(sys.argv[1])
-          manifest, = root.rglob("payload-manifest.json")
-          data = json.loads(manifest.read_text())
-          receipts = Path(".cache/edk2-cix/qualification")
-          verified = json.loads((receipts / "firmware.json").read_text())
-          if (data["build_commit"] != os.environ["GITHUB_SHA"] or data["release"] != os.environ["RELEASE"] or
-                  data["options"]["FIRMWARE_BOARD"] != os.environ["FIRMWARE_BOARD"] or
-                  data["options"]["ENABLE_FIRMWARE_FIXES"] != os.environ["ENABLE_FIRMWARE_FIXES"] or
-                  root / data["payload"] != manifest.parent or
-                  data["sha256"]["cix_flash_all.bin"] != verified["sha256"]):
-              raise SystemExit("installed firmware differs from the current qualified build")
-          for name, digest in data["sha256"].items():
-              if hashlib.sha256((manifest.parent / name).read_bytes()).hexdigest() != digest:
-                  raise SystemExit(f"wrong installed bytes for {name}")
-          (receipts / manifest.name).write_bytes(manifest.read_bytes())
-          PYTHON
+          if [[ "$VERIFY_INSTALL" == true ]]; then
+            find "$media" -name payload-manifest.json -exec cp {} .cache/edk2-cix/qualification/ \;
+            test -s .cache/edk2-cix/qualification/payload-manifest.json
+          fi
       - name: Emulate the primary O6 vendor-backed EL3 control
         if: >-
           ${{ matrix.release == 'edk2-202611/radxa-1.3.3/unofficial' &&
@@ -625,6 +605,7 @@ jobs:
             dist/**/bootloader1-validation.json
             dist/**/firmware-chain-validation.json
             dist/**/firmware-build-source.json
+            !dist/staged/**
 
   cix-signed-1-2-4:
     needs: matrix
