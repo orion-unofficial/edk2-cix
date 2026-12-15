@@ -2,6 +2,7 @@
 FIRMWARE_NETWORK ?= auto
 RTL8126_UNDI ?= auto
 X86_OPROM_EMULATOR ?= auto
+ENABLE_EXT4 ?= false
 
 # Keep the default fast path free of extra processes. Pass only canonical
 # values to sub-makes, file names, recipes and EDK2 command-line defines.
@@ -15,8 +16,22 @@ ifeq ($(ORION_NET):$(ORION_UNDI),off:on)
 $(error RTL8126_UNDI=on requires firmware networking)
 endif
 
-override ORION_OPTION_ARGS := FIRMWARE_NETWORK=$(ORION_NET) RTL8126_UNDI=$(ORION_UNDI) X86_OPROM_EMULATOR=$(ORION_X86)
-override ORION_OPTION_SUFFIX := $(if $(filter-out auto,$(ORION_NET)),+network_$(ORION_NET))$(if $(filter-out auto,$(ORION_UNDI)),+undi_$(ORION_UNDI))$(if $(filter-out auto,$(ORION_X86)),+x86_$(ORION_X86))
+override ORION_EXT4 := false
+ifneq ($(ENABLE_EXT4),false)
+override ORION_EXT4_CHOICE := $(call orion_option,ENABLE_EXT4)
+ifeq ($(ORION_EXT4_CHOICE),auto)
+$(error ENABLE_EXT4 expects true or false)
+endif
+override ORION_EXT4 := $(if $(filter on,$(ORION_EXT4_CHOICE)),true,false)
+endif
+ifeq ($(ORION_EXT4),true)
+ifneq ($(or $(ARTEFACT_MODE),custom),custom)
+$(error ENABLE_EXT4=true requires ARTEFACT_MODE=custom)
+endif
+endif
+
+override ORION_OPTION_ARGS := FIRMWARE_NETWORK=$(ORION_NET) RTL8126_UNDI=$(ORION_UNDI) X86_OPROM_EMULATOR=$(ORION_X86) ENABLE_EXT4=$(ORION_EXT4)
+override ORION_OPTION_SUFFIX := $(if $(filter-out auto,$(ORION_NET)),+network_$(ORION_NET))$(if $(filter-out auto,$(ORION_UNDI)),+undi_$(ORION_UNDI))$(if $(filter-out auto,$(ORION_X86)),+x86_$(ORION_X86))$(if $(filter true,$(ORION_EXT4)),+ext4)
 ifneq ($(ORION_OPTION_SUFFIX),)
 ifneq ($(or $(ARTEFACT_MODE),custom),custom)
 $(error Firmware networking and Option ROM selections require ARTEFACT_MODE=custom)
