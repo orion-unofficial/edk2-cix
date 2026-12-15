@@ -150,6 +150,22 @@ class FirmwareEvidenceTests(unittest.TestCase):
         self.assertEqual(receipt["sha256"], hashlib.sha256(self.image.read_bytes()).hexdigest())
         self.assertEqual(receipt["render_commit"], self.render)
 
+    def test_debug_identity_uses_normalised_board_fdf_and_matching_commit(self):
+        self.fixture(fixes=True)
+        version = "1.3.3+fixes-debug+abc1234567"
+        original = self.options.read_text()
+        options = original.replace("'1.2.4+fixes'", f"'{version}', 'COMMIT_HASH': 'abc1234567'")
+        self.options.write_text(options)
+
+        def check():
+            return evidence.validate_build_options(self.options, BOARD, "1.3.3+fixes", True, False, debug=True)
+
+        self.assertEqual(check(), version)
+        for bad in (original, options.replace("O6.fdf", "O6N.fdf"), options.replace("debug+abc", "debug+123")):
+            self.options.write_text(bad)
+            with self.assertRaises(ReconstructionError):
+                check()
+
     def test_bm_receipt_rejects_error_only_label(self):
         self.fixture(fixes=True, diagnostic="bm")
         receipt = evidence.validate(self.output, RELEASE, BOARD, *self.flags, diagnostic="bm")

@@ -97,16 +97,11 @@ def expected_version(release: str, fixes: bool, experimental: bool, cix_signed: 
 
 def validate_build_options(path: Path, board: str, version: str, fixes: bool, experimental: bool,
                            diagnostic: str = "", selectors: dict | None = None,
-                           debug_fd: int = 0) -> str:
+                           debug: bool = False) -> str:
     fields = [line.partition(": ") for line in read_text(path).splitlines()]
     platform = f"src/edk2-platforms/Platform/Radxa/Orion/{board}/{board}"
     for name, expected in (("Active Platform", platform + ".dsc"), ("Flash Image Definition", platform + ".fdf")):
-        actual = [value for key, _, value in fields if key == name]
-        if debug_fd and name == "Flash Image Definition":
-            require(len(actual) == 1 and Path(actual[0]).parts[-2:] == ("bl33-sizing", f"{board}-{debug_fd:x}.fdf"),
-                    "BuildOptions mismatch: expected the measured DEBUG FDF")
-            continue
-        require(actual == [expected],
+        require([value for key, _, value in fields if key == name] == [expected],
                 f"BuildOptions mismatch: {name}, expected {expected}")
     definitions = [value for key, _, value in fields if key == "gCommandLineDefines"]
     require(len(definitions) == 1, "expected exactly one BuildOptions command-line defines field")
@@ -117,11 +112,12 @@ def validate_build_options(path: Path, board: str, version: str, fixes: bool, ex
                                for key, value in zip(parsed.keys, parsed.values, strict=True)])
     except (SyntaxError, TypeError, ValueError) as exc:
         raise ReconstructionError("BuildOptions has invalid command-line defines") from exc
-    if debug_fd:
-        actual_version = defines.get("UEFI_FW_VERSION", "")
-        require(re.fullmatch(re.escape(version) + r"-debug[+][0-9a-f]{7,40}", actual_version),
-                "expected DEBUG firmware with source identity")
-        version = actual_version
+    if debug:
+        # BuildOptions normalises even a private, resized FDF to its board
+        # path. Check the real FD in the signed image separately.
+        revision = defines.get("COMMIT_HASH", "")
+        require(re.fullmatch(r"[0-9a-f]{7,40}", revision), "missing DEBUG source identity")
+        version += "-debug+" + revision
     for key, expected in {
         "ARCH": "AARCH64",
         "DEBUG_VERBOSE": "TRUE" if diagnostic else "FALSE",
@@ -380,7 +376,7 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     require(len(image_bytes) == FLASH_SIZE, "full flash image size changed while reading")
     extra = enlarged_layout(image_bytes, image.parent) if enlarged_debug else {}
     version = validate_build_options(options, board, version, fixes, experimental, diagnostic, selectors,
-                                     extra.pop("measured_fd", 0))
+                                     enlarged_debug)
     signature_path = ("src", "Build", board, leaf, FULL_IMAGE)
     catalog = load_catalog()
     image_digest = hashlib.sha256(image_bytes).hexdigest()
@@ -393,6 +389,8 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     bl1_digest = validate_bl1_report(report, extract_bl1(image_bytes, str(image)),
                                      catalog, selected_bl1(repo, match[2], cix_signed), signature_path)
     fd_bytes = validate_image_version(image_bytes, version, bl1_digest)
+    if enlarged_debug:
+        require(fd_bytes == extra.pop("measured_fd"), "loaded DEBUG FD size differs from verified FIP")
     validate_chain_report(read_report(chain), image_digest, bl1_digest, cix_signed, signature_path)
     source = validate_source(read_report(producer), repo, release, board, leaf, image_digest, options)
     return {"image": str(image.relative_to(output)), "sha256": image_digest, "size": len(image_bytes),
