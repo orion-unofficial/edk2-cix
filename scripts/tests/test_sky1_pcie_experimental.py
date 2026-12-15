@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 
+from ci.orion_pcie import HIGH_SIZE, MIB, ROOTS
 from reconstruction_common import resolve_ref, show_file
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -40,7 +41,38 @@ class Sky1OutboundTests(unittest.TestCase):
                 cc += ["-I" + str(tmp / path) for path in (MDE, MDE + "/AArch64", MODULE, CIX)]
                 subprocess.run(cc + [str(MODEL / "Sky1Pcie.c"), str(MODEL / "Test.c"),
                                      "-o", str(tmp / "test")], check=True)
-                subprocess.run([tmp / "test"], check=True, timeout=10)
+                result = subprocess.run([tmp / "test"], check=True, timeout=10, stdout=subprocess.PIPE)
+                self.check_producers(result.stdout)
+
+    def check_producers(self, raw):
+        # A separate five-root registration for each hypothetical route.
+        # Linux replaces the CPU offset with logical port minus PCI address.
+        logical = {}
+        for root, (base, _, _, _, _) in enumerate(ROOTS):
+            for high in (False, True):
+                start = (6 - root) * HIGH_SIZE if high else base
+                for message in (False, True):
+                    cpu = start + message * MIB
+                    for target in range(2 if high else 3):
+                        fmt = '<BHBBB5' + ('Q' if high else 'I')
+                        length = struct.calcsize(fmt)
+                        size = MIB if target else 65536
+                        pci = cpu if target == 2 else 0
+                        descriptor, raw = raw[:46], raw[46:]
+                        self.assertEqual(struct.unpack_from(fmt, descriptor),
+                                         (0x8a if high else 0x87, length - 3, 1, 12, 3,
+                                          0, pci, pci + size - 1, cpu - pci, size))
+                        self.assertEqual(descriptor[length:], bytes(46 - length))
+                        key = high, message, target
+                        port = logical.get(key, 0)
+                        logical[key] = port + size
+                        self.assertLessEqual(port + size, 16 * MIB)
+                        offset = (port - pci) % (1 << 64)
+                        for delta in (0, 0x1000, size - 1):
+                            pio = (pci + delta + offset) % (1 << 64)
+                            self.assertEqual(pio, port + delta)
+                            self.assertEqual(cpu + pio - port, cpu + delta)
+        self.assertEqual(raw, b'')
 
 
 if __name__ == "__main__":

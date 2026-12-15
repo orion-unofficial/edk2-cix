@@ -176,37 +176,25 @@ Sky1PlanOutbound (
   return EFI_SUCCESS;
 }
 
+STATIC
 EFI_STATUS
-Sky1PortTransfer (
-  IN     CONST SKY1_PLAN                        *Plan,
-  IN     UINTN                                  RootBus,
-  IN     CONST SKY1_REGION                      Current[32],
-  IN     EFI_CPU_IO2_PROTOCOL                   *CpuIo,
-  IN     BOOLEAN                                Write,
-  IN     EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL_WIDTH  Width,
-  IN     UINT64                                 Address,
-  IN     UINTN                                  Count,
-  IN OUT VOID                                   *Buffer
+CheckRoute (
+  IN CONST SKY1_PLAN    *Plan,
+  IN UINTN              RootBus,
+  IN CONST SKY1_REGION  Current[32]
   )
 {
-  EFI_CPU_IO_PROTOCOL_IO_MEM      Transfer;
   CONST PCI_ROOT_BRIDGE_APERTURE  *Io;
   CONST SKY1_REGION               *Route;
   UINT64                          Cpu;
   UINT64                          Span;
   UINTN                           Index;
-  UINTN                           Size;
-  UINTN                           Ports;
-  UINTN                           Elements;
 
-  if ((Plan == NULL) || (Current == NULL) || (CpuIo == NULL) || (Buffer == NULL) ||
-      ((UINT32)Width >= EfiPciWidthMaximum) || ((Width & 3) == EfiPciWidthUint64))
-  {
+  if ((Plan == NULL) || (Current == NULL)) {
     return EFI_INVALID_PARAMETER;
   }
 
-  Transfer = Write ? CpuIo->Mem.Write : CpuIo->Mem.Read;
-  if ((Transfer == NULL) || (Plan->Changed == 0) || (RootBus != (Plan->Regions[0].Requester >> 24))) {
+  if ((Plan->Changed == 0) || (RootBus != (Plan->Regions[0].Requester >> 24))) {
     return EFI_UNSUPPORTED;
   }
 
@@ -222,7 +210,9 @@ Sky1PortTransfer (
   Route = &Current[(Plan->Changed & BIT2) ? 2 : 3];
   Cpu   = Io->Base - Io->Translation;
   Span  = Io->Limit - Io->Base + 1;
-  if ((Io->Base > Io->Limit) || (Io->Limit > MAX_UINT32) ||
+  if ((((Plan->Changed & 0xFU) != BIT2) && ((Plan->Changed & 0xFU) != BIT3)) ||
+      (Route->Control != 0x06000000) ||
+      (Io->Base > Io->Limit) || (Io->Limit > MAX_UINT32) ||
       ((Span != SIZE_64KB) && (Span != SIZE_1MB)) ||
       (((Io->Base | Cpu) & (Span - 1)) != 0) ||
       (Route->Descriptor != (2U << 24)) || (Route->Requester != (RootBus << 24)) ||
@@ -232,6 +222,53 @@ Sky1PortTransfer (
     return EFI_DEVICE_ERROR;
   }
 
+  if ((Cpu < Io->Base) || (Cpu > MAX_UINT64 - (Span - 1)) ||
+      ((Cpu <= Plan->Mem.Limit) && (Cpu + Span - 1 >= Plan->Mem.Base)) ||
+      ((Cpu <= Plan->MemAbove4G.Limit) && (Cpu + Span - 1 >= Plan->MemAbove4G.Base)))
+  {
+    return EFI_DEVICE_ERROR;
+  }
+
+  return EFI_SUCCESS;
+}
+
+EFI_STATUS
+Sky1PortTransfer (
+  IN     CONST SKY1_PLAN                        *Plan,
+  IN     UINTN                                  RootBus,
+  IN     CONST SKY1_REGION                      Current[32],
+  IN     EFI_CPU_IO2_PROTOCOL                   *CpuIo,
+  IN     BOOLEAN                                Write,
+  IN     EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL_WIDTH  Width,
+  IN     UINT64                                 Address,
+  IN     UINTN                                  Count,
+  IN OUT VOID                                   *Buffer
+  )
+{
+  EFI_CPU_IO_PROTOCOL_IO_MEM      Transfer;
+  CONST PCI_ROOT_BRIDGE_APERTURE  *Io;
+  EFI_STATUS                      Status;
+  UINTN                           Size;
+  UINTN                           Ports;
+  UINTN                           Elements;
+
+  if ((Plan == NULL) || (Current == NULL) || (CpuIo == NULL) || (Buffer == NULL) ||
+      ((UINT32)Width >= EfiPciWidthMaximum) || ((Width & 3) == EfiPciWidthUint64))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  Transfer = Write ? CpuIo->Mem.Write : CpuIo->Mem.Read;
+  if (Transfer == NULL) {
+    return EFI_UNSUPPORTED;
+  }
+
+  Status = CheckRoute (Plan, RootBus, Current);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Io       = &Plan->Io;
   Size     = 1U << (Width & 3);
   Ports    = ((Width >= EfiPciWidthFifoUint8) && (Width < EfiPciWidthFillUint8)) ? 1 : Count;
   Elements = (Width >= EfiPciWidthFillUint8) ? 1 : Count;
@@ -250,4 +287,117 @@ Sky1PortTransfer (
   // CPU Mem uses the exact physical aperture. CPU Io would add the global
   // PcdPciIoTranslation and rejects host addresses above 0xffff.
   return Transfer (CpuIo, (EFI_CPU_IO_PROTOCOL_WIDTH)Width, Address - Io->Translation, Count, Buffer);
+}
+
+EFI_STATUS
+Sky1IoProducer (
+  IN  CONST SKY1_PLAN    *Plan,
+  IN  UINTN              RootBus,
+  IN  CONST SKY1_REGION  Current[32],
+  IN  UINTN              ForwardBits,
+  OUT SKY1_IO_RESOURCE   *Resource
+  )
+{
+  EFI_STATUS                              Status;
+  CONST PCI_ROOT_BRIDGE_APERTURE          *Io;
+  EFI_ACPI_DWORD_ADDRESS_SPACE_DESCRIPTOR *D;
+  EFI_ACPI_QWORD_ADDRESS_SPACE_DESCRIPTOR *Q;
+  UINT64                                  Offset;
+
+  if (Resource == NULL) {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  ZeroMem (Resource, sizeof (*Resource));
+  Status = CheckRoute (Plan, RootBus, Current);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+
+  Io = &Plan->Io;
+  if ((ForwardBits != 32) && ((ForwardBits != 16) || (Io->Limit > MAX_UINT16))) {
+    return EFI_UNSUPPORTED;
+  }
+
+  // ACPI adds the offset to the secondary address. UEFI subtracts it.
+  // ResourceProducer, positive decode, both bounds fixed, EntireRange.
+  Offset = 0ULL - Io->Translation;
+  if (Offset + Io->Limit <= MAX_UINT32) {
+    D                        = &Resource->Dword;
+    D->Header.Header.Byte    = ACPI_DWORD_ADDRESS_SPACE_DESCRIPTOR;
+    D->Header.Length         = sizeof (*D) - sizeof (D->Header);
+    D->ResType               = ACPI_ADDRESS_SPACE_TYPE_IO;
+    D->GenFlag               = 0x0C;
+    D->SpecificFlag          = 3;
+    D->AddrRangeMin          = (UINT32)Io->Base;
+    D->AddrRangeMax          = (UINT32)Io->Limit;
+    D->AddrTranslationOffset = (UINT32)Offset;
+    D->AddrLen               = (UINT32)(Io->Limit - Io->Base + 1);
+  } else {
+    Q                        = &Resource->Qword;
+    Q->Header.Header.Byte    = ACPI_QWORD_ADDRESS_SPACE_DESCRIPTOR;
+    Q->Header.Length         = sizeof (*Q) - sizeof (Q->Header);
+    Q->ResType               = ACPI_ADDRESS_SPACE_TYPE_IO;
+    Q->GenFlag               = 0x0C;
+    Q->SpecificFlag          = 3;
+    Q->AddrRangeMin          = Io->Base;
+    Q->AddrRangeMax          = Io->Limit;
+    Q->AddrTranslationOffset = Offset;
+    Q->AddrLen               = Io->Limit - Io->Base + 1;
+  }
+
+  return EFI_SUCCESS;
+}
+
+EFI_STATUS
+Sky1CheckIoBar (
+  IN CONST SKY1_PLAN  *Plan,
+  IN CONST PCI_TYPE01 *Port,
+  IN UINT16           Command,
+  IN UINT32           Bar,
+  IN UINT32           Length
+  )
+{
+  CONST PCI_BRIDGE_CONTROL_REGISTER  *Bridge;
+  UINT32                             Base;
+  UINT32                             Limit;
+  UINT32                             Type;
+  UINT32                             Address;
+
+  if ((Plan == NULL) || (Port == NULL) || (Length < 4) ||
+      ((Length & (Length - 1)) != 0) || ((Bar & (Length - 1)) != BIT0))
+  {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  Bridge = &Port->Bridge;
+  if ((Plan->Changed == 0) || (Bridge->PrimaryBus != (Plan->Regions[0].Requester >> 24)) ||
+      ((Port->Hdr.HeaderType & 0x7F) != 1) || ((Port->Hdr.Command & Command & BIT0) == 0))
+  {
+    return EFI_UNSUPPORTED;
+  }
+
+  Type = Bridge->IoBase & 0xF;
+  if ((Type > 1) || ((Bridge->IoLimit & 0xF) != Type) ||
+      ((Bridge->IoBase == 0) && (Bridge->IoLimit == 0)))
+  {
+    // A zero pair cannot distinguish a 0..0xfff window from hardwired zeros.
+    return EFI_UNSUPPORTED;
+  }
+
+  Base  = (Bridge->IoBase & 0xF0U) << 8;
+  Limit = ((Bridge->IoLimit & 0xF0U) << 8) | 0xFFF;
+  if (Type == 1) {
+    Base  |= (UINT32)Bridge->IoBaseUpper16 << 16;
+    Limit |= (UINT32)Bridge->IoLimitUpper16 << 16;
+  }
+
+  Address = Bar & ~3U;
+  if ((Base < Plan->Io.Base) || (Limit > Plan->Io.Limit) ||
+      (Address < Base) || (Address > Limit) || (Length - 1 > Limit - Address))
+  {
+    return EFI_DEVICE_ERROR;
+  }
+
+  return EFI_SUCCESS;
 }

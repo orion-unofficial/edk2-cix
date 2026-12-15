@@ -7,6 +7,8 @@
 #pragma once
 
 #include <Uefi.h>
+#include <IndustryStandard/Acpi10.h>
+#include <IndustryStandard/Pci22.h>
 #include <Library/PciHostBridgeLib.h>
 #include <Protocol/CpuIo2.h>
 #include <Protocol/PciRootBridgeIo.h>
@@ -65,4 +67,31 @@ Sky1PortTransfer (
   IN     UINT64                                 Address,
   IN     UINTN                                  Count,
   IN OUT VOID                                   *Buffer
+  );
+
+typedef union {
+  EFI_ACPI_DWORD_ADDRESS_SPACE_DESCRIPTOR    Dword;
+  EFI_ACPI_QWORD_ADDRESS_SPACE_DESCRIPTOR    Qword;
+} SKY1_IO_RESOURCE;
+
+// Produce a single descriptor for the host test. ForwardBits is independent
+// evidence of bridge capability (16 or 32), never inferred from a zero BAR.
+EFI_STATUS
+Sky1IoProducer (
+  IN  CONST SKY1_PLAN    *Plan,
+  IN  UINTN              RootBus,
+  IN  CONST SKY1_REGION  Current[32],
+  IN  UINTN              ForwardBits,
+  OUT SKY1_IO_RESOURCE   *Resource
+  );
+
+// Check one direct endpoint against a decoded type 1 bridge window.
+// Bar is the read-back register value, including its I/O space indicator.
+EFI_STATUS
+Sky1CheckIoBar (
+  IN CONST SKY1_PLAN  *Plan,
+  IN CONST PCI_TYPE01 *Port,
+  IN UINT16           Command,
+  IN UINT32           Bar,
+  IN UINT32           Length
   );
