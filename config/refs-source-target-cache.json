@@ -11,7 +11,7 @@
     },
     {
       "ref": "source/cache/release/custom/edk2-202208/cix-1.2/radxa-1.3.1/unofficial",
-      "tree_id": "43584aac96793c28dc5681b40d07ea30eecad05e",
+      "tree_id": "7b0cad508e8f093da56abe46ad301960124d5fae",
       "type": "rendered-release"
     },
     {
@@ -21,12 +21,12 @@
     },
     {
       "ref": "source/cache/release/custom/edk2-202208/radxa-1.3.1/unofficial",
-      "tree_id": "43584aac96793c28dc5681b40d07ea30eecad05e",
+      "tree_id": "7b0cad508e8f093da56abe46ad301960124d5fae",
       "type": "rendered-release"
     },
     {
       "ref": "source/cache/release/custom/edk2-202208/radxa-1.3.2/unofficial",
-      "tree_id": "11b07ff52aa34d9f0e2afec6f54ffc0db35230c4",
+      "tree_id": "00faefb04bf187dd201609b3aef391bd80d66ff4",
       "type": "rendered-release"
     },
     {
@@ -105,7 +105,7 @@
     },
     {
       "ref": "source/cache/release/custom/edk2-202605/cix-1.2/radxa-1.2.4/unofficial",
-      "tree_id": "1f8363f49b0e7fc0e2ad0ebb353b9d7a589a539d",
+      "tree_id": "67d63e24301810747df9697cda7037395e76f24f",
       "type": "rendered-release"
     },
     {
@@ -115,7 +115,7 @@
     },
     {
       "ref": "source/cache/release/custom/edk2-202605/cix-1.2/radxa-1.3.1/unofficial",
-      "tree_id": "a67adf7a8bfef46c52b5e4f658fa5412f82c9e5f",
+      "tree_id": "1d1371ae2383dae49bcd35825c74e4474f25e0e3",
       "type": "rendered-release"
     },
     {
@@ -145,7 +145,7 @@
     },
     {
       "ref": "source/cache/release/custom/edk2-202611/radxa-1.2.4/unofficial",
-      "tree_id": "5b0da247908e0d5b6515537bda2811d1949a6f66",
+      "tree_id": "de5f5e101c5d13d94e88e0257240b23342fcc78b",
       "type": "rendered-release"
     },
     {
