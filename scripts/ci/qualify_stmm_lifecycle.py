@@ -18,13 +18,14 @@ import tempfile
 from uuid import UUID
 
 import unicorn as uc
-from unicorn.arm64_const import UC_ARM64_REG_CPACR_EL1, UC_ARM64_REG_PC, UC_ARM64_REG_X0
+from unicorn.arm64_const import UC_ARM64_REG_CPACR_EL1, UC_ARM64_REG_PC, UC_ARM64_REG_SP, UC_ARM64_REG_X0
 
 import sys
 
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from ci.stmm_security2 import ImageChecks, key_pair, sign_update
 from tests import test_optee_component as optee
 
 
@@ -79,18 +80,24 @@ int main(void)
 class Payload:
     """A fresh partition and controller per cold start. Only synthetic NV bytes survive."""
 
+    response_endpoint = 0x10002
+
     def __init__(self, fd, hob, nv):
         assert len(nv) == NV_END - NV_START
         self.nv = bytearray(nv)
         self.write_enabled = False
         self.cpu = u = uc.Uc(uc.UC_ARCH_ARM64, uc.UC_MODE_ARM)
         u.mem_map(BASE, IMAGE, uc.UC_PROT_READ | uc.UC_PROT_EXEC)
-        u.mem_map(BASE + IMAGE, HEAP + len(hob), uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+        assert 0 < len(hob) <= 16384
+        u.mem_map(BASE + IMAGE, HEAP + 16384, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
         u.mem_map(NS, 20 * 4096, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
         u.mem_write(BASE, fd)
-        u.mem_write(SEC, hob)
         u.reg_write(UC_ARM64_REG_CPACR_EL1, 3 << 20)
         u.hook_add(uc.UC_HOOK_INTR, self.svc)
+        self.boot(hob)
+
+    def boot(self, hob):
+        self.cpu.mem_write(SEC, hob)
         self.resume(BASE, [SEC])
         assert self.event == [WAIT, 0, 0, 0, 0, 0, 0, 0], self.event
 
@@ -174,7 +181,7 @@ class Payload:
         args[3] = NS
         self.cpu.mem_write(NS, ct.string_at(shared, size))
         self.resume(self.cpu.reg_read(UC_ARM64_REG_PC), args)
-        assert self.event == [RESPONSE, 0x10002, 0, 0xC4000061, 0, 0, 0, 0], self.event
+        assert self.event == [RESPONSE, self.response_endpoint, 0, 0xC4000061, 0, 0, 0, 0], self.event
         ct.memmove(shared, bytes(self.cpu.mem_read(NS, size)), size)
         for i, value in enumerate(self.event):
             regs[i] = value
@@ -230,6 +237,7 @@ class Sessions:
         result = self.request(VARIABLE, 1, header + bytes(size), NOT_FOUND if value is None else 0)
         if value is not None:
             assert result == owner + struct.pack('<QQI', size, len(name), attributes) + name + value, name
+            return result[len(header):]
 
     def set(self, value, expected=0, *, owner=OWNER, name=NAME, attributes=7):
         header = owner + struct.pack('<QQI', len(value), len(name), attributes) + name
@@ -258,6 +266,59 @@ class ProgramFault(Payload):
                 self.write_enabled = False
                 return
         super().nor(command, address, ptr, size)
+
+
+class VendorControl(ProgramFault):
+    """Original O6 1.3.3 vendor partition with the OP-TEE FF-A 1.0 handoff."""
+
+    response_endpoint = 0
+
+    def __init__(self, fd, nv):
+        assert sha256(fd).hexdigest() == 'bcf541629e956efe8e8f06738314b5b43fcca32340ab3afc62d8723f39e380a1'
+        # Legacy stmm_sp.c places a four-page stack between heap and boot records.
+        top = SEC + 16384
+        info = struct.pack('<BBHI12QIIQ', 7, 1, 120, 0, BASE, top + 16384, BASE, SEC,
+                           BASE + IMAGE, NS, top, IMAGE, 16384, HEAP, 20 * 4096, 16384, 6, 1, top + 120)
+        mp = struct.pack('<QII', 0, 0, 1)
+        flash = struct.pack('<3Q3I4x', NV_START, 0x3b0000, 0x3d8000, 0x28000, 0x28000, 0x28000)
+        super().__init__(fd, info + mp + flash, nv)
+
+    def boot(self, records):
+        top = SEC + 16384
+        self.cpu.mem_map(top, 16384, uc.UC_PROT_READ | uc.UC_PROT_WRITE)
+        self.cpu.mem_write(top, records)
+        self.cpu.reg_write(UC_ARM64_REG_SP, top)
+        self.resume(BASE, [top, len(records)])
+        assert self.event == [RESPONSE, 0, 0, 0xC4000061, 0, 0, 0, 0], self.event
+
+    def nor(self, command, address, ptr, size):
+        super().nor(command, address, ptr, size)
+        # Observe the vendor's subsequent writes after ignoring exactly one
+        # command. Source-service tests still require an immediate stop.
+        if self.drop is not None and len(self.trace) == self.drop:
+            self.drop = None
+
+    def svc(self, u, interrupt, context):
+        fid, endpoint, _, action, addr, pages, perm = [u.reg_read(UC_ARM64_REG_X0 + i) for i in range(7)]
+        if fid == 0x84000063:
+            assert endpoint == 0x10000
+            self.set_args(0x10000)
+        elif fid == REQUEST and endpoint == 3:  # legacy memory manager
+            assert BASE <= addr < SEC + 32768 and addr % 4096 == 0
+            if action == 0xc4000064:
+                # OP-TEE sp_svc_get_mem_attr reports RO for any user-readable page.
+                assert any(a <= addr <= b and p & uc.UC_PROT_READ for a, b, p in u.mem_regions())
+                result = 3
+            else:
+                assert action == 0xc4000065 and perm in (3, 5, 7)
+                assert pages and addr + 4096 * pages <= SEC + 32768
+                prot = uc.UC_PROT_READ | {3: uc.UC_PROT_EXEC, 5: uc.UC_PROT_WRITE, 7: 0}[perm]
+                u.mem_protect(addr, 4096 * pages, prot)
+                result = 0
+            self.set_args(RESPONSE, 3 << 16, 0, result, 0, 0, 0, 0)
+        else:
+            assert fid in (REQUEST, RESPONSE)
+            super().svc(u, interrupt, context)
 
 
 def program_errors(fresh, fd, hob, nv, original, updated):
@@ -293,26 +354,11 @@ def program_errors(fresh, fd, hob, nv, original, updated):
 
 
 def pk_fixtures(root):
-    """Generate a test PK. Pass its key to the signer through a pipe."""
-    cert, esl, auth = root / "test.crt", root / "test.esl", root / "test.auth"
-    key = subprocess.check_output([
-        "openssl", "req", "-batch", "-x509", "-newkey", "rsa:2048", "-sha256", "-nodes",
-        "-subj", "/CN=Orion disposable test/", "-keyout", "/dev/stdout", "-out", cert,
-    ], stderr=subprocess.PIPE)
-    subprocess.run(["cert-to-efi-sig-list", cert, esl], check=True)
-    pk = esl.read_bytes()
-    updates = []
-    for second in ("00", "01"):
-        subprocess.run([
-            "sign-efi-sig-list", "-t", f"2026-01-01 00:00:{second}", "-k", "/dev/stdin",
-            "-c", cert, "PK", esl, auth,
-        ], input=key, stdout=subprocess.DEVNULL, check=True)
-        updates.append(auth.read_bytes())
-        esl.write_bytes(b"")  # The second authenticated update deletes the key.
-    return pk, *updates
+    key, cert, pk = key_pair(root, "PK")
+    return pk, sign_update(root, key, cert, "PK", pk), sign_update(root, key, cert, "PK", b"", 1)
 
 
-def pk_errors(root, fresh, fd, hob, nv):
+def pk_errors(root, fresh, fd, hob, nv, images=None, vendor=None):
     """Check the PK commit boundary independently of the SecureBootEnable update."""
     pk, enrol, delete = pk_fixtures(root)
     other, _, wrong_signer = pk_fixtures(root)
@@ -320,35 +366,92 @@ def pk_errors(root, fresh, fd, hob, nv):
     tampered = delete[:-1] + bytes([delete[-1] ^ 1])
     target = dict(owner=GLOBAL, name=PK, attributes=0x27)
 
-    def check(client, enrolled, flag):
+    def check(client, enrolled, flag, *, revoke=True):
         client.get(pk if enrolled else None, **target)
         client.get(bytes([not enrolled]), owner=GLOBAL, name='SetupMode\0'.encode('utf-16le'), attributes=6)
-        client.get(bytes([enrolled]), owner=GLOBAL, name='SecureBoot\0'.encode('utf-16le'), attributes=6)
+        secure_boot = 'SecureBoot\0'.encode('utf-16le')
+        mode = client.get(bytes([enrolled]), owner=GLOBAL, name=secure_boot, attributes=6)
         client.get(b'\1' if flag else None, owner=ENABLE_GUID,
                    name='SecureBootEnable\0'.encode('utf-16le'), attributes=3)
+
+        if images:
+            images.check(client, GLOBAL, secure_boot, mode, revoke=revoke)
+
+    def verify(client, payload, enrolled, flag):
+        check(client, enrolled, flag)
+        if enrolled:
+            payload.observe()
+            for invalid in (enrol, tampered, wrong_signer):
+                client.set(invalid, expected=SECURITY_VIOLATION, **target)
+            assert not payload.trace, "rejected PK request modified NOR"
+            check(client, enrolled, flag)
 
     def restart(image, name, enrolled, flag):
         restored = ProgramFault(fd, hob, image)
         with fresh(restored, name) as client:
-            check(client, enrolled, flag)
-            if enrolled:
-                restored.observe()
-                for invalid in (enrol, tampered, wrong_signer):
-                    client.set(invalid, expected=SECURITY_VIOLATION, **target)
-                assert not restored.trace, "rejected PK request modified NOR"
-                check(client, enrolled, flag)
+            verify(client, restored, enrolled, flag)
+        if vendor is not None:
+            # Start from the exact interrupted bytes, before either implementation
+            # has repaired or reclaimed the store.
+            comparison = VendorControl(vendor, image)
+            with fresh(comparison, name + '-vendor') as client:
+                verify(client, comparison, enrolled, flag)
         return bytes(restored.nv)
 
+    def vendor_controls(action, update, before, adding):
+        control = VendorControl(vendor, before)
+        with fresh(control, action + '-vendor') as client:
+            check(client, not adding, not adding)
+            control.observe()
+            client.set(update, **target)
+            trace = control.trace
+            verify(client, control, adding, adding)
+        restored = VendorControl(vendor, bytes(control.nv))
+        with fresh(restored, action + '-vendor-cold') as client:
+            verify(client, restored, adding, adding)
+
+        # Negative control on the pinned original service only. Drop the
+        # PK state byte, leaving all SecureBootEnable writes untouched.
+        if adding:
+            index = trace.index((trace[0][0] + 2, b'\x3f')) + 1
+        else:
+            assert trace[0][1] == b'\x3d'
+            index = 1
+        ignored = VendorControl(vendor, before)
+        with fresh(ignored, action + '-vendor-drop') as client:
+            ignored.observe(index)
+            client.set(update, **target)  # unexpected EFI_SUCCESS
+            assert ignored.trace == trace and index < len(trace)
+            verify(client, ignored, adding, adding)
+        restored = VendorControl(vendor, bytes(ignored.nv))
+        with fresh(restored, action + '-vendor-drop-cold') as client:
+            verify(client, restored, not adding, True)
+        print(f"KNOWN FAILURE vendor PK {action} returned EFI_SUCCESS after ignored PK state write, "
+              f"SecureBoot {int(adding)} immediately and {int(not adding)} after cold start")
+
+    if images:
+        # Prove that the revoked signature is otherwise accepted by this verifier.
+        before_dbx = Payload(fd, hob, nv)
+        with fresh(before_dbx, "before-dbx") as client:
+            images.seed(client, revoke=False)
+            client.set(enrol, **target)
+            check(client, True, True, revoke=False)
+        seed = Payload(fd, hob, nv)
+        with fresh(seed, "seed-db") as client:
+            images.seed(client)
+        nv = bytes(seed.nv)
     results = []
     for action, update in (("enrol", enrol), ("delete", delete)):
         adding = action == "enrol"
+        if vendor is not None:
+            vendor_controls(action, update, nv, adding)
         control = ProgramFault(fd, hob, nv)
         with fresh(control, action) as client:
             check(client, not adding, not adding)
             control.observe()
             client.set(update, **target)
-            check(client, adding, adding)
-        trace = control.trace
+            trace = control.trace
+            verify(client, control, adding, adding)
         if adding:
             # Locate both VAR_ADDED writes without relying on a fixed certificate
             # length, number of page boundaries or flash offsets.
@@ -369,7 +472,7 @@ def pk_errors(root, fresh, fd, hob, nv):
                 fault.observe(index)
                 client.set(update, expected=DEVICE_ERROR, **target)
                 assert fault.trace == trace[:index]
-                check(client, enrolled, not adding)
+                verify(client, fault, enrolled, not adding)
             # An enrolled PK regenerates a missing policy flag at cold init.
             # After a failed flag deletion, SetupMode ignores the retained flag.
             restart(bytes(fault.nv), name + "-cold", enrolled, enrolled or not adding)
@@ -378,7 +481,7 @@ def pk_errors(root, fresh, fd, hob, nv):
     return results
 
 
-def exercise(source, fd, *, faults=False, pk_faults=False):
+def exercise(source, fd, *, faults=False, pk_faults=False, firmware=None, vendor=None):
     optee.SOURCE = source.resolve()
     fixture = optee.ComponentTests()
     hob = handoff(fixture)
@@ -403,7 +506,14 @@ def exercise(source, fd, *, faults=False, pk_faults=False):
         if faults:
             return program_errors(fresh, fd, hob, nv, original, updated)
         if pk_faults:
-            return pk_errors(root, fresh, fd, hob, nv)
+            images = ImageChecks(root, firmware) if firmware is not None else None
+            result = pk_errors(root, fresh, fd, hob, nv, images, vendor)
+            if vendor is not None:
+                print(f"PASS vendor fault-free PK updates and cold import of source stores {sha256(vendor).hexdigest()}")
+            if images:
+                print(f"PASS {images.count} fixed-media Security2 decisions, "
+                      f"SecurityStubDxe {sha256(images.driver).hexdigest()}")
+            return result
         for boot in range(3):
             payload = Payload(fd, hob, nv)
             sessions = fresh(payload, f'manager-{boot}')
@@ -443,7 +553,13 @@ if __name__ == '__main__':
                         help='exercise source-service readback failures during a variable update')
     errors.add_argument('--pk-errors', action='store_true',
                         help='check authenticated test PK changes across dropped programs and cold starts')
+    parser.add_argument('--verify-images', type=Path, metavar='SPI_IMAGE',
+                        help='run packaged Security2 on signed and unsigned test files at each PK check')
+    parser.add_argument('--vendor-control-fd', type=Path,
+                        help='compare the retained O6 1.3.3 vendor FD on PK controls and cold recovery')
     args = parser.parse_args()
+    if (args.verify_images or args.vendor_control_fd) and not args.pk_errors:
+        parser.error('--verify-images and --vendor-control-fd require --pk-errors')
     image = args.fd.read_bytes()
     assert len(image) == IMAGE
     if args.program_errors:
@@ -451,7 +567,11 @@ if __name__ == '__main__':
         print(f'PASS {sha256(image).hexdigest()} cold recovery after {count} ignored programs')
         raise SystemExit(0)
     if args.pk_errors:
-        enrolment, deletion = exercise(args.source, image, pk_faults=True)
+        enrolment, deletion = exercise(
+            args.source, image, pk_faults=True,
+            firmware=args.verify_images.read_bytes() if args.verify_images else None,
+            vendor=args.vendor_control_fd.read_bytes() if args.vendor_control_fd else None,
+        )
         print(f'PASS {sha256(image).hexdigest()} cold PK readback, mode, replay, tamper and wrong signer. '
               f'PK changed despite EFI_DEVICE_ERROR for {enrolment[1]}/{enrolment[0]} enrolment '
               f'and {deletion[1]}/{deletion[0]} deletion program faults.')
