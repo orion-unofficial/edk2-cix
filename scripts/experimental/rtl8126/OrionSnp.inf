@@ -1,0 +1,34 @@
+## @file
+# Isolated experimental MMIO-only RTL8126 driver. No platform or FDF inclusion.
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+##
+[Defines]
+  INF_VERSION    = 0x0001001B
+  BASE_NAME      = OrionSnp
+  FILE_GUID      = 45816c24-8bc7-4813-a819-8b689d10d4b7
+  MODULE_TYPE    = UEFI_DRIVER
+  VERSION_STRING = 0.1
+  ENTRY_POINT    = OrionEntry
+
+[Sources]
+  OrionSnp.c
+  RgePhy.h
+  RgeHw.h
+  RgeHw.c
+  RgeFirmware.h
+
+[Packages]
+  MdePkg/MdePkg.dec
+
+[LibraryClasses]
+  BaseLib
+  BaseMemoryLib
+  DevicePathLib
+  UefiBootServicesTableLib
+  UefiDriverEntryPoint
+
+[Protocols]
+  gEfiDriverBindingProtocolGuid
+  gEfiPciIoProtocolGuid
+  gEfiDevicePathProtocolGuid
+  gEfiSimpleNetworkProtocolGuid
