@@ -227,12 +227,73 @@ class Sessions:
         if value is not None:
             assert result == OWNER + struct.pack('<QQI', size, len(NAME), 7) + NAME + value
 
-    def set(self, value):
+    def set(self, value, expected=0):
         header = OWNER + struct.pack('<QQI', len(value), len(NAME), 7) + NAME
-        self.request(VARIABLE, 3, header + value)
+        self.request(VARIABLE, 3, header + value, expected)
 
 
-def exercise(source, fd):
+class ProgramFault(Payload):
+    """Model successful transport and WIP clear for an ignored program command."""
+
+    drop = None
+    trace = None
+
+    def observe(self, drop=None):
+        self.drop = drop
+        self.trace = []
+
+    def nor(self, command, address, ptr, size):
+        if self.trace is not None and command in (0x02, 0x20):
+            assert self.drop is None or len(self.trace) < self.drop, "mutation after an ignored program"
+            assert command == 0x02 and self.write_enabled and NV_START <= address < address + size <= NV_END
+            data = bytes(self.cpu.mem_read(ptr, size))
+            self.trace.append((address, data))
+            if len(self.trace) == self.drop:
+                old = self.nv[address - NV_START:address - NV_START + size]
+                assert any(a & b != a for a, b in zip(old, data)), "no observable program"
+                self.write_enabled = False
+                return
+        super().nor(command, address, ptr, size)
+
+
+def program_errors(root, library, fd, hob, nv, original, updated):
+    """Restart from the same committed value, then interrupt each update program."""
+    def open_fresh(payload, name):
+        instance = root / f"{name}.so"
+        shutil.copyfile(library, instance)
+        return Sessions(instance, payload)
+
+    seed = Payload(fd, hob, nv)
+    with open_fresh(seed, "seed") as client:
+        client.set(original)
+        client.get(original)
+    before = bytes(seed.nv)
+    control = ProgramFault(fd, hob, before)
+    with open_fresh(control, "control") as client:
+        control.observe()
+        client.set(updated)
+        client.get(updated)
+    # EDK2 marks the original in transition, writes the replacement,
+    # commits VAR_ADDED and only then retires the original header.
+    trace = control.trace
+    assert len(trace) >= 4
+    assert trace[0][1] == b"\x3e" and trace[-1] == (trace[0][0], b"\x3c")
+    assert trace[-2] == (trace[1][0] + 2, b"\x3f")
+    for index in range(1, len(trace) + 1):
+        fault = ProgramFault(fd, hob, before)
+        with open_fresh(fault, f"drop-{index}") as client:
+            fault.observe(index)
+            client.set(updated, expected=0x8000000000000007)  # EFI_DEVICE_ERROR
+            assert fault.trace == trace[:index]
+        restored = Payload(fd, hob, bytes(fault.nv))
+        with open_fresh(restored, f"restart-{index}") as client:
+            # EFI_DEVICE_ERROR also covers failure to retire the prior
+            # header after the replacement is already durable.
+            client.get(updated if index == len(trace) else original)
+    return len(trace)
+
+
+def exercise(source, fd, *, faults=False):
     optee.SOURCE = source.resolve()
     fixture = optee.ComponentTests()
     hob = handoff(fixture)
@@ -247,6 +308,8 @@ def exercise(source, fd):
                         '-fsanitize=undefined', '-fno-sanitize-recover=undefined',
                         '-shared', '-fPIC', '-DEMULATED_PAYLOAD', *fixture.session_flags(),
                         str(code), '-o', str(library)], check=True)
+        if faults:
+            return program_errors(root, library, fd, hob, nv, original, updated)
         for boot in range(3):
             # A separate library instance resets all C static state, including keep-alive.
             instance = root / f'manager-{boot}.so'
@@ -284,9 +347,15 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', required=True, type=Path)
     parser.add_argument('--fd', required=True, type=Path)
+    parser.add_argument('--program-errors', action='store_true',
+                        help='exercise source-service readback failures during a variable update')
     args = parser.parse_args()
     image = args.fd.read_bytes()
     assert len(image) == IMAGE
+    if args.program_errors:
+        count = exercise(args.source, image, faults=True)
+        print(f'PASS {sha256(image).hexdigest()} cold recovery after {count} ignored programs')
+        raise SystemExit(0)
     exercise(args.source, image)
     print(f'PASS host OP-TEE sessions / emulated FD {sha256(image).hexdigest()} '
           '(3 initialisations, 6 sessions, variable update and deletion persisted)')

@@ -68,7 +68,13 @@ UEFI aperture translates by PCI minus CPU. GCD allocates at distinct
 host addresses using the 44-bit Sky1 CPU I/O HOB. Bridge base/limit and
 BARs use PCI addresses. ACPI producers need the opposite offset, with
 `QWordIO` for high CPU addresses. Linux logical ports are a separate
-remapping.
+remapping. The offline producer serializes one descriptor from the
+validated route and an independently supplied bridge address width. The
+test parses its bytes and models five consecutive Linux port allocations
+for each layout. The direct-endpoint check takes type 1 base and limit
+readback, command bits and one I/O BAR. An all-zero bridge pair remains
+ambiguous, even when Linux assigns resources. These checks neither
+install AML nor establish register writability.
 
 The experiment accepts the original root bridge PCI address and delegates
 to CPU **Mem** once. Standard root bridge **Io** already subtracts the

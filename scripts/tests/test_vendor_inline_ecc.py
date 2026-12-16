@@ -96,6 +96,8 @@ class VendorInlineEccFixtureTest(unittest.TestCase):
         self.assertEqual((geometry["False"]["available_mib"], len(geometry["False"]["ranges"])), (32768, 2))
         self.assertEqual((geometry["True"]["available_mib"], len(geometry["True"]["ranges"])), (28672, 1))
         self.assertEqual([case["returned"] for case in result["later"]["stored_getter"]], [255, 1, 0])
+        self.assertEqual([(case["requested_override"], case["model_writer_result"])
+                          for case in result["later"]["override_helpers"]], [(1, 0), (1, 1), (0, 0), (0, 1)])
 
 
 if __name__ == "__main__":

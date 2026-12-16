@@ -169,9 +169,20 @@ requires reopening it and may still lose an interrupted update.
 If the variable FV header has been erased at restart, the vendor NOR
 service can reformat the store before FTW restores the spare. Keep
 interruption cuts 686–725 and the preceding passing control as paired
-regressions. The shared source-service FD recovered these snapshots in
-the model. Compare ordered flash mutations and resulting bytes across
-identical states. Physical power-loss recovery remains unverified.
+regressions. The shared source-service FD from the
+[O6 signed-image run](https://github.com/orion-unofficial/edk2-cix/actions/runs/49670722027)
+was byte-identical across 1.2.4 and 1.3.3. In emulation it recovered
+all 41 saved states to the same NV bytes and variable value. An ignored
+program or erase during recovery stopped the transaction and a subsequent
+cold start recovered the store.
+
+Busy clear alone cannot show that a program or erase took effect. The
+source service checks the changed range by reading it back. Run
+`python3 -m unittest discover -s scripts -p test_stmm_nor_recovery.py`
+for errors and dropped commands through the NOR stub. Use the
+[FD lifecycle check](stmm-actions.md#offline-lifecycle-check) for the
+variable update path. Linked execution, hardware readback latency and
+physical power-loss recovery still need qualification.
 
 On 22 October 2026, an external O6 tester reported booting Radxa 1.3.1 on
 EDK2 202608 with `CIX_RELEASE=unofficial STMM=unofficial`, following build

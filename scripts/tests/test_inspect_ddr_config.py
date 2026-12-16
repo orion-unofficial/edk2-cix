@@ -141,6 +141,32 @@ class DecoderTests(unittest.TestCase):
                 self.assertEqual(ddr.main(["--snapshot", str(path), "--snapshot-controller-type", "0"]), 1)
             self.assertIn("recognised SE identity", error.getvalue())
 
+    def test_saved_se_uart_preserves_incomplete_and_mixed_evidence(self):
+        header = b"CH2 DDRC IRQ IECC_SBE detected. st 0x3\r\n"
+        detail = (b"\tError Detail: Inline ECC Correctable Error\r\n"
+                  b"\t0x00000438 0x0000043c 0x00000440 0x00000444 \r\n")
+        prefix = b"\xff[UEFI] E006 PrePiStart\r\n"
+        raw = (prefix + header + detail + b"CH2 DDRC IRQ ECC_SBE_RD detected. st 0x800\r\n"
+               + b"Channel 1 bist timeout\n" + header + b"\x00" + detail
+               + header.replace(b"SBE", b"DBE") + detail + header.rstrip())
+        with TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()) as output:
+            path = Path(tmp) / "uart.bin"
+            path.write_bytes(raw)
+            self.assertEqual(ddr.main(["--se-uart", str(path)]), 0)
+            report = json.loads(output.getvalue())["se_uart"]
+        self.assertEqual(report["sha256"], ddr.digest(raw))
+        self.assertEqual(report["effective_protection"], "unknown")
+        first, link, timeout, noisy, wrong, torn = report["events"]
+        self.assertEqual(first, {"offset": len(prefix), "channel": 2, "event": "IECC_SBE", "domain": "inline",
+                                 "status": 3, "capture_words": [0x438, 0x43c, 0x440, 0x444]})
+        self.assertEqual((link["domain"], link["status"]), ("link", 0x800))
+        self.assertNotIn("capture_words", link)
+        self.assertEqual((timeout["event"], timeout["channel"]), ("bist_timeout", 1))
+        self.assertIsNone(noisy["capture_words"])
+        self.assertIsNone(wrong["capture_words"])
+        self.assertEqual(torn["event"], "unparsed")
+        self.assertEqual(ddr.se_uart_events(prefix)["events"], [])
+
     def test_saved_ecc_causes_and_capture_banks(self):
         def row(offset, value, kind=1):
             return {"offset": offset, "type": kind, "value": value}

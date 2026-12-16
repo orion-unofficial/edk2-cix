@@ -328,6 +328,36 @@ def inline_ecc_evidence(fields: dict[int, dict], cdob: dict | None) -> dict:
     }
 
 
+def se_uart_events(data: bytes) -> dict:
+    """Recognise complete SE lines, keeping repeated reports and their byte offsets."""
+    # UART2 is shared. Never join a partial event with a later boot, and do
+    # not treat a timeout message as a positive priming or mode record.
+    irq = re.compile(rb"CH([0-3]) DDRC IRQ (IECC_[SD]BE|ECC_[SD]BE_(?:RD|WR)|ECC_DBE_RMW)"
+                     rb" detected\. st 0x([0-9a-fA-F]{1,8})\r?\n")
+    timeout = re.compile(rb"Channel ([0-3]) bist timeout\r?\n")
+    detail = re.compile(rb"\tError Detail: Inline ECC (Correctable|Uncorrectable) Error\r?\n"
+                        rb"\t(0x[0-9a-fA-F]{8}) (0x[0-9a-fA-F]{8}) (0x[0-9a-fA-F]{8}) (0x[0-9a-fA-F]{8}) *\r?\n")
+    events = []
+    for start in re.finditer(rb"(?m)^(?:CH[0-3] DDRC IRQ (?:I?ECC_)|Channel [0-3] bist timeout)", data):
+        offset = start.start()
+        if match := timeout.match(data, offset):
+            events.append({"offset": offset, "channel": int(match[1]), "event": "bist_timeout"})
+        elif match := irq.match(data, offset):
+            code = match[2].decode("ascii")
+            inline = code.startswith("IECC_")
+            row = {"offset": offset, "channel": int(match[1]), "event": code,
+                   "domain": "inline" if inline else "link", "status": int(match[3], 16)}
+            if inline:
+                bank = detail.match(data, match.end())
+                label = b"Correctable" if code == "IECC_SBE" else b"Uncorrectable"
+                row["capture_words"] = ([int(word, 16) for word in bank.groups()[1:]]
+                                        if bank and bank[1] == label else None)
+            events.append(row)
+        else:
+            events.append({"offset": offset, "event": "unparsed"})
+    return {"sha256": digest(data), "events": events, "effective_protection": "unknown"}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
@@ -337,6 +367,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--setup-var", type=Path, help="raw PlatformSetupVar data, excluding attributes")
     parser.add_argument("--setup-layout", choices=SETUP_LAYOUTS)
     parser.add_argument("--cdob", type=Path, help="exact 24-byte SMEM_INFO_MEM record")
+    parser.add_argument("--se-uart", type=Path, help="saved raw UART2 log from power-on")
     parser.add_argument("--snapshot", type=Path, help="saved CIX DDR crash snapshot")
     parser.add_argument("--snapshot-format", choices=("cleartext", "binary"), default="cleartext",
                         help="ddr.txt or extracted ddr_einfo record (default: cleartext)")
@@ -346,7 +377,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="predict four-channel Orion maps for all Inline ECC and MTE combinations")
     args = parser.parse_args(argv)
     if not any((args.flash, args.memory_config, args.bl1, args.setup_var, args.cdob,
-                args.snapshot, args.capacity_gib)):
+                args.snapshot, args.se_uart, args.capacity_gib)):
         parser.error("specify at least one offline input or --capacity-gib")
     if bool(args.setup_var) != bool(args.setup_layout) or (args.flash and args.bl1):
         parser.error("pair --setup-var with --setup-layout and use at most one BL1 source")
@@ -368,6 +399,9 @@ def main(argv: list[str] | None = None) -> int:
                 )
         if args.cdob:
             report["cdob"] = cdob_record(read_image(args.cdob))
+        if args.se_uart:
+            require(args.se_uart.is_file(), "supply a saved UART capture")
+            report["se_uart"] = se_uart_events(args.se_uart.read_bytes())
         if args.snapshot:
             data = read_image(args.snapshot)
             if args.snapshot_format == "binary":

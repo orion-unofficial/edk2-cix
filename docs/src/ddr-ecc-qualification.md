@@ -81,8 +81,12 @@ with zero failure mask allow the final transition. The interlock stops
 the emulator on failure. The signed SE remains unchanged. A source
 implementation must bound polling, record the result before reuse,
 and stop or recover before releasing the AP on missing or failed results.
-The later Inline getter reads a stored override. Inline bypasses the
-normal training DFS branch. Record the active FSP, rate and DFS policy.
+The later Inline getter reads a stored override. The matching SE enable
+and disable helpers at BL1 offsets `0x29768` and `0x297b8` submit 1 and
+0 at BSET byte `+0x2b` and propagate the writer result. The model
+intercepts that submission. Neither helper configures a detection-only
+mode. Inline bypasses the normal training DFS branch. Record the active
+FSP, rate and DFS policy.
 
 The [April MS-R1 update](https://pc-file.s3.us-west-1.amazonaws.com/MS-R1/BIOS/cix_flash_all2_MGP1WSB_20260429.zip)
 also ignores a failed return. Missing completion stays in the poll at
@@ -118,6 +122,11 @@ The examined type-3 quick headers have `+4[30:27] = 0xf`. On the normal
 configuration path this falls back to log level 1. The model sees IRQ
 messages at level 1 but the Radxa BIST timeout line needs level 3.
 Other filters and a full FIFO can suppress output. Preserve raw bytes.
+Use `python3 scripts/diagnostics/inspect_ddr_config.py --se-uart uart2.bin`
+on a saved raw stream. The decoder reports byte offsets for recognised
+lines, distinguishes Inline and Link events, and retains four Inline words
+only after a matching, uninterrupted detail line. A BIST timeout alone
+does not identify the BIST mode. Check unparsed fragments in the raw log.
 The AP's `PrePiStart` and subsequent UEFI checkpoints use
 `CixBasePostCodeLibMmio` through `SerialPortWrite` and `PL011UartWrite`.
 Stock Radxa routes them to UART3. The custom default uses UART2 and

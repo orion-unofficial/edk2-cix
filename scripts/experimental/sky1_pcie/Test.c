@@ -5,6 +5,7 @@
 **/
 
 #include <assert.h>
+#include <stdio.h>
 #include <string.h>
 #undef NULL
 #include "Sky1Pcie.h"
@@ -134,6 +135,65 @@ STATIC VOID CheckTransfer (SKY1_PLAN *Plan, CONST SKY1_REGION *Original) {
   assert (Calls == 3);
 }
 
+STATIC VOID CheckProducer (SKY1_PLAN *Plan) {
+  SKY1_IO_RESOURCE Resource;
+  PCI_TYPE01       Bridge = { 0 };
+  UINT32           Port = (UINT32)Plan->Io.Base + 0x1000;
+  BOOLEAN          Wide = Plan->Io.Limit > MAX_UINT16;
+  UINTN            Bits = Wide ? 32 : 16;
+
+  memcpy (Current, Plan->Regions, sizeof (Current));
+  #define PRODUCE(N) Sky1IoProducer (Plan, Bus, Current, N, &Resource)
+  assert (PRODUCE (0) == EFI_UNSUPPORTED && !Resource.Dword.Header.Header.Byte);
+  if (Wide) {
+    assert (PRODUCE (16) == EFI_UNSUPPORTED);
+  }
+  assert (PRODUCE (Bits) == EFI_SUCCESS);
+  assert (fwrite (&Resource, 1, sizeof (Resource), stdout) == sizeof (Resource));
+  Current[2].Control ^= 1;
+  assert (PRODUCE (Bits) == EFI_DEVICE_ERROR && !Resource.Dword.Header.Header.Byte);
+  Current[2].Control ^= 1;
+  Plan->Io.Translation++;
+  assert (PRODUCE (Bits) == EFI_DEVICE_ERROR);
+  Plan->Io.Translation--;
+  PCI_ROOT_BRIDGE_APERTURE *Mem = (Plan->Changed & BIT2) ? &Plan->Mem : &Plan->MemAbove4G;
+  UINT64 Saved = Mem->Base;
+  Mem->Base = Host;
+  assert (PRODUCE (Bits) == EFI_DEVICE_ERROR);
+  Mem->Base = Saved;
+  #undef PRODUCE
+
+  Bridge.Bridge.PrimaryBus = (UINT8)Bus;
+  Bridge.Hdr.HeaderType = 1;
+  Bridge.Hdr.Command = 7;
+  #define CHECK(C, BAR) Sky1CheckIoBar (Plan, &Bridge, C, BAR, 256)
+  assert (CHECK (7, Port | 1) == EFI_UNSUPPORTED);
+  // A 4 KiB window in PCI address space. Include a non-zero upper word
+  // even for the translated 32-bit case.
+  if (Wide) {
+    Port += SIZE_64KB;
+  }
+  Bridge.Bridge.IoBase = Bridge.Bridge.IoLimit = (UINT8)((Port >> 8) | Wide);
+  Bridge.Bridge.IoBaseUpper16 = Bridge.Bridge.IoLimitUpper16 = (UINT16)(Port >> 16);
+  assert (CHECK (7, Port | 1) == EFI_SUCCESS);
+  assert (CHECK (6, Port | 1) == EFI_UNSUPPORTED);
+  assert (CHECK (7, Port) == EFI_INVALID_PARAMETER);
+  assert (CHECK (7, Port | 5) == EFI_INVALID_PARAMETER);
+  assert (CHECK (7, (Port + SIZE_4KB) | 1) == EFI_DEVICE_ERROR);
+  assert (CHECK (7, (Port - SIZE_4KB) | 1) == EFI_DEVICE_ERROR);
+  Bridge.Bridge.IoLimit ^= 1;
+  assert (CHECK (7, Port | 1) == EFI_UNSUPPORTED);
+  Bridge.Bridge.IoLimit ^= 1;
+  Bridge.Hdr.Command = 6;
+  assert (CHECK (7, Port | 1) == EFI_UNSUPPORTED);
+  Bridge.Hdr.Command = 7;
+  if (Wide) {
+    Bridge.Bridge.IoBaseUpper16 = Bridge.Bridge.IoLimitUpper16 = 0;
+    assert (CHECK (7, Port | 1) == EFI_DEVICE_ERROR);
+  }
+  #undef CHECK
+}
+
 int main (void) {
   SKY1_PLAN Plan;
 
@@ -162,6 +222,7 @@ int main (void) {
           assert (Plan.Io.Limit - Plan.Io.Base + 1 == (Target == Sky1Io16 ? SIZE_64KB : SIZE_1MB));
           assert (Plan.Io.Base - Plan.Io.Translation == Host);
           CheckMap (&Plan, Base + Prefix, End, Msg);
+          CheckProducer (&Plan);
           CheckTransfer (&Plan, Original);
           // Remove the first additional slot. Never offer partial resources.
           UINT32 Short = Plan.Changed & 0xFFFFFFE0;
