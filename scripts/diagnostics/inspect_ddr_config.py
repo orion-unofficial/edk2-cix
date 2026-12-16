@@ -358,6 +358,40 @@ def se_uart_events(data: bytes) -> dict:
     return {"sha256": digest(data), "events": events, "effective_protection": "unknown"}
 
 
+def se_uart_stops(data: bytes) -> list[dict]:
+    """Screen a saved Radxa UART2 stream for reasons to stop and review the raw bytes."""
+    stops = []
+    # The outer SE logger brackets drv_ddr_init even on the early return path.
+    # The inner drv_ddr_init messages and AP checkpoints cannot replace it.
+    tag = rb"\[SE_FW\]# drv_ddr_init"
+    markers = list(re.finditer(rb"(?m)^" + tag + rb" (start|end)\r?\n", data))
+    if ([match[1] for match in markers] != [b"start", b"end"]
+            or data.count(b"[SE_FW]# drv_ddr_init") != 2):
+        stops.append({"reason": "missing_or_ambiguous_ddr_init_markers"})
+    else:
+        start, end = markers
+        # Do not pair a partial boot with the tail of another. Stock AP progress
+        # may use a different UART, so AP output after the markers is optional.
+        prefixes = (b"[SE_FW]# CiX SE firmware Sky1", b"[SE_FW]# drv_soc_init_pre start")
+        if (any(data.count(tag) > 1 or data.find(tag, start.end()) >= 0 for tag in prefixes)
+                or data.find(b"PrePiStart", 0, end.start()) >= 0 or data.count(b"PrePiStart") > 1):
+            stops.append({"reason": "mixed_boot_markers"})
+        for hit in re.compile(rb"(?:ERROR|Error):|FATAL_ERROR").finditer(data, start.end(), end.start()):
+            stops.append({"offset": hit.start(), "reason": "ddr_init_error"})
+
+    # Look anywhere in the stream, including torn lines, interleaved AP output
+    # and events after takeover. A generic IRQ can include scrub completion, so
+    # require review without labelling every hit as a memory error.
+    for reason, pattern in (
+        ("ddrc_irq", rb"DDRC IRQ|Error Detail: (?:Inline|Link) ECC"),
+        ("bist_failure", rb"(?:DDR|DDRC|PI) BIST failed|Channel [0-9] bist"),
+        ("training_failure", rb"Training (?:[Ff]ailed|timeout)"),
+    ):
+        for hit in re.finditer(pattern, data):
+            stops.append({"offset": hit.start(), "reason": reason})
+    return stops
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group()
@@ -368,6 +402,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--setup-layout", choices=SETUP_LAYOUTS)
     parser.add_argument("--cdob", type=Path, help="exact 24-byte SMEM_INFO_MEM record")
     parser.add_argument("--se-uart", type=Path, help="saved raw UART2 log from power-on")
+    parser.add_argument("--check-se-uart", action="store_true",
+                        help="exit nonzero on missing or mixed Radxa DDR init markers or known stop indications")
     parser.add_argument("--snapshot", type=Path, help="saved CIX DDR crash snapshot")
     parser.add_argument("--snapshot-format", choices=("cleartext", "binary"), default="cleartext",
                         help="ddr.txt or extracted ddr_einfo record (default: cleartext)")
@@ -381,6 +417,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("specify at least one offline input or --capacity-gib")
     if bool(args.setup_var) != bool(args.setup_layout) or (args.flash and args.bl1):
         parser.error("pair --setup-var with --setup-layout and use at most one BL1 source")
+    if args.check_se_uart and not args.se_uart:
+        parser.error("--check-se-uart requires --se-uart")
     if args.snapshot_controller_type is not None and not args.snapshot:
         parser.error("--snapshot-controller-type requires --snapshot")
     if args.snapshot_controller_type is not None and not 0 <= args.snapshot_controller_type <= 0xffffffff:
@@ -401,7 +439,10 @@ def main(argv: list[str] | None = None) -> int:
             report["cdob"] = cdob_record(read_image(args.cdob))
         if args.se_uart:
             require(args.se_uart.is_file(), "supply a saved UART capture")
-            report["se_uart"] = se_uart_events(args.se_uart.read_bytes())
+            uart = args.se_uart.read_bytes()
+            report["se_uart"] = se_uart_events(uart)
+            if args.check_se_uart:
+                report["se_uart"].update(stop_reasons=se_uart_stops(uart), priming_result="unknown")
         if args.snapshot:
             data = read_image(args.snapshot)
             if args.snapshot_format == "binary":
@@ -425,7 +466,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"DDR inspection: {exc}", file=sys.stderr)
         return 1
     print(json.dumps(report, indent=2, sort_keys=True))
-    return 0
+    return int(args.check_se_uart and bool(report["se_uart"]["stop_reasons"]))
 
 
 if __name__ == "__main__":

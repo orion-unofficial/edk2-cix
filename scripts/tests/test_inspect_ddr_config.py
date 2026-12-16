@@ -167,6 +167,37 @@ class DecoderTests(unittest.TestCase):
         self.assertEqual(torn["event"], "unparsed")
         self.assertEqual(ddr.se_uart_events(prefix)["events"], [])
 
+    def test_se_uart_check_is_only_a_stop_signal(self):
+        begin = b"[SE_FW]# drv_ddr_init start\r\n"
+        end = b"[SE_FW]# drv_ddr_init end\r\n"
+        boot = b"[SE_FW]# drv_soc_init_pre start\r\n"
+        ap = b"[00.077] [UEFI] E006 PrePiStart\r\n"
+        # Optional MBIST logging has a separate caller from Inline priming.
+        clean = boot + begin + b"\tBIST test mode 4 pass!\r\n" + end
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "uart.bin"
+            for stream in (clean, clean + ap, b"", ap, begin, end, end + begin, begin + end.rstrip(),
+                           clean + clean, clean + begin[:-7], boot + clean, begin + boot + end, begin + ap + end,
+                           clean + ap + ap, begin + b"ERROR: PI initialization failed\n" + end,
+                           clean + b"Channel 1 bist timeout\r\n", clean + b"\t\tCH0 Training Failed\n",
+                           clean + b"Retrain triggered due to Training failed...\n",
+                           clean + b"\t\tTraining timeout PLL switch\n", clean + b"CH3 DDRC IRQ IECC_",
+                           clean + b"\tERROR: DDRC BIST failed on ChMsk 0x2, mode = 4\n",
+                           clean + b"\tERROR: PI BIST failed on ChMsk 0x1, mode = 2\n",
+                           clean + b"\t\tDDR BIST failed @f1 chmsk 0xf\n",
+                           clean + b"CH2 DDRC IRQ ECC detected. st 0x40\n",
+                           clean + ap + b"\xffCH0 DDRC IRQ IECC_DBE detected. st 0x4\r\n"):
+                with self.subTest(stream=stream), redirect_stdout(io.StringIO()) as output:
+                    path.write_bytes(stream)
+                    stop = stream not in (clean, clean + ap)
+                    self.assertEqual(ddr.main(["--se-uart", str(path), "--check-se-uart"]), int(stop))
+                    report = json.loads(output.getvalue())["se_uart"]
+                    self.assertEqual(bool(report["stop_reasons"]), stop)
+                    self.assertEqual(report["priming_result"], "unknown")
+                    self.assertEqual(report["effective_protection"], "unknown")
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            ddr.main(["--check-se-uart", "--capacity-gib", "32"])
+
     def test_saved_ecc_causes_and_capture_banks(self):
         def row(offset, value, kind=1):
             return {"offset": offset, "type": kind, "value": value}

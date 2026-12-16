@@ -88,6 +88,20 @@ intercepts that submission. Neither helper configures a detection-only
 mode. Inline bypasses the normal training DFS branch. Record the active
 FSP, rate and DFS policy.
 
+The optional MBIST caller prints BIST pass and failure lines. Inline
+calls the BIST routine directly and discards its result. On both Radxa
+paths, after the Inline call (BL1 offsets `0x251cc` and `0x1d0ec`),
+the SE copies ECC status `+0x580` to ACK `+0x5a4` and BIST status
+`+0x598` to ACK `+0x5bc` before installing the IRQ handlers.
+The AP already depends on DDR when it runs. Neither a later status
+snapshot nor an optional mode-4 pass line can recover the priming result.
+
+Before training, the cold configuration helpers at `0x1df14` and
+`0x1e8fc` clear `+0x410[25:24]` on each active controller even when
+Inline is requested. Their Inline-only write of 2 targets the separate
+field `+0x41c[27:24]`. The functions of that field and the accompanying
+writes at `+0x420` remain unresolved.
+
 The [April MS-R1 update](https://pc-file.s3.us-west-1.amazonaws.com/MS-R1/BIOS/cix_flash_all2_MGP1WSB_20260429.zip)
 also ignores a failed return. Missing completion stays in the poll at
 BL1 offset `0x265fe` with no local timeout. The probe stops after 64
@@ -126,7 +140,30 @@ Use `python3 scripts/diagnostics/inspect_ddr_config.py --se-uart uart2.bin`
 on a saved raw stream. The decoder reports byte offsets for recognised
 lines, distinguishes Inline and Link events, and retains four Inline words
 only after a matching, uninterrupted detail line. A BIST timeout alone
-does not identify the BIST mode. Check unparsed fragments in the raw log.
+does not identify the BIST mode.
+
+For one Radxa boot, add `--check-se-uart` to exit nonzero on missing
+or conflicting `[SE_FW]# drv_ddr_init` start/end markers, recognised
+DDR initialisation errors, BIST or training failures, or DDRC interrupts
+requiring review. Check the raw bytes at the reported offsets. A generic
+IRQ can include scrub completion. Zero exit means only that these checks
+found no stop indication. The end marker also follows an early return.
+Loss of telemetry, unrecognised fragments and attribution across AP
+takeover require separate review. Priming and protection remain unknown.
+
+The later SE UART2 setup at BL1 `0x2f044` requests 115200 baud. It
+derives the input clock in kHz by dividing 800000 by one plus
+`0xa0030008[3:0]` in SE space. The Orion AP assumes 100 MHz. The SE
+TX/RX decisions above change software flags only.
+
+On O6, ACPI COM2 uses pads `0x57/0x58` at function 0, GSIV 330 and
+APB/function clock IDs 248/265. The FCH reset IDs are 14/6 in that
+order. COM2 supplies no reset method or SE arbitration. The AP PL011
+library can disable and reprogram UART2 if attributes change. Even with
+UEFI debugging on UART3, SerialDxe and SPCR select UART2. The stock
+1.2.4 O6 with Linux 7.2.15 and replacement AML used this address for
+both earlycon and the SBSA console at 115200. This confirms AP use only.
+
 The AP's `PrePiStart` and subsequent UEFI checkpoints use
 `CixBasePostCodeLibMmio` through `SerialPortWrite` and `PL011UartWrite`.
 Stock Radxa routes them to UART3. The custom default uses UART2 and
@@ -268,6 +305,11 @@ change in this callback. The writes repeat the same local state at a
 fixed topology. Retry after ambiguous submission has no supported
 semantics. No ownership query or reverse handoff was identified.
 [CIX AP IPC client](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_ap2se_ipc.c)
+
+The full Radxa DDR initialisation path calls the installer at BL1
+`0x1f158` (legacy) or `0x1fb40` (later). It rebuilds the RAM dispatch
+slots for active channels and enables the corresponding NVIC lines.
+The short return path bypasses this step.
 
 **If a handoff might have executed, an absent or ambiguous reply
 forbids both retry and DDR status acknowledgement.** Require independent
