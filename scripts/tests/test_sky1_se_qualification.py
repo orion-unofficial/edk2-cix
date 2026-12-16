@@ -36,11 +36,20 @@ ok   DDR: idle: running (1 writes to 1 registers, 2 read, 0 answers)
         for i, case in enumerate(compare.SECURE):
             state = "running" if i in (0, 11) else "system reset, reason 0x547"
             trace += f"ok   secure boot, {case}: boot: {state} (1 writes to 1 registers, 1 read, 0 answers)\n"
-        trace += "3 differences, 3194 expected in 4 kinds\n  16 x a\n  3063 x b\n  13 x c\n  102 x d\n"
+        trace += """3 differences, 3194 expected in 4 kinds
+  16 x CIX's DDR driver reads registers back
+  3063 x CIX's image starts a CSU_PM that fails its checks under secure boot
+  13 x after DRAM training CIX's firmware writes
+  102 x the open firmware has its own driver for the crypto engine
+"""
+        for changed in (trace.replace("  16 x", "  17 x").replace("  13 x", "  12 x"),
+                        trace.replace("CSU_PM that fails", "CSU_PM that passes")):
+            with self.assertRaises(ValueError):
+                compare.check_trace(1, changed, "1.2.4", False, False, "secure")
         compare.check_trace(1, trace, "1.2.4", False, False, "secure")
         for a, b in (("system reset, reason 0x547", "running"), ("as signed: boot: running", "as signed: boot: reset"),
                      ("0xb004015e", "0xb004015f"), ("open 190", "open 192"), ("open ee", "open c9"),
-                     ("CSU_PM altered", "BL2 altered"), ("  16 x a", "  17 x a"), ("DIFF ", "ok   ")):
+                     ("CSU_PM altered", "BL2 altered"), ("DIFF ", "ok   ")):
             with self.subTest(change=a), self.assertRaises(ValueError):
                 compare.check_trace(1, trace.replace(a, b, 1), "1.2.4", False, False, "secure")
         for status, inline in ((0, False), (1, True)):

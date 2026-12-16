@@ -134,9 +134,35 @@ def check_services(phases, flash, later):
                 raise ValueError(f"unexpected {what} differences")
 
 
+def expected_categories(suite, later):
+    # The emulator also classifies differences internally. Preserve each
+    # reason and its count, even when the unclassified delta stays identical.
+    counts = {"CIX's DDR driver reads registers back": 16,
+              "after DRAM training CIX's firmware writes": 13,
+              "the open firmware has its own driver for the crypto engine":
+                  {"service": 26, "secure": 102, "life": 6}[suite]}
+    if suite == "secure":
+        counts["CIX's image starts a CSU_PM that fails its checks under secure boot"] = 3059 if later else 3063
+    if suite == "service":
+        counts.update({"CIX's firmware waits for the AP to take a message": 33,
+                       "CIX's fuse_addr_handler": 124 if later else 128,
+                       "CIX's fuse_id_handler adds address and length": 2,
+                       "CIX's fuse_id_handler sets neither the status nor the length": 27,
+                       "CIX's plat_send_wakeup_src": 8,
+                       "secret eFuse fields": 58,
+                       "the hash service only reads DRAM": 72,
+                       "the request to burn the OEM root key hash into the eFuse is refused": 22})
+        if not later:
+            counts["CIX's mailbox handler"] = 6
+    return counts
+
+
 def check_trace(status, output, version, o6n, inline, suite):
     """Raw nonzero exit is required. Reject missing, extra and contradictory differences."""
-    phases, flagged, classified = {}, set(), []
+    phases, flagged = {}, set()
+    later = version == "1.3.3"
+    pending = expected_categories(suite, later)
+    expected, kinds = sum(pending.values()), len(pending)
     summary = None
     n = 0
     for line in output.splitlines():
@@ -159,15 +185,14 @@ def check_trace(status, output, version, o6n, inline, suite):
             n += 1
         elif summary is None:
             summary = line
-        elif category := re.fullmatch(r"  (\d+) x .+", line):
-            classified.append(int(category[1]))
+        elif category := re.fullmatch(r"  (\d+) x (.+)", line):
+            reason, = [key for key in pending if category[2].startswith(key)]
+            if int(category[1]) != pending.pop(reason):
+                raise ValueError(f"unexpected count for {reason}")
         else:
             raise ValueError(line)
-    later = version == "1.3.3"
-    totals = {"service": (401, 11) if later else (411, 12), "secure": (3190 if later else 3194, 4), "life": (35, 3)}
-    expected, kinds = totals[suite]
     if (status != 1 or summary != f"{n} differences, {expected} expected in {kinds} kinds" or
-            len(classified) != kinds or sum(classified) != expected or
+            pending or
             flagged != {key for key, lines in phases.items() if lines}):
         raise ValueError(f"unexpected result {status}, {summary}, counted {n}")
     boot = boot_deltas(CDCB[version], o6n, inline, suite != "service")
