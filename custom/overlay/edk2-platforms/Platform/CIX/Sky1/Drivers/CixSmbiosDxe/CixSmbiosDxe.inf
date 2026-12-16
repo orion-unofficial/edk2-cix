@@ -52,6 +52,7 @@
   gArmTokenSpaceGuid.PcdSystemMemoryBase
   gArmTokenSpaceGuid.PcdSystemMemorySize
   gCixPlatformTokenSpaceGuid.PcdDramHighSpaceBase
+  gCixTokenSpaceGuid.PcdCustomFirmwareFixesEnable
 
 [Protocols]
   gEfiSmbiosProtocolGuid                      # PROTOCOL ALWAYS_CONSUMED
