@@ -294,6 +294,11 @@ class DecoderTests(unittest.TestCase):
             self.assertEqual(result["effective_protection"], "unknown")
 
         check(words, "active-verified")
+        report["bl1"]["se_window_sha256"] = ddr.TRIAL_CONTROL
+        with self.assertRaises(ValueError):
+            check(words, "unknown")
+        report["bl1"]["se_window_sha256"] = ddr.TRIAL_INLINE
+        check(words, "active-verified")
         for index in range(34):
             bad = words.copy()
             bad[index] ^= 8
@@ -313,6 +318,27 @@ class DecoderTests(unittest.TestCase):
         report["bl1"] = {}
         with self.assertRaises(ValueError):
             check(words, "unknown")
+
+    def test_passive_remap_boundaries(self):
+        words = [0x20000000, 0, 0xffffffff, 1, 0, 32, 0xffffffff, 63] + [0xffffffff, 255] * 4
+        words[-1] |= 256
+        rows = {ch: [dict(offset=4 * i, value=w, type=2) for i, w in enumerate(words, 555)] for ch in range(4)}
+
+        def read():
+            result = ddr.saved_remap(rows, 2, dict(channel_mask=15))
+            self.assertIsNone(result["protected_ranges"])
+            return result
+
+        self.assertEqual(read()["state"], "matches_four_channel_model")
+        self.assertEqual(read()["controller_windows"][3][1], (0x2000000000, 0x4000000000))
+        rows[1].append(rows[1][0])
+        with self.assertRaisesRegex(ValueError, "ambiguous"):
+            read()
+        rows[1].pop()
+        rows[1][-1]["value"] ^= 256
+        self.assertEqual(read()["state"], "unexpected")
+        rows[1].pop()
+        self.assertEqual(read()["state"], "unknown")
 
     def test_passive_geometry_and_mode_conflicts(self):
         cfg = ddr.memory_config(cdc_fixture())
@@ -339,7 +365,10 @@ class DecoderTests(unittest.TestCase):
             state("inconsistent", cdob={**record, **change})
         for value in (0, 1, 2):
             state("inconsistent", inline_ecc_evidence={"observed_modes": {**mode, 1: value}})
-        state("failure-observed", candidate_ecc_status={0: {"raw": 4}})
+        state("unknown", candidate_remap={"state": "unexpected"})
+        state("active-unverified", candidate_ecc_status={0: {"raw": 0x80}})
+        state("unknown", candidate_ecc_status={0: {"raw": 0x280}})
+        state("failure-observed", candidate_ecc_status={0: {"raw": 0x84}})
         state("unknown", candidate_ecc_status={0: {"raw": 0x80000000}})
         cfg["bset"]["overrides"]["MemIEcc"] = 2
         state("unknown")

@@ -98,9 +98,21 @@ mode readback. The controller start and extent do not identify protected
 AP pages, prove correction or establish current state after resume.
 `OrionEccIrq` keeps the observed masks, last group and saturating group
 count per controller before the existing SE acknowledgement. It adds no
-MMIO, AP access or ownership transfer. A future read-only interface needs
-source and boot identity, freshness across resume, and a coherent snapshot.
-No mailbox number or shared physical address is assigned.
+MMIO or ownership transfer. The [isolated SE lab](https://github.com/orion-unofficial/edk2-cix/blob/7e9efe9ae8f2889d1c8dc562fdd7cf39a72a7363/scripts/experimental/sky1_se/README.md)
+now exercises a versioned, read-only register mailbox in the simulator.
+A real AP consumer needs exclusive transport ownership and an independently
+bound current boot. Reset, suspend and loss of continuity invalidate the
+session. The experimental service has no permanent ABI.
+
+On all four 32 GiB simulator inputs the two-bit drop settings and DDRC
+remap windows agree with the 30 GiB low aperture and high alias. The
+disabled control places the last 2 GiB above the hole. The Inline trial's
+28 GiB data range fits below it. However, the programmed BIST interval
+per channel is `[0x20000000, 0x220000000)`. Its last 512 MiB are outside
+the first controller window and below the second. Establish whether the
+generator uses internal linear addresses or follows the AP remap before
+attributing coverage. The saved-register decoder checks CTL555–570 when
+available and leaves physical error addresses unresolved.
 
 The later Inline getter reads a stored override. The matching SE enable
 and disable helpers at BL1 offsets `0x29768` and `0x297b8` submit 1 and

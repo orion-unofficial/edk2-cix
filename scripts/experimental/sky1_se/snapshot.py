@@ -10,7 +10,7 @@ from secrets import token_bytes
 from struct import pack, unpack_from
 from time import monotonic_ns
 
-from diagnostics.inspect_ddr_config import cdob_record, map_model, require
+from diagnostics.inspect_ddr_config import cdob_record, map_model, remap_windows, require
 from experimental.sky1_se.qualify import POLICIES
 
 FID = 0x4f524543
@@ -131,7 +131,6 @@ def check_routing(session, channels):
     cdob = session.cdob
     require(cdob['dram_type'] == 1 and cdob['ranks'] == 2 and
             cdob['total_mib'] == (28672 if session.inline else 32768), 'unreviewed remap geometry')
-    local = [(0x20000000, 0x200000000), (0x2000000000, 0x4000000000)]
     for words in channels.values():
         require(len(words) == 25 and all(0 <= word <= SATURATED for word in words), 'short or invalid remap')
         glue, ctl325, ctl326, cs0, mask0, cs1, mask1, order, rotation, *bounds = words
@@ -145,11 +144,7 @@ def check_routing(session, channels):
                 'chip selects disagree with policy')
         require(order & 0x1f0f == (1 if session.inline else 0x809) and
                 bool(rotation & (1 << 24)) == session.inline, 'address order or bank rotation')
-        require(bounds[-1] == 0x1ff, 'remap disabled or unexpected last address')
-        bounds[-1] &= 0xff
-        values = [lo + (hi << 32) for lo, hi in zip(bounds[::2], bounds[1::2])]
-        require([(lo, hi + 1) for lo, hi in zip(values[:4:2], values[1:4:2])] == local and
-                values[4:] == [0xffffffffff] * 4, 'controller remap mismatch')
+        local = remap_windows(bounds)
     remaining = cdob['available_mib'] << 20
     ap = []
     for lo, end in local:

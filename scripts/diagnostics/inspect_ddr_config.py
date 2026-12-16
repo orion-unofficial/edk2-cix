@@ -26,6 +26,9 @@ SE_GENERATIONS = {
 }
 # Diagnostic attribution only. This build halts before publishing CDOB.
 INTERLOCK_WINDOW = "27838fdccd926515dd02f710b0a76b29e52b9c6246f815bbee7838858a49e2b8"
+TRIAL_CONTROL = "e17005a66bc64d3aa8ec09253e48bb8e8491929f0d0a3392c0850a545b5f2b0f"
+TRIAL_INLINE = "d89a26e947ab07841e7f6a1adb4bc812f79f274c4a01e62c93b29e9f27a6e94c"
+SE_GENERATIONS.update({TRIAL_CONTROL: "orion-lab-control", TRIAL_INLINE: "orion-lab-inline"})
 SETUP_GUID = "5e5b2abf-599a-4329-baa4-6d6eaaac8bc1"
 SETUP_LAYOUTS = {"radxa-1.2": (0xea, 0x81), "radxa-1.3": (0xee, 0x82)}
 ECC_FIELDS = ("MemIEcc", "MemRdLEcc", "MemWrLEcc")
@@ -299,6 +302,37 @@ def ecc_status_candidates(channels: dict, register_type: int) -> dict:
     return result
 
 
+def remap_windows(words: list[int]) -> list[tuple[int, int]]:
+    """Decode CTL555..570 for the reviewed four-channel configuration."""
+    require(len(words) == 16 and all(0 <= w <= 0xffffffff for w in words), "missing or invalid DDRC remap words")
+    require(words[-1] == 0x1ff, "remap disabled or unexpected last address")
+    values = [lo + (hi << 32) for lo, hi in zip(words[::2], words[1::2])]
+    values[-1] &= 0xffffffffff
+    local = [(lo, hi + 1) for lo, hi in zip(values[:4:2], values[1:4:2])]
+    require(local == [(0x20000000, 0x200000000), (0x2000000000, 0x4000000000)] and
+            values[4:] == [0xffffffffff] * 4, "controller remap mismatch")
+    return local
+
+
+def saved_remap(channels: dict, register_type: int, cdob: dict | None) -> dict:
+    """Compare saved controller routes. No inference about glue, BIST or covered pages."""
+    result = {"state": "unknown", "controller_windows": {}, "protected_ranges": None}
+    if not cdob or cdob["channel_mask"] != 15:
+        return result
+    for channel, rows in channels.items():
+        words = [saved_word(rows, channel, register_type, n * 4) for n in range(555, 571)]
+        if None in words:
+            continue
+        try:
+            result["controller_windows"][channel] = remap_windows(words)
+        except ValueError:
+            result["state"] = "unexpected"
+            return result
+    if set(result["controller_windows"]) == set(range(4)):
+        result["state"] = "matches_four_channel_model"
+    return result
+
+
 def controller_candidates(channels: dict, register_type: int) -> dict:
     result = {}
     for channel, rows in channels.items():
@@ -408,7 +442,7 @@ def interlock_halt(data: bytes) -> bool:
 
 def source_init(data: bytes, report: dict) -> dict:
     """Interpret a stopped SE's cold-init record, never a live or resumed memory map."""
-    require(report.get("bl1", {}).get("se_window_sha256") == INTERLOCK_WINDOW,
+    require(report.get("bl1", {}).get("se_window_sha256") in (INTERLOCK_WINDOW, TRIAL_INLINE),
             "priming record needs the matching source SE")
     require(len(data) == 136, "invalid OrionPrime length")
     version, size, phase, mask, start, bits, mib, link, launched, done, passed, timeout, failed, stale, *regs = (
@@ -423,6 +457,8 @@ def source_init(data: bytes, report: dict) -> dict:
         result["state"] = "positively-failed"
         return result
     if (report.get("se_uart", {}).get("stop_reasons") or phase != 3 or link > 3 or
+            report.get("candidate_remap", {}).get("state") == "unexpected" or
+            report.get("vendor_inline_ecc", {}).get("state") == "failure-observed" or
             (mask, launched, done, passed) != (15,) * 4 or start != 0x20000000 or not 20 <= bits <= 39):
         return result
     cdob = report.get("cdob", {})
@@ -451,7 +487,7 @@ def vendor_inline_ecc(report: dict, capacity_gib: int | None, same_boot: bool) -
     status = [row for row in report.get("candidate_ecc_status", {}).values() if row]
     # A vendor BIST timeout might also be optional MBIST. A controller
     # error is actionable, but says nothing about when priming completed.
-    if same_boot and bl1.get("se_window_sha256") == INTERLOCK_WINDOW and uart.get("interlock_halt"):
+    if same_boot and bl1.get("se_window_sha256") in (INTERLOCK_WINDOW, TRIAL_INLINE) and uart.get("interlock_halt"):
         return result("positively-failed", "source_interlock_halt")
     if stops & {"inline_halt", "bist_failure", "training_failure", "ddr_init_error"}:
         return result("failure-observed", "ddr_failure_in_capture")
@@ -459,7 +495,11 @@ def vendor_inline_ecc(report: dict, capacity_gib: int | None, same_boot: bool) -
         return result("failure-observed", "inline_error_in_snapshot")
     if not same_boot:
         return result("unknown", "same_boot_not_confirmed")
-    if stops or any(row["raw"] for row in status):
+    if report.get("candidate_remap", {}).get("state") == "unexpected":
+        return result("unknown", "controller_remap_requires_review")
+    # A scrub-complete flag carries no error by itself. Keep Link faults
+    # and other pending errors under review independently of Inline mode.
+    if stops or any(row["raw"] & ~0x80 for row in status):
         return result("unknown", "telemetry_requires_review")
 
     setup, cfg = report.get("setup_variable"), report.get("memory_config")
@@ -579,6 +619,7 @@ def main(argv: list[str] | None = None) -> int:
                         "controller field decoding requires a recognised SE identity from the same capture")
                 fields = controller_candidates(snapshot, args.snapshot_controller_type)
                 report["candidate_controller_fields"] = fields
+                report["candidate_remap"] = saved_remap(snapshot, args.snapshot_controller_type, report.get("cdob"))
                 report["candidate_ecc_status"] = ecc_status_candidates(snapshot, args.snapshot_controller_type)
                 report["inline_ecc_evidence"] = inline_ecc_evidence(fields, report.get("cdob"))
         if args.capacity_gib:
