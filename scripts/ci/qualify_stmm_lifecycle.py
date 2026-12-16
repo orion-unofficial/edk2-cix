@@ -37,6 +37,10 @@ VARIABLE = UUID('ed32d533-99e6-4209-9cc0-2d72cdd998a7').bytes_le
 OWNER = UUID('b714a567-8463-447a-a745-aa195a50b4e0').bytes_le
 NAME = 'OrionLifecycle\0'.encode('utf-16le')
 NOT_FOUND, TOO_SMALL = 0x800000000000000E, 0x8000000000000005
+DEVICE_ERROR, SECURITY_VIOLATION = 0x8000000000000007, 0x800000000000001A
+GLOBAL = UUID('8be4df61-93ca-11d2-aa0d-00e098032b8c').bytes_le
+ENABLE_GUID = UUID('f0a30bc7-af08-4556-99c4-001009c93a44').bytes_le
+PK = 'PK\0'.encode('utf-16le')
 
 
 def handoff(fixture):
@@ -220,15 +224,15 @@ class Sessions:
     def serial(self):
         assert self.request(SERIAL, 2, bytes(8)) == struct.pack('<Q', 4096)
 
-    def get(self, value):
+    def get(self, value, *, owner=OWNER, name=NAME, attributes=7):
         size = 32 if value is None else len(value)
-        header = OWNER + struct.pack('<QQI', size, len(NAME), 0) + NAME
+        header = owner + struct.pack('<QQI', size, len(name), 0) + name
         result = self.request(VARIABLE, 1, header + bytes(size), NOT_FOUND if value is None else 0)
         if value is not None:
-            assert result == OWNER + struct.pack('<QQI', size, len(NAME), 7) + NAME + value
+            assert result == owner + struct.pack('<QQI', size, len(name), attributes) + name + value, name
 
-    def set(self, value, expected=0):
-        header = OWNER + struct.pack('<QQI', len(value), len(NAME), 7) + NAME
+    def set(self, value, expected=0, *, owner=OWNER, name=NAME, attributes=7):
+        header = owner + struct.pack('<QQI', len(value), len(name), attributes) + name
         self.request(VARIABLE, 3, header + value, expected)
 
 
@@ -256,20 +260,15 @@ class ProgramFault(Payload):
         super().nor(command, address, ptr, size)
 
 
-def program_errors(root, library, fd, hob, nv, original, updated):
+def program_errors(fresh, fd, hob, nv, original, updated):
     """Restart from the same committed value, then interrupt each update program."""
-    def open_fresh(payload, name):
-        instance = root / f"{name}.so"
-        shutil.copyfile(library, instance)
-        return Sessions(instance, payload)
-
     seed = Payload(fd, hob, nv)
-    with open_fresh(seed, "seed") as client:
+    with fresh(seed, "seed") as client:
         client.set(original)
         client.get(original)
     before = bytes(seed.nv)
     control = ProgramFault(fd, hob, before)
-    with open_fresh(control, "control") as client:
+    with fresh(control, "control") as client:
         control.observe()
         client.set(updated)
         client.get(updated)
@@ -281,19 +280,105 @@ def program_errors(root, library, fd, hob, nv, original, updated):
     assert trace[-2] == (trace[1][0] + 2, b"\x3f")
     for index in range(1, len(trace) + 1):
         fault = ProgramFault(fd, hob, before)
-        with open_fresh(fault, f"drop-{index}") as client:
+        with fresh(fault, f"drop-{index}") as client:
             fault.observe(index)
-            client.set(updated, expected=0x8000000000000007)  # EFI_DEVICE_ERROR
+            client.set(updated, expected=DEVICE_ERROR)
             assert fault.trace == trace[:index]
         restored = Payload(fd, hob, bytes(fault.nv))
-        with open_fresh(restored, f"restart-{index}") as client:
+        with fresh(restored, f"restart-{index}") as client:
             # EFI_DEVICE_ERROR also covers failure to retire the prior
             # header after the replacement is already durable.
             client.get(updated if index == len(trace) else original)
     return len(trace)
 
 
-def exercise(source, fd, *, faults=False):
+def pk_fixtures(root):
+    """Generate a test PK. Pass its key to the signer through a pipe."""
+    cert, esl, auth = root / "test.crt", root / "test.esl", root / "test.auth"
+    key = subprocess.check_output([
+        "openssl", "req", "-batch", "-x509", "-newkey", "rsa:2048", "-sha256", "-nodes",
+        "-subj", "/CN=Orion disposable test/", "-keyout", "/dev/stdout", "-out", cert,
+    ], stderr=subprocess.PIPE)
+    subprocess.run(["cert-to-efi-sig-list", cert, esl], check=True)
+    pk = esl.read_bytes()
+    updates = []
+    for second in ("00", "01"):
+        subprocess.run([
+            "sign-efi-sig-list", "-t", f"2026-01-01 00:00:{second}", "-k", "/dev/stdin",
+            "-c", cert, "PK", esl, auth,
+        ], input=key, stdout=subprocess.DEVNULL, check=True)
+        updates.append(auth.read_bytes())
+        esl.write_bytes(b"")  # The second authenticated update deletes the key.
+    return pk, *updates
+
+
+def pk_errors(root, fresh, fd, hob, nv):
+    """Check the PK commit boundary independently of the SecureBootEnable update."""
+    pk, enrol, delete = pk_fixtures(root)
+    other, _, wrong_signer = pk_fixtures(root)
+    assert pk and pk != other
+    tampered = delete[:-1] + bytes([delete[-1] ^ 1])
+    target = dict(owner=GLOBAL, name=PK, attributes=0x27)
+
+    def check(client, enrolled, flag):
+        client.get(pk if enrolled else None, **target)
+        client.get(bytes([not enrolled]), owner=GLOBAL, name='SetupMode\0'.encode('utf-16le'), attributes=6)
+        client.get(bytes([enrolled]), owner=GLOBAL, name='SecureBoot\0'.encode('utf-16le'), attributes=6)
+        client.get(b'\1' if flag else None, owner=ENABLE_GUID,
+                   name='SecureBootEnable\0'.encode('utf-16le'), attributes=3)
+
+    def restart(image, name, enrolled, flag):
+        restored = ProgramFault(fd, hob, image)
+        with fresh(restored, name) as client:
+            check(client, enrolled, flag)
+            if enrolled:
+                restored.observe()
+                for invalid in (enrol, tampered, wrong_signer):
+                    client.set(invalid, expected=SECURITY_VIOLATION, **target)
+                assert not restored.trace, "rejected PK request modified NOR"
+                check(client, enrolled, flag)
+        return bytes(restored.nv)
+
+    results = []
+    for action, update in (("enrol", enrol), ("delete", delete)):
+        adding = action == "enrol"
+        control = ProgramFault(fd, hob, nv)
+        with fresh(control, action) as client:
+            check(client, not adding, not adding)
+            control.observe()
+            client.set(update, **target)
+            check(client, adding, adding)
+        trace = control.trace
+        if adding:
+            # Locate both VAR_ADDED writes without relying on a fixed certificate
+            # length, number of page boundaries or flash offsets.
+            pk_state = trace[0][0] + 2
+            commit = trace.index((pk_state, b'\x3f')) + 1
+            assert 1 < commit < len(trace) - 1
+            enable_state = trace[commit][0] + 2
+            assert trace[-1] == (enable_state, b'\x3f')
+        else:
+            assert trace == [(pk_state, b'\x3d'), (enable_state, b'\x3d')]
+            commit = 1
+        after = restart(bytes(control.nv), action + "-cold", adding, adding)
+        for index in range(1, len(trace) + 1):
+            fault = ProgramFault(fd, hob, nv)
+            name = f"{action}-{index}"
+            enrolled = adding if index > commit else not adding
+            with fresh(fault, name) as client:
+                fault.observe(index)
+                client.set(update, expected=DEVICE_ERROR, **target)
+                assert fault.trace == trace[:index]
+                check(client, enrolled, not adding)
+            # An enrolled PK regenerates a missing policy flag at cold init.
+            # After a failed flag deletion, SetupMode ignores the retained flag.
+            restart(bytes(fault.nv), name + "-cold", enrolled, enrolled or not adding)
+        results.append((len(trace), len(trace) - commit))
+        nv = after
+    return results
+
+
+def exercise(source, fd, *, faults=False, pk_faults=False):
     optee.SOURCE = source.resolve()
     fixture = optee.ComponentTests()
     hob = handoff(fixture)
@@ -308,14 +393,20 @@ def exercise(source, fd, *, faults=False):
                         '-fsanitize=undefined', '-fno-sanitize-recover=undefined',
                         '-shared', '-fPIC', '-DEMULATED_PAYLOAD', *fixture.session_flags(),
                         str(code), '-o', str(library)], check=True)
-        if faults:
-            return program_errors(root, library, fd, hob, nv, original, updated)
-        for boot in range(3):
+
+        def fresh(payload, name):
             # A separate library instance resets all C static state, including keep-alive.
-            instance = root / f'manager-{boot}.so'
+            instance = root / f"{name}.so"
             shutil.copyfile(library, instance)
+            return Sessions(instance, payload)
+
+        if faults:
+            return program_errors(fresh, fd, hob, nv, original, updated)
+        if pk_faults:
+            return pk_errors(root, fresh, fd, hob, nv)
+        for boot in range(3):
             payload = Payload(fd, hob, nv)
-            sessions = Sessions(instance, payload)
+            sessions = fresh(payload, f'manager-{boot}')
             with sessions as client:
                 client.serial()
                 if boot == 0:
@@ -347,14 +438,23 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', required=True, type=Path)
     parser.add_argument('--fd', required=True, type=Path)
-    parser.add_argument('--program-errors', action='store_true',
+    errors = parser.add_mutually_exclusive_group()
+    errors.add_argument('--program-errors', action='store_true',
                         help='exercise source-service readback failures during a variable update')
+    errors.add_argument('--pk-errors', action='store_true',
+                        help='check authenticated test PK changes across dropped programs and cold starts')
     args = parser.parse_args()
     image = args.fd.read_bytes()
     assert len(image) == IMAGE
     if args.program_errors:
         count = exercise(args.source, image, faults=True)
         print(f'PASS {sha256(image).hexdigest()} cold recovery after {count} ignored programs')
+        raise SystemExit(0)
+    if args.pk_errors:
+        enrolment, deletion = exercise(args.source, image, pk_faults=True)
+        print(f'PASS {sha256(image).hexdigest()} cold PK readback, mode, replay, tamper and wrong signer. '
+              f'PK changed despite EFI_DEVICE_ERROR for {enrolment[1]}/{enrolment[0]} enrolment '
+              f'and {deletion[1]}/{deletion[0]} deletion program faults.')
         raise SystemExit(0)
     exercise(args.source, image)
     print(f'PASS host OP-TEE sessions / emulated FD {sha256(image).hexdigest()} '

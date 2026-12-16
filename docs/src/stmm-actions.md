@@ -36,10 +36,9 @@ python3 scripts/ci/qualify_stmm_lifecycle.py --source "$OPTEE_DIR" --fd BL32_AP_
 This exercises host-compiled OP-TEE session functions and the AArch64
 FD with modelled loading, transitions and NOR. Check communication
 after close and reopen separately from persistence across a cold start.
-Ordinary close can leave the partition alive. Run authenticated PK
-enrolment, deletion, replay and tamper checks separately. Neither this
-harness nor reaching the BL32 entry proves linked initialisation or
-variable service operation.
+Ordinary close can leave the partition alive. Neither this harness nor
+reaching the BL32 entry proves linked BL32 initialisation or variable
+service operation through the complete secure stack.
 
 With the source NOR service, append `--program-errors` to exercise each
 ignored program in a small variable update. The test checks the command
@@ -47,6 +46,16 @@ prefix against a successful update and reopens the store from cold.
 If retiring the old header fails after the replacement is committed,
 `EFI_DEVICE_ERROR` can accompany a durable new value. Verify the stored
 value before considering a retry.
+
+Run separately with `--pk-errors`, OpenSSL and `efitools` for authenticated
+test PK enrolment and deletion on an empty modelled store. The test uses
+disposable keys and checks each ignored program, immediate and cold
+readback, and rejection of replay, tampering and a different signer.
+In this boot-service path a PK change can persist despite a subsequent
+`SecureBootEnable` write failure. Cold initialisation restores a missing
+flag to 1 when PK exists. A stale flag of 1 after PK deletion leaves
+`SetupMode=1` and `SecureBoot=0`. Check the PK and effective mode before
+any retry. These checks do not exercise image verification.
 
 ## Historical inputs
 

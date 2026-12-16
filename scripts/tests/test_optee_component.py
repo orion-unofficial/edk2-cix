@@ -793,7 +793,8 @@ typedef unsigned TEE_Identity;
 #define TA_FLAG_INSTANCE_KEEP_ALIVE 4
 #define MEM_AREA_RAM_NSEC 1
 #ifdef EMULATED_PAYLOAD
-#define CLIENT_SIZE 256
+/* Match the simulated FF-A handoff, including authenticated updates. */
+#define CLIENT_SIZE (20 * 4096)
 void (*enter_payload)(uint64_t *regs, unsigned char *shared);
 #else
 #define CLIENT_SIZE 16
