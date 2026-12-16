@@ -45,6 +45,23 @@ class FixtureEmailTests(unittest.TestCase):
                 self.assertTrue(any("host path" in p for p in problems))
                 self.assertIn(f"{rel}:{len(changed.splitlines())}: host path: /" + "tmp/", problems)
 
+    def test_openbsd_attribution_is_bound_to_exact_notice_and_path(self):
+        root = Path(__file__).resolve().parents[2]
+        author = b"kevlo" + b"@openbsd.org"
+        for path, (length, _) in identity.RGE_NOTICES.items():
+            with self.subTest(path=path):
+                data = (root / path).read_bytes()
+                self.assertTrue(data[:length].isascii())
+                self.assertIn(author, data[:length])
+                self.assertEqual(self.scan_bytes(path, data), [])
+                self.assertTrue(self.scan_bytes("scripts/other.c", data))
+                self.assertTrue(self.scan_bytes(path, data.replace(author, b"other" + b"@openbsd.org", 1)))
+                self.assertTrue(self.scan_bytes(path, b" " + data[1:]))
+                for suffix in (author, b"extra" + b"@example.org", b"/" + b"tmp/", b"co" + b"dex"):
+                    problems = self.scan_bytes(path, data + b"\n" + suffix)
+                    self.assertEqual(len(problems), 1)
+                    self.assertIn(suffix.decode(), problems[0])
+
     def test_agent_instructions_still_reject_other_identity_patterns(self):
         for value, label in (
             ("/" + "Users/fixture/project", "host path"),

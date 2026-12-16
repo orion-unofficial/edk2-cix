@@ -40,6 +40,8 @@ Python regression fixtures under scripts/tests/test_*.py may use the reserved
 example.invalid email domain. Other addresses and non-test files remain checked.
 The publication guard, its regression tests and maintained publication guide
 may name the exact public Orion identities enforced by the guard.
+The RTL8126 port preserves the public OpenBSD attribution only within
+the byte-verified upstream notices at their reviewed locations.
 """
 
 PUBLICATION_IDENTITY_FILES = {
@@ -54,6 +56,16 @@ PUBLICATION_IDENTITIES = {
         ("275841278+orion-unofficial", "users.noreply.github.com"),
         ("orion-unofficial", "github.com"),  # HTTPS URL username and host.
     )
+}
+
+# OpenBSD requires retaining the copyright and permission notices. Pin the
+# ASCII notice prefixes, leaving the rest of each source file fully scanned.
+_RGE_DRIVER = (872, "c6d244585431047b48a53f70b64a8838deb9799a3bfdca7b1d2123f3f4272811")
+RGE_NOTICES = {
+    "scripts/experimental/rtl8126/RgeHw.c": _RGE_DRIVER,
+    "scripts/experimental/rtl8126/RgePhy.h": _RGE_DRIVER,
+    "scripts/experimental/rtl8126/RgeHw.h": (876, "ca280baf9746cc74f17620710157f67ee498be02980631c75c116d6be6b9a892"),
+    "scripts/experimental/rtl8126/rge-license": (2496, "5aa218ad704cf082e4be79948dc62c4765c59bb887bb7c5d447c39c066cc1f1a"),
 }
 
 # Both reviewed recipes copy package manifests into a temporary directory
@@ -108,6 +120,9 @@ def scan_files(repo: Path, verbose: bool) -> list[str]:
         if b"\0" in data:
             continue
         text = data.decode("utf-8", errors="ignore")
+        notice, pin = RGE_NOTICES.get(rel, (0, None))
+        if notice and hashlib.sha256(data[:notice]).hexdigest() != pin:
+            notice = 0
         reviewed_recipe = rel in REPLAY_CONTAINER_RECIPES and hashlib.sha256(data).hexdigest() == REPLAY_CONTAINER_RECIPES[rel]
         for label, pattern in patterns:
             # Root agent instructions may name the assistant they configure.
@@ -116,6 +131,8 @@ def scan_files(repo: Path, verbose: bool) -> list[str]:
             for match in pattern.finditer(text):
                 line = text.count("\n", 0, match.start()) + 1
                 if label == "host path" and reviewed_recipe and text.startswith("/" + "tmp/replay-packages", match.start()):
+                    continue
+                if label == "embedded email" and match.end() <= notice:
                     continue
                 # Reserved fixture identities are not personal email addresses.
                 if (label == "embedded email" and
