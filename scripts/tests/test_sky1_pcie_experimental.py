@@ -66,6 +66,7 @@ class Sky1OutboundTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<8I", image, start),
                          (0xB9400A60, 0x52892301, 0x72A00681, 0x91005000,
                           branch(start + 16, write), 0xB9400A60, 0x91005000, branch(start + 28, read)))
+
         # From 0x1004 to 0x1204 at stride 0x80. Twelve writes and twelve
         # diagnostic reads per iteration. No evidence for additional slots.
         def word(delta):
