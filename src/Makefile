@@ -334,6 +334,9 @@ CUSTOM_BASETOOLS_VFR_OVERLAY := $(CUSTOM_BASETOOLS_OVERLAY_DIR)/Source/C/VfrComp
 CUSTOM_BL33_SOURCES := $(addprefix $(abspath scripts)/,build_bl33.py bl33_layout.py debug_build_policy.py warn_debug_categories.py validate_firmware_chain.py firmware_chain.py)
 CUSTOM_RELEASE_LOGGING_SOURCES := $(CUSTOM_RELEASE_LOGGING_INCLUDE)/Library/DebugLib.h $(abspath scripts/prepare_release_logging.py)
 CUSTOM_EDK2_OVERLAY_SOURCES := \
+	$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/*) \
+	$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2/ArmPkg/Drivers/ArmPciCpuIo2Dxe/*) \
+	$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Silicon/CIX/Sky1/Library/PciHostBridgeLib/*) \
 	$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2/MdeModulePkg/Bus/Usb/UsbBusDxe/*) \
 	$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2/MdeModulePkg/Bus/Usb/UsbMouseDxe/*) \
 	$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/CIX/Sky1/Library/Acpi/CIX/AmlLib/* $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/CIX/Sky1/Library/Acpi/CIX/AmlLib/*/*) \
