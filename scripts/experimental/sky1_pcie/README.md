@@ -91,9 +91,22 @@ On Linux with Python and Unicorn 2.1.4, run
 Use the unmodified file from
 `src/edk2-platforms/Platform/Radxa/Drivers/RTL8126/AArch64` on either
 current Radxa source line. The probe runs the pinned Supported and Start
-callbacks with synthetic PCI3/4 configuration and UEFI services. It stops
+callbacks with synthetic PCI3/4 configuration and UEFI services. By default it stops
 at the first device request. The driver tolerates refusal of port decode
 and requests a BAR2 read with memory and bus mastering enabled. If bus
 mastering disappears after enable, Start can return success after cleanup.
-Require actual SNP child discovery and a successful network boot on each
-tested interface before claiming PXE operation.
+
+Use `--firmware cix_flash_all.bin` alone to extract UNDI and SnpDxe
+from the full image, or add `--snp SnpDxe.efi` to the driver command.
+Both executables must match the pinned hashes from the O6 Radxa 1.2.4
+EDK2 202611 compatibility build. The probe executes the SNP entry,
+binding and protocol callbacks with the vendor UNDI and synthetic RTL8126
+registers and identity DMA. It compares descriptor contents and Ethernet
+frames before and after reset. No packets leave the emulator.
+
+The pinned pair maps its common DMA buffer at binding and again on
+initialisation. TX buffers return to the caller but both common mappings
+remain after shutdown, stop and SNP unbind. The probe checks this known
+limitation. Do not infer safe buffer reuse or repeated network boot.
+Physical qualification still needs DMA teardown, link, DHCP, file transfer
+and a successful network boot on each interface.

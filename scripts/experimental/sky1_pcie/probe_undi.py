@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Run the pinned AArch64 UNDI binding through its first device request, offline."""
+"""Run the pinned AArch64 UNDI binding and optional packaged SNP offline."""
 
 from argparse import ArgumentParser
 from hashlib import sha256
 from pathlib import Path
 from struct import pack, pack_into, unpack_from
 import sys
+from zlib import crc32
 
 from unicorn import UC_ARCH_ARM64, UC_HOOK_CODE, UC_MODE_ARM, Uc, __version__
 from unicorn.arm64_const import UC_ARM64_REG_LR, UC_ARM64_REG_PC, UC_ARM64_REG_SP, UC_ARM64_REG_X0
@@ -27,7 +28,174 @@ def require(condition, detail):
         raise ValueError(detail)
 
 
-def invoke(raw, entry, *, root=3, device=0x8126, port=1, fail_enable=False, lose_master=False):
+SNP = 0x600000
+SNP_HASH = "95f8711fbf860d7c26233e6f957aee128e30cd22845e55d5dfb6a5c0fe46e4de"
+CHILD = 0x100900
+DMA = 0x200000
+MAC = bytes.fromhex("021122334455")
+PEER = bytes.fromhex("02ffeeddccbb")
+
+
+class Endpoint:
+    """Single queue, identity DMA. No link training, timing, interrupts or real I/O."""
+
+    def __init__(self, cpu, revision):
+        self.cpu = cpu
+        self.regs = bytearray(0x10000)
+        # r8126 rtl8126_get_mac_version methods 2/3. Synthetic link and station address.
+        pack_into("<I", self.regs, 0x40, revision)
+        self.regs[0x6c] = 0x13
+        self.words = {(0xb0, 0x6800 + i): v for i, v in enumerate(unpack_from("<3H", MAC))}
+        self.polls = 0
+        self.resets = 0
+        self.tx = None
+        self.mappings = {}
+        self.cookie = 0
+
+    def access(self, read, width, bar, offset, buf):
+        require(width <= 2 and bar == 2, "unexpected BAR or width")
+        end = offset + (1 << width)
+        require(end <= len(self.regs), "out of bounds MMIO")
+        if read:
+            self.cpu.mem_write(buf, bytes(self.regs[offset:end]))
+            return
+        raw = self.cpu.mem_read(buf, 1 << width)
+        self.regs[offset:end] = raw
+        value = int.from_bytes(raw, "little")
+        if offset == 0x37:
+            if value & 0x10:
+                self.resets += 1
+                self.regs[offset] = 0
+            if value & 0x80:
+                self.regs[0x41] |= 8  # TX FIFO empty on stop
+        elif offset in (0xb0, 0xb8, 0x80, 0x60) and width == 2:
+            # MAC/PHY OCP and PHY command ports. Complete commands immediately.
+            key = offset, (value >> 16) & 0x7fff
+            if value & (1 << 31):
+                self.words[key] = value & 0xffff
+            result = self.words.get(key, 0) | (~value & (1 << 31))
+            pack_into("<I", self.regs, offset, result)
+        elif offset in (0x68, 0x74) and width == 2:
+            key = offset, value & 0xfff
+            if value & (1 << 31):
+                self.words[key] = self.regs[offset-4:offset]
+            else:
+                self.regs[offset-4:offset] = self.words.get(key, bytes(4))
+            self.regs[offset+3] ^= 0x80
+        elif offset == 0x90:
+            require(value == 1 and self.tx is None, "unexpected transmit poll")
+            self.polls += 1
+            self.tx = self.descriptor(0x20)
+
+    def descriptor(self, register):
+        # The test uses one complete frame per initialisation. A reset must
+        # point back to descriptor zero and return ownership to the device.
+        ring, = unpack_from("<Q", self.regs, register)
+        require(self.regs[0x37] & 12 == 12 and DMA <= ring <= DMA + 0x63000 - 16, "inactive ring")
+        require(any(start <= ring <= start + size - 16 for start, size in self.mappings.values()), "unmapped ring")
+        flags, _, addr = unpack_from("<IIQ", self.cpu.mem_read(ring, 16))
+        require(flags & (1 << 31), "descriptor not owned by endpoint")
+        return ring, flags, addr
+
+    def complete(self, expected):
+        require(self.tx is not None, "missing TX poll")
+        ring, flags, addr = self.tx
+        self.tx = None
+        require(flags & 0x3000ffff == 0x30000000 | len(expected), "TX segment flags or size")
+        require(any(start <= addr <= start + size - len(expected)
+                    for start, size in self.mappings.values()), "unmapped TX")
+        require(self.cpu.mem_read(addr, len(expected)) == expected, "outbound bytes")
+        self.cpu.mem_write(ring, pack("<I", flags & 0x7fffffff))
+
+    def deliver(self, frame):
+        ring, flags, addr = self.descriptor(0xe4)
+        length = len(frame) + 4
+        require(length <= flags & 0x3fff and DMA <= addr <= DMA + 0x63000 - length, "RX buffer")
+        require(any(start <= addr <= start + size - length for start, size in self.mappings.values()), "unmapped RX")
+        self.cpu.mem_write(addr, frame + pack("<I", crc32(frame)))
+        self.cpu.mem_write(ring, pack("<I", (flags & 0x40000000) | 0x30000000 | length))
+        return ring
+
+
+def exercise_snp(raw, cpu, nic, fn, binding, protocol):
+    """Execute the exact signed-image SNP using its own callbacks into UNDI."""
+    require(sha256(raw).hexdigest() == SNP_HASH, "unexpected SNP identity")
+    cpu.mem_map(SNP, len(raw))
+    cpu.mem_write(SNP, raw)  # PE sections have identical raw and virtual offsets.
+    for reloc in unpack_from("<11H", raw, 0x7008):
+        require(reloc >> 12 == 10, "expected DIR64")
+        offset = 0x6000 + (reloc & 4095)
+        cpu.mem_write(SNP + offset, pack("<Q", SNP + unpack_from("<Q", raw, offset)[0]))
+    cpu.mem_map(0x40d0000, 4096)  # Synthetic UART for the SNP library constructor
+    cpu.mem_write(0x40d0018, b"\x90")
+    cpu.mem_map(0x300000, 0x20000)
+    cpu.mem_write(0x300060, pack("<Q", BOOT))
+    ops = []
+
+    def command(uc, _pc, _size, _data):
+        cdb = uc.reg_read(UC_ARM64_REG_X0)
+        ops.append(unpack_from("<H", uc.mem_read(cdb, 2))[0])
+
+    cpu.hook_add(UC_HOOK_CODE, command, begin=fn, end=fn)
+
+    def call(pc, *args, expected=0):
+        for index in range(8):
+            cpu.reg_write(UC_ARM64_REG_X0 + index, args[index] if index < len(args) else 0)
+        cpu.reg_write(UC_ARM64_REG_SP, STUB)
+        cpu.reg_write(UC_ARM64_REG_LR, DONE)
+        cpu.emu_start(pc, DONE, count=4000000)
+        status = cpu.reg_read(UC_ARM64_REG_X0)
+        require(cpu.reg_read(UC_ARM64_REG_PC) == DONE and status == expected,
+                f"SNP {pc:#x} status {status:#x}, commands {ops}")
+
+    def ptr(addr):
+        return unpack_from("<Q", cpu.mem_read(addr, 8))[0]
+
+    call(SNP + 0x54ac, 0x300100, 0x300000)  # PE entry, then installed DriverBinding.Start
+    call(ptr(binding[0] + 8), binding[0], CHILD, 0)
+    snp, = protocol
+
+    def net(index, *args, expected=0):
+        call(ptr(snp + index * 8), snp, *args, expected=expected)
+
+    net(1)  # Start
+    net(3, 0, 0)  # Initialize
+    tx, rx, status, length = 0x310000, 0x311000, 0x300800, 0x300808
+    for iteration in range(2):
+        if iteration:
+            resets = nic.resets
+            net(4, 1)  # Extended reset
+            require(nic.resets > resets, "missing device reset")
+        net(6, 5, 0, 1, 0, 0)  # Unicast and broadcast
+        payload = bytes(range(64 + iteration))
+        cpu.mem_write(tx, bytes(14) + payload)
+        cpu.mem_write(0x310800, PEER)
+        cpu.mem_write(0x310900, pack("<H", 0x88b5))
+        net(12, 14, len(payload) + 14, tx, 0, 0x310800, 0x310900)  # Fill header, transmit
+        nic.complete(PEER + MAC + b"\x88\xb5" + payload)
+        cpu.mem_write(status, bytes(8))
+        net(11, 0, status)  # GetStatus returns the completed TX pointer
+        require(ptr(status) == tx, "transmit buffer was not reclaimed")
+        cpu.mem_write(length, pack("<Q", 1536))
+        net(13, 0, length, rx, 0, 0, 0, expected=(1 << 63) | 6)  # EFI_NOT_READY
+        incoming = MAC + PEER + b"\x88\xb5" + payload[::-1]
+        ring = nic.deliver(incoming)
+        cpu.mem_write(length, pack("<Q", 1536))
+        net(13, 0, length, rx, 0, 0, 0)
+        require(ptr(length) == len(incoming) and cpu.mem_read(rx, len(incoming)) == incoming, "RX frame")
+        require(cpu.mem_read(ring + 3, 1)[0] & 0x80, "RX descriptor not rearmed")
+    net(5)  # Shutdown
+    net(2)  # Stop
+    call(ptr(binding[0] + 16), binding[0], CHILD, 0, 0)  # Unbind SNP
+    require(nic.polls == 2 and ops[-2:] == [7, 2], ("shutdown", ops))
+    # Record the retained common-buffer mappings independently from TX.
+    # Never fabricate an Unmap for the vendor implementation.
+    require(list(nic.mappings.values()) == [(DMA, 0x6283e)] * 2, ("unbalanced DMA", nic.mappings))
+    require({1, 3, 5, 6, 9, 10, 14, 15, 16, 17} <= set(ops), ops)
+
+
+def invoke(raw, entry, *, root=3, device=0x8126, port=1, fail_enable=False, lose_master=False,
+           snp=None, revision=0x64900000):
     require(__version__ == "2.1.4", "use Unicorn 2.1.4")
     require(sha256(raw).hexdigest() == UNDI, "unexpected UNDI identity")
     cpu = Uc(UC_ARCH_ARM64, UC_MODE_ARM)
@@ -54,27 +222,66 @@ def invoke(raw, entry, *, root=3, device=0x8126, port=1, fail_enable=False, lose
     cpu.reg_write(UC_ARM64_REG_X0 + 1, HANDLE)
 
     base, _, bus, _, _ = ROOTS[root]
-    cfg = bytearray(256)
+
+    def ptr(addr):
+        return unpack_from("<Q", cpu.mem_read(addr, 8))[0]
+
+    cfg = bytearray(4096)
     pack_into("<HH", cfg, 0, 0x10ec, device)
     cfg[11] = 2
     pack_into("<6I", cfg, 16, port, 0, base + 4, 0, base + 0x10004, 0)
     heap = 0x101000
     trace = []
+    bufs = DMA
+    nic = Endpoint(cpu, revision)
+    child, protocol, binding = {}, [], []
 
     def service(uc, addr, _size, _):
-        nonlocal heap
+        nonlocal heap, bufs
         a, b, c, d, e, f = (uc.reg_read(UC_ARM64_REG_X0 + i) for i in range(6))
         op = addr - STUB
         status = 0
-        if op == 0x140:  # LocateProtocol, optional
+        if op == 0x98:  # HandleProtocol for LoadedImage
+            store(c, 0x300200)
+        elif op == 0x170:  # CreateEventEx
+            store(f, 0x300600)
+        elif op == 0x50:  # CreateEvent
+            store(e, 0x300700)
+        elif op in (0x70, 0x20, 0xf8):  # CloseEvent, RestoreTPL, Stall
+            pass
+        elif op == 0x18:  # RaiseTPL
+            status = 4
+        elif op == 0x80:  # InstallProtocolInterface
+            require(b == SNP + 0x6020 and ptr(a) == CHILD, "unexpected SNP installation")
+            protocol.append(d)
+            child[bytes(uc.mem_read(b, 16))] = d
+        elif op == 0x90:  # UninstallProtocolInterface
+            require(a == CHILD and child.pop(bytes(uc.mem_read(b, 16))) == c, "unexpected uninstall")
+        elif op == 0xb8:  # LocateDevicePath
+            require(uc.mem_read(a, 16) == uc.mem_read(IMAGE + 0x20050, 16), "expected PCI I/O")
+            store(c, HANDLE)
+        elif op == 0x148:  # InstallMultipleProtocolInterfaces
+            if d == IMAGE + 0x20030:
+                child[bytes(cpu.mem_read(d, 16))] = e  # NII 3.1
+                child[bytes(cpu.mem_read(f, 16))] = uc.reg_read(UC_ARM64_REG_X0 + 6)  # Device path
+                store(a, CHILD)
+            elif b == SNP + 0x6100:
+                binding.append(c)
+            else:
+                require(b == IMAGE + 0x20100, "unexpected protocol group")
+        elif op == 0x140:  # LocateProtocol, optional
             status = NOT_FOUND
         elif op == 0x118:  # OpenProtocol
-            require(a == HANDLE and f in (4, 16), "unexpected open")
-            interface = {IMAGE + 0x20040: PATH, IMAGE + 0x20050: PCI}[b]
+            require(a in (HANDLE, CHILD) and f in (2, 4, 8, 16), "unexpected open")
+            interface = ({IMAGE + 0x20040: PATH, IMAGE + 0x20050: PCI}.get(b)
+                         if a == HANDLE else child[bytes(uc.mem_read(b, 16))])
+            if interface is None:
+                require(uc.mem_read(b, 16) == uc.mem_read(IMAGE + 0x20050, 16), "expected PCI protocol")
+                interface = PCI
             if c:
                 store(c, interface)
         elif op == 0x120:  # CloseProtocol
-            require(a == HANDLE, "unexpected close")
+            require(a in (HANDLE, CHILD), "unexpected close")
         elif op == 0x40:  # AllocatePool
             store(c, heap)
             heap += (b + 15) & ~15
@@ -113,33 +320,66 @@ def invoke(raw, entry, *, root=3, device=0x8126, port=1, fail_enable=False, lose
                 require(value & 1, "expected port enable")
                 trace.append(("denied", value))
                 status = UNSUPPORTED
-            elif c == 13 and end == 14:
+            elif (c == 13 or c == 0x70f) and end == c + 1:
                 cfg[c:end] = uc.mem_read(e, 1)
             else:
                 raise ValueError(f"unexpected configuration write {c:#x}")
         elif op == 0x258:  # AllocateBuffer
-            require(d == 0x63, "unexpected DMA size")
-            uc.mem_map(0x200000, d * 4096)
-            store(e, 0x200000)
+            require(d in (1, 0x63), ("unexpected DMA size", d))
+            uc.mem_map(bufs, d * 4096)
+            store(e, bufs)
+            bufs += d * 4096
+        elif op == 0x280:  # GetBarAttributes, no port BAR
+            if b in (2, 4):
+                store(d, heap)
+                start = unpack_from("<I", cfg, 16 + b * 4)[0] & ~15
+                size = 0x10000 if b == 2 else 0x4000
+                desc = pack("<BHBBBQQQQQBB", 0x8a, 43, 0, 0, 0, 64, start, start + size - 1, 0, size, 0x79, 0)
+                uc.mem_write(heap, desc)
+                heap += len(desc)
+            else:
+                status = UNSUPPORTED
+        elif op == 0x248:  # Map
+            length = ptr(d)
+            require((b == 2 and c == DMA and 0 < length <= 0x63000) or
+                    (b == 0 and c == 0x310000 and 0 < length <= 1514), "unexpected DMA map")
+            nic.cookie += 1
+            nic.mappings[nic.cookie] = (c, length)
+            store(e, c)
+            store(f, nic.cookie)
+        elif op == 0x250:  # Unmap
+            del nic.mappings[b]
+        elif op == 0x260:  # FreeBuffer
+            uc.mem_unmap(c, b * 4096)
         elif op == 0x270:  # GetLocation
-            for ptr, number in zip((b, c, d, e), (0, bus + 1, 0, 0), strict=True):
-                store(ptr, number)
+            for addr_out, number in zip((b, c, d, e), (0, bus + 1, 0, 0), strict=True):
+                store(addr_out, number)
         elif op in (0x210, 0x218, 0x220, 0x228):
-            # Stop before returning register data. Never service a port or MMIO request.
-            request = {0x210: "Mem.Read", 0x218: "Mem.Write", 0x220: "Io.Read", 0x228: "Io.Write"}[op]
-            trace.append(("device", request, b, c, d, e, cfg[4]))
-            uc.emu_stop()
-            return
+            require(op in (0x210, 0x218) and e == 1 and cfg[4] == 6, "port or invalid MMIO request")
+            if snp is not None:
+                nic.access(op == 0x210, b, c, d, f)
+            else:
+                request = "Mem.Read" if op == 0x210 else "Mem.Write"
+                trace.append(("device", request, b, c, d, e, cfg[4]))
+                uc.emu_stop()
+                return
         else:
             raise ValueError(f"unmodelled PCI service {op - 0x200:#x}")
         uc.reg_write(UC_ARM64_REG_X0, status)
         uc.reg_write(UC_ARM64_REG_PC, uc.reg_read(UC_ARM64_REG_LR))
 
     cpu.hook_add(UC_HOOK_CODE, service, begin=STUB, end=DONE - 1)
-    cpu.emu_start(IMAGE + entry, DONE, count=100000)
+    cpu.emu_start(IMAGE + entry, DONE, count=4000000)
     pc = cpu.reg_read(UC_ARM64_REG_PC)
     require(pc == DONE or trace and trace[-1][0] == "device", f"execution stopped at {pc:#x}")
-    return cpu.reg_read(UC_ARM64_REG_X0) if pc == DONE else None, trace
+    result = cpu.reg_read(UC_ARM64_REG_X0) if pc == DONE else None
+    if snp is not None:
+        require(result == 0 and len(child) == 2 and cfg[4] == 6, "missing UNDI child")
+        header = cpu.mem_read(ptr(IMAGE + 0x21a08), 32)
+        require(header[:4] == b"!PXE" and sum(header) % 256 == 0, "invalid UNDI header")
+        exercise_snp(snp, cpu, nic, unpack_from("<Q", header, 16)[0], binding, protocol)
+        require(cfg[4] == 6 and trace == [("enable", 0x600), ("denied", 7), ("readback", 6)], trace)
+    return result, trace
 
 
 def check(data):
@@ -164,6 +404,36 @@ def check(data):
 
 if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("undi", type=Path)
-    check(parser.parse_args().undi.read_bytes())
+    parser.add_argument("undi", type=Path, nargs="?")
+    parser.add_argument("--snp", type=Path, help="also exercise the packaged SnpDxe and DMA rings")
+    parser.add_argument("--firmware", type=Path, help="extract both pinned drivers from a full SPI image")
+    args = parser.parse_args()
+    if args.firmware:
+        if args.undi or args.snp:
+            parser.error("supply the full image or individual drivers")
+        from ci import check_orion_network_inventory as inventory
+        volume = inventory.main_volume(inventory.bl33_payload(args.firmware.read_bytes()))
+        files = list(inventory.files(volume))
+
+        def driver(name):
+            payload, = [blob for guid, kind, blob in files if guid == inventory.KNOWN[name] and kind == 7]
+            pe, = [section for kind, section in inventory.sections(payload) if kind == 16]
+            return pe
+
+        data, image = driver("RtkUndiDxe"), driver("SnpDxe")
+    elif args.undi:
+        data = args.undi.read_bytes()
+        image = args.snp.read_bytes() if args.snp else None
+    else:
+        parser.error("supply the UNDI driver or --firmware")
+
+    check(data)
     print(f"{UNDI} RTL8126 PCI3/4 first request Mem.Read BAR2+0x40, decode 6. Negative controls passed.")
+
+    if image is not None:
+        for root in (3, 4):
+            for port in (1, 0x3001):
+                for revision in (0x64900000, 0x64a00000):
+                    invoke(data, START, root=root, port=port, snp=image, revision=revision)
+        print(f"{SNP_HASH} 8 offline SNP/UNDI TX/RX and reset cases passed.")
+        print("DMA teardown unresolved. Two common-buffer maps remain after SNP unbind in each case.")
