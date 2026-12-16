@@ -78,9 +78,30 @@ mask. This does not predict how often priming succeeds. The probe runs
 the original instructions, then models an interlock at BIST return.
 Only a fresh start, completion and pass on every active controller
 with zero failure mask allow the final transition. The interlock stops
-the emulator on failure. The signed SE remains unchanged. A source
-implementation must bound polling, record the result before reuse,
-and stop or recover before releasing the AP on missing or failed results.
+the emulator on failure. The default vendor SE remains unchanged.
+
+For passive correlation add `--same-boot` only for a single identified cold
+boot. Supply the matching flash image, CDOB, fitted capacity, saved
+snapshot and controller row type. The decoder distinguishes a request
+from `active-unverified` on consistent Radxa modes and geometry. This
+allows provisional diagnostics without changing memory admission. Failed,
+incomplete and contradictory observations cannot qualify protection.
+
+The independent source experiment in `scripts/experimental/sky1_se`
+checks idle state, mode 1, geometry, fresh completion, pass, error status
+and acknowledgement before enabling mode 3. A failure halts before CDOB
+and AP release. The v1 `OrionPrime` record is 34 little-endian words in
+SE SRAM. Decode the stopped simulation's `prime=` hex as binary with
+`--se-prime`, the matching experimental BL1, CDOB and `--same-boot`.
+`active-verified` in this record refers only to cold initialisation and
+mode readback. The controller start and extent do not identify protected
+AP pages, prove correction or establish current state after resume.
+`OrionEccIrq` keeps the observed masks, last group and saturating group
+count per controller before the existing SE acknowledgement. It adds no
+MMIO, AP access or ownership transfer. A future read-only interface needs
+source and boot identity, freshness across resume, and a coherent snapshot.
+No mailbox number or shared physical address is assigned.
+
 The later Inline getter reads a stored override. The matching SE enable
 and disable helpers at BL1 offsets `0x29768` and `0x297b8` submit 1 and
 0 at BSET byte `+0x2b` and propagate the writer result. The model
@@ -99,8 +120,11 @@ snapshot nor an optional mode-4 pass line can recover the priming result.
 Before training, the cold configuration helpers at `0x1df14` and
 `0x1e8fc` clear `+0x410[25:24]` on each active controller even when
 Inline is requested. Their Inline-only write of 2 targets the separate
-field `+0x41c[27:24]`. The functions of that field and the accompanying
-writes at `+0x420` remain unresolved.
+field `+0x41c[27:24]`. The translated
+driver names it the Inline ECC bank offset. Its `+0x420` settings enable
+read caching and write combining. It separately sets writeback at
+`+0x41c[8]` and scrub mode at `+0x494[16]`. None of these establishes
+mode 2 semantics, returned-data correction or scrub coverage on Radxa.
 
 The [April MS-R1 update](https://pc-file.s3.us-west-1.amazonaws.com/MS-R1/BIOS/cix_flash_all2_MGP1WSB_20260429.zip)
 also ignores a failed return. Missing completion stays in the poll at

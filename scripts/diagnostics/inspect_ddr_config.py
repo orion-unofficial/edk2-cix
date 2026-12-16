@@ -24,6 +24,8 @@ SE_GENERATIONS = {
     "ec76b91419856f3a76da35afd3ba558a40f525af6c517d7fe4783e7bf96070d5": "radxa-later",
     "a6587fda681a495ad1afdbf3fda3157c68627c506865cb8dd0087045f5c87bbf": "minisforum-ms-r1-20260429",
 }
+# Diagnostic attribution only. This build halts before publishing CDOB.
+INTERLOCK_WINDOW = "27838fdccd926515dd02f710b0a76b29e52b9c6246f815bbee7838858a49e2b8"
 SETUP_GUID = "5e5b2abf-599a-4329-baa4-6d6eaaac8bc1"
 SETUP_LAYOUTS = {"radxa-1.2": (0xea, 0x81), "radxa-1.3": (0xee, 0x82)}
 ECC_FIELDS = ("MemIEcc", "MemRdLEcc", "MemWrLEcc")
@@ -383,6 +385,7 @@ def se_uart_stops(data: bytes) -> list[dict]:
     # and events after takeover. A generic IRQ can include scrub completion, so
     # require review without labelling every hit as a memory error.
     for reason, pattern in (
+        ("inline_halt", rb"IECC halt"),
         ("ddrc_irq", rb"DDRC IRQ|Error Detail: (?:Inline|Link) ECC"),
         ("bist_failure", rb"(?:DDR|DDRC|PI) BIST failed|Channel [0-9] bist"),
         ("training_failure", rb"Training (?:[Ff]ailed|timeout)"),
@@ -390,6 +393,120 @@ def se_uart_stops(data: bytes) -> list[dict]:
         for hit in re.finditer(pattern, data):
             stops.append({"offset": hit.start(), "reason": reason})
     return stops
+
+
+def interlock_halt(data: bytes) -> bool:
+    """A confirmed halt never returns from drv_ddr_init or reaches the AP."""
+    fields = (b"mask", b"start", b"done", b"pass", b"timeout", b"fail", b"stale")
+    record = b" ".join(field + rb"=(?:0x)?[0-9a-fA-F]{1,8}" for field in fields)
+    start = re.search(rb"(?m)^\[SE_FW\]# drv_ddr_init start\r?\n", data)
+    halt = re.search(rb"(?m)^IECC halt " + record + rb"\r?\n", data)
+    return bool(start and halt and start.end() <= halt.start() and data.count(b"IECC halt") == 1
+                and data.count(b"[SE_FW]# drv_ddr_init") == 1 and b"PrePiStart" not in data
+                and b"IECC primed" not in data)
+
+
+def source_init(data: bytes, report: dict) -> dict:
+    """Interpret a stopped SE's cold-init record, never a live or resumed memory map."""
+    require(report.get("bl1", {}).get("se_window_sha256") == INTERLOCK_WINDOW,
+            "priming record needs the matching source SE")
+    require(len(data) == 136, "invalid OrionPrime length")
+    version, size, phase, mask, start, bits, mib, link, launched, done, passed, timeout, failed, stale, *regs = (
+        struct.unpack("<34I", data))
+    require((version, size) == (1, 136), "unknown OrionPrime version")
+    result = {"state": "unknown", "scope": "cold_initialisation_only", "effective_protection": "unknown",
+              "controller_start": start, "address_bits": bits, "link_flags": link, "mask": mask,
+              "launched": launched, "done": done, "passed": passed, "timeout": timeout, "failed": failed,
+              "stale": stale, "status": regs[:4], "bist": regs[4:8], "control": regs[8:12],
+              "ecc_status": regs[12:16], "final": regs[16:]}
+    if phase == 4 or timeout or failed or stale or report["vendor_inline_ecc"]["state"] == "positively-failed":
+        result["state"] = "positively-failed"
+        return result
+    if (report.get("se_uart", {}).get("stop_reasons") or phase != 3 or link > 3 or
+            (mask, launched, done, passed) != (15,) * 4 or start != 0x20000000 or not 20 <= bits <= 39):
+        return result
+    cdob = report.get("cdob", {})
+    if (cdob.get("channel_mask") != mask or cdob.get("aggregate_ecc_type") != 5 or cdob.get("total_mib") != mib
+            or mib != 4 * (1 << (bits - 20)) * 7 // 8):
+        return result
+    for ch in range(4):
+        if (regs[ch] & 0xff0001 != 1 or regs[ch + 4] & 0x13f0100 != 0x1000100 | bits << 16
+                or regs[ch + 8] & 0x3000fff != 1 << 24 or regs[ch + 12] != 0
+                or regs[ch + 16] & 0x3000fff != 3 << 24):
+            return result
+    result["state"] = "active-verified"
+    return result
+
+
+def vendor_inline_ecc(report: dict, capacity_gib: int | None, same_boot: bool) -> dict:
+    """Correlate passive observations. A final controller mode cannot attest priming."""
+    def result(state, reason):
+        return {"state": state, "reason": reason, "same_boot_asserted": same_boot,
+                "priming_result": "failed" if state == "positively-failed" else "unknown",
+                "effective_protection": "unknown"}
+
+    bl1 = report.get("bl1", {})
+    uart = report.get("se_uart", {})
+    stops = {row["reason"] for row in uart.get("stop_reasons", [])}
+    status = [row for row in report.get("candidate_ecc_status", {}).values() if row]
+    # A vendor BIST timeout might also be optional MBIST. A controller
+    # error is actionable, but says nothing about when priming completed.
+    if same_boot and bl1.get("se_window_sha256") == INTERLOCK_WINDOW and uart.get("interlock_halt"):
+        return result("positively-failed", "source_interlock_halt")
+    if stops & {"inline_halt", "bist_failure", "training_failure", "ddr_init_error"}:
+        return result("failure-observed", "ddr_failure_in_capture")
+    if any(row["raw"] & 0x4c for row in status):  # Inline UE, multiple UE or writeback failure
+        return result("failure-observed", "inline_error_in_snapshot")
+    if not same_boot:
+        return result("unknown", "same_boot_not_confirmed")
+    if stops or any(row["raw"] for row in status):
+        return result("unknown", "telemetry_requires_review")
+
+    setup, cfg = report.get("setup_variable"), report.get("memory_config")
+    if report.get("setup_bset_differences"):
+        return result("inconsistent", "setup_differs_from_bset")
+    if ((setup and setup["unknown_policy_encodings"]) or
+            (cfg and any(block["unknown_policy_encodings"] for block in [cfg["bset"], *cfg["features"]]))):
+        return result("unknown", "unrecognised_policy_encoding")
+    request = setup["requests"]["MemIEcc"] if setup else None
+    if cfg:
+        request = cfg["bset"]["overrides"]["MemIEcc"]
+        if request == 0xff:
+            features = cfg["features"]
+            request = (features[0]["defaults"]["MemIEcc"] if len(features) == 1 and
+                       features[0]["board_mask"] == 0xffff else None)
+    if request not in (0, 1):
+        return result("unknown", "unresolved_inline_request")
+    modes = report.get("inline_ecc_evidence", {}).get("observed_modes", {})
+    if not modes:
+        return result("requested" if request else "unknown", "no_controller_modes")
+    cdob = report.get("cdob")
+    if not cfg or not cdob or not capacity_gib:
+        return result("unknown", "missing_configuration_or_geometry")
+    generation = bl1.get("se_generation", "")
+    if not generation.startswith("radxa-") or cfg["version"] != "2.0" or cdob["channel_mask"] != 0xf:
+        return result("unknown", "unsupported_cold_boot_model")
+    if set(modes) != set(range(4)):
+        return result("unknown", "incomplete_channel_modes")
+    if set(modes.values()) != {3 if request else 0}:
+        return result("inconsistent", "mode_request_mismatch")
+    # MemInitialResultOutput sets 5 for either Inline or Link ECC. Only
+    # the contradiction is useful here. Validate rank and fitted capacity
+    # against an explicit four-channel CONF, excluding autodetect sentinels.
+    if cdob["aggregate_ecc_type"] not in (3, 5) or (request and cdob["aggregate_ecc_type"] != 5):
+        return result("inconsistent", "aggregate_ecc_mismatch")
+    if not 0 < cdob["max_frequency_raw"] <= min(3200, cfg["bset"]["overrides"]["MemFreq"]):
+        return result("unknown", "unsupported_frequency")
+    if not any(p["channel_mask"] == 0xf and p["dram_type"] == cdob["dram_type"] == 1
+               and p["ranks"] == cdob["ranks"] in (1, 2) and p["device_width"] in (8, 16)
+               and 4 * p["ranks"] * p["device_density_gbit"] * (32 // p["device_width"]) == capacity_gib * 8
+               for p in cfg["profiles"]):
+        return result("inconsistent", "no_matching_dram_profile")
+    # MTE can hide a capacity deduction from AvailableSize. Require TotalSize too.
+    expected = [map_model(capacity_gib, bool(request), mte) for mte in (False, True)]
+    if not any(all(cdob[k] == model[k] for k in ("total_mib", "available_mib")) for model in expected):
+        return result("inconsistent", "capacity_mismatch")
+    return result("active-unverified" if request else "disabled", "request_geometry_and_modes_agree")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -404,6 +521,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--se-uart", type=Path, help="saved raw UART2 log from power-on")
     parser.add_argument("--check-se-uart", action="store_true",
                         help="exit nonzero on missing or mixed Radxa DDR init markers or known stop indications")
+    parser.add_argument("--same-boot", action="store_true",
+                        help="assert all supplied records are from one identified cold boot for passive correlation")
+    parser.add_argument("--se-prime", type=Path, help="stopped source SE OrionPrime v1 cold record")
     parser.add_argument("--snapshot", type=Path, help="saved CIX DDR crash snapshot")
     parser.add_argument("--snapshot-format", choices=("cleartext", "binary"), default="cleartext",
                         help="ddr.txt or extracted ddr_einfo record (default: cleartext)")
@@ -417,6 +537,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("specify at least one offline input or --capacity-gib")
     if bool(args.setup_var) != bool(args.setup_layout) or (args.flash and args.bl1):
         parser.error("pair --setup-var with --setup-layout and use at most one BL1 source")
+    if args.se_prime and not args.same_boot:
+        parser.error("--se-prime requires --same-boot")
     if args.check_se_uart and not args.se_uart:
         parser.error("--check-se-uart requires --se-uart")
     if args.snapshot_controller_type is not None and not args.snapshot:
@@ -441,8 +563,10 @@ def main(argv: list[str] | None = None) -> int:
             require(args.se_uart.is_file(), "supply a saved UART capture")
             uart = args.se_uart.read_bytes()
             report["se_uart"] = se_uart_events(uart)
-            if args.check_se_uart:
+            if args.check_se_uart or args.same_boot or args.snapshot_controller_type is not None:
                 report["se_uart"].update(stop_reasons=se_uart_stops(uart), priming_result="unknown")
+                if b"IECC halt" in uart:
+                    report["se_uart"]["interlock_halt"] = interlock_halt(uart)
         if args.snapshot:
             data = read_image(args.snapshot)
             if args.snapshot_format == "binary":
@@ -462,6 +586,12 @@ def main(argv: list[str] | None = None) -> int:
                 f"inline_{int(inline)}_mte_{int(mte)}": map_model(args.capacity_gib, inline, mte)
                 for inline in (False, True) for mte in (False, True)
             }
+        if args.same_boot or args.snapshot_controller_type is not None:
+            report["vendor_inline_ecc"] = vendor_inline_ecc(report, args.capacity_gib, args.same_boot)
+            if args.se_prime:
+                report["source_inline_initialisation"] = source_init(read_image(args.se_prime), report)
+            if args.se_uart:
+                report["se_uart"]["priming_result"] = report["vendor_inline_ecc"]["priming_result"]
     except (OSError, ValueError, ReconstructionError) as exc:
         print(f"DDR inspection: {exc}", file=sys.stderr)
         return 1
