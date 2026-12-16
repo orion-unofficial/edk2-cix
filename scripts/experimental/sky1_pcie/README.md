@@ -140,10 +140,52 @@ memory attributes and CPU cache callbacks. It checks the requested cache
 operations, page lifetimes and mapping cookies. It does not execute
 PciBusDxe, physical cache maintenance or an SMMU.
 
-UNDI maps the common buffer at binding and again at initialisation.
-The two transmit buffers return to the caller. After SNP unbind and
-UNDI child and controller stop, the DMA driver has returned all pages
-but retains two 32-byte mapping records. UNDI stops the synthetic queues
-and frees its buffer before disabling bus mastering. Physical DMA
-quiescence, repeated network boot, link, DHCP and file transfer remain
-unverified on both interfaces.
+Add `--lifecycle` to `--firmware` for eleven additional cases per root,
+port BAR and chip revision combination. To compare the same packaged
+SNP and DMA drivers with a privately supplied Realtek 2.081 driver, add
+`--compare-2081 arm64/RtkUndiDxe.efi`. The probe checks the separate PE
+hash and runs both drivers independently. It never updates the image.
+
+The probe checks the following observed defects. A pass means the
+outcomes were reproduced.
+
+* Binding and initialisation leave two 32-byte common mapping records
+  after disconnect. Shutdown and reinitialisation leave three. Rebinding
+  in the same guest leaves four across two distinct page allocations.
+  Both drivers free pages before disabling bus mastering. With a TX
+  completion withheld, the probe intercepts the attempted FreeBuffer
+  while the descriptor still belongs to the endpoint. Realtek 2.081
+  closes the PCI child open earlier, but the DMA issue remains.
+* Rejecting the second common mapping leaves RX/TX bases at zero and
+  `0x1000`. Rejecting the TX mapping leaves a zero payload address.
+  Transmit reports success and polls the device in both cases. The
+  synthetic endpoint consumes neither request.
+* SNP installation failure leaves a BeforeExitBootServices notification
+  referencing freed memory. Disconnect without Shutdown leaves a stale
+  WaitForPacket event. The probe records both without invoking them.
+  Separate handoff tests call the registered SNP and UNDI notifications
+  in DXE order. An outstanding TX retains its mapping and ownership.
+
+Reset polling and recovery after the false-success Start are exercised
+in the same guest as the initiating operation. Event delivery, protocol
+services and completion timing are synthetic. No DXE core termination,
+physical DMA quiescence, link, DHCP or file transfer is qualified.
+
+The comparison input is the ARM64 PE from [Realtek's PCIe package
+2.081](https://www.realtek.com/Download/List?cate_id=584) dated 27 October
+2026, ZIP SHA-256
+`4c4ce542c4aefe4b653e5c7490739e1e942703fe49bd8e0ca2ab80662cc14464`.
+Its Microsoft Option ROM signature and 17 September timestamp verified
+against the Microsoft roots and CRLs. The archive included no licence.
+Keep it private. There is no firmware selection or redistribution path.
+
+The controller driver must stop new work, establish quiescence or
+isolation, then unmap its own buffers before freeing them. Neither the
+selected DMA driver's SetAttribute nor the root bridge Flush provides
+that guarantee. SNP loses its initial mapping table on Start, and a
+protocol observer cannot recover proof of quiescence from the surviving
+cookies. A source port can draw on the [BSD rge
+driver](https://github.com/openbsd/src/blob/30a331d919e8138331d9365ba305c60c7953ade1/sys/dev/pci/if_rge.c)
+for revision-specific operations. It still needs bounded shutdown with
+retention on timeout and a UEFI binding. The reviewed iPXE Realtek
+PCI table at `5368570502b5` lacks `10ec:8126`.
