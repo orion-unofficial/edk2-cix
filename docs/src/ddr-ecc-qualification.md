@@ -328,6 +328,12 @@ version, DDR type, channel mask (`0x0f` or harvested `0x0c`), ranks,
 frequency and capacity against the board and map. Aggregate `EccType`
 cannot distinguish Inline from Link or attest protection.
 
+Both Radxa SE writers set CDOB byte 11 to 5 for any Inline or FSP2
+Link ECC request, otherwise 3. Fixes-enabled SMBIOS Type 16 preserves
+3 (None) and reports 2 (Unknown) for every other value. This avoids
+advertising single-bit correction for Link alone or after a priming
+failure. It leaves CDOB, the memory map and controller state unchanged.
+
 The AP level-high GSIVs 239/242/245/248 map to DDRC0–3 at
 `0x0c010000 + n * 0x20000`. Limit mapping to 64 KiB. The second 64 KiB
 advertised in each ACPI resource covers another hardware block. SE
