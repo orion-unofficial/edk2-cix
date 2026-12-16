@@ -126,17 +126,24 @@ at the first device request. The driver tolerates refusal of port decode
 and requests a BAR2 read with memory and bus mastering enabled. If bus
 mastering disappears after enable, Start can return success after cleanup.
 
-Use `--firmware cix_flash_all.bin` alone to extract UNDI and SnpDxe
-from the full image, or add `--snp SnpDxe.efi` to the driver command.
-Both executables must match the pinned hashes from the O6 Radxa 1.2.4
-EDK2 202611 compatibility build. The probe executes the SNP entry,
-binding and protocol callbacks with the vendor UNDI and synthetic RTL8126
-registers and identity DMA. It compares descriptor contents and Ethernet
-frames before and after reset. No packets leave the emulator.
+Use `--firmware cix_flash_all.bin` to run UNDI, SnpDxe and
+NonCoherentIoMmuDxe from the signed image. Use `--snp SnpDxe.efi`
+with the individual UNDI file for synthetic identity DMA. Both modes
+require the pinned executables from the O6 Radxa 1.2.4 EDK2 202611
+compatibility build. The probe executes the SNP entry, binding and
+protocol callbacks and compares Ethernet frames before and after reset.
+No packets leave the emulator.
 
-The pinned pair maps its common DMA buffer at binding and again on
-initialisation. TX buffers return to the caller but both common mappings
-remain after shutdown, stop and SNP unbind. The probe checks this known
-limitation. Do not infer safe buffer reuse or repeated network boot.
-Physical qualification still needs DMA teardown, link, DHCP, file transfer
-and a successful network boot on each interface.
+The full image test routes PCI DMA calls into the packaged DMA protocol.
+The harness supplies boot services, the default non-Android DMA limit,
+memory attributes and CPU cache callbacks. It checks the requested cache
+operations, page lifetimes and mapping cookies. It does not execute
+PciBusDxe, physical cache maintenance or an SMMU.
+
+UNDI maps the common buffer at binding and again at initialisation.
+The two transmit buffers return to the caller. After SNP unbind and
+UNDI child and controller stop, the DMA driver has returned all pages
+but retains two 32-byte mapping records. UNDI stops the synthetic queues
+and frees its buffer before disabling bus mastering. Physical DMA
+quiescence, repeated network boot, link, DHCP and file transfer remain
+unverified on both interfaces.
