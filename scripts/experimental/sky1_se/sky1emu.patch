@@ -1,0 +1,182 @@
+diff --git a/emu/src/se/mod.rs b/emu/src/se/mod.rs
+index e482facf906240969dcc40d00c2523a747798436..3f824a4ed87598d0e8ce2748edf4320f3f741a7c 100644
+--- a/emu/src/se/mod.rs
++++ b/emu/src/se/mod.rs
+@@ -73,7 +73,7 @@ fn run(args: &[String]) -> Result<i32, String> {
+ 
+ fn test(args: &[String]) -> Result<i32, String> {
+     let a = Args::parse(args, &["--cix", "--life-cycle", "--count", "--ddr-feature", "--dump", "--only", "--cov", "--uart"])?;
+-    a.check(&["--pyref", "--services", "--suspend", "--keys", "--ddr", "--secure", "-v", "--audit", "--full", "--inputs", "--failures", "--paths", "--crash", "--ddr-suite", "--eye"])?;
++    a.check(&["--orion-prime", "--pyref", "--services", "--suspend", "--keys", "--ddr", "--secure", "-v", "--audit", "--full", "--inputs", "--failures", "--paths", "--crash", "--ddr-suite", "--eye"])?;
+     if a.pos.len() != 2 {
+         return Err("usage: sky1emu se-test OPEN_se_fw.elf FLASH.bin [--cix CIX_se_fw.elf] [options]".into());
+     }
+diff --git a/emu/src/se/soc.rs b/emu/src/se/soc.rs
+index 2feaeaed9ab9e0cd1cf95b78b6ea13fe4e1a8045..f5ec9fccfa4494b274354d8fa724534a00c05ab4 100644
+--- a/emu/src/se/soc.rs
++++ b/emu/src/se/soc.rs
+@@ -846,6 +846,12 @@ pub struct DdrFault {
+     pub bist_fail: bool,
+     /// the PI's BIST does not read back as passed
+     pub pi_bist_fail: bool,
++    // Armed by the Orion suite only at entry to the cold Inline path.
++    pub prime_fail: u32,
++    pub prime_delay: [u32; 4],
++    pub prime_stuck_ack: u32,
++    pub prime_control: u32,
++    pub prime_correcting: u32,
+ }
+ 
+ impl DdrModel {
+@@ -936,11 +942,16 @@ impl DdrModel {
+         }
+         let word = mem.read32(addr & !3);
+         if (STATUS..STATUS + 4 * GROUPS as u32).contains(&off) {
++            if off == 0x598 && self.bist_pass[ch] && self.fault.prime_delay[ch] > 0 {
++                self.fault.prime_delay[ch] -= 1;
++                return Some(self.status[ch][7] & !1);
++            }
+             return Some(self.status[ch][((off - STATUS) / 4) as usize]);
+         }
+         match off {
++            0x410 if self.fault.prime_control & (1 << ch) != 0 => Some(word & !(3 << 24)),
+             0x2f8 => Some((word & !0x7f00) | self.lp_state[ch] << 8), // CTL_190 LP_STATE
+-            0x3cc => Some((word & !0x100) | if self.bist_pass[ch] && !self.fault.bist_fail { 0x100 } else { 0 }),
++            0x3cc => Some((word & !0x100) | if self.bist_pass[ch] && !self.fault.bist_fail && self.fault.prime_fail & (1 << ch) == 0 { 0x100 } else { 0 }),
+             0x40c => Some((word & !1) | self.data_init[ch] as u32),
+             0x24a0 => Some(self.pi_status[ch]), // PI_INT_STATUS (PI_296)
+             0x2510 => Some((word & !0x100) | if self.pi_bist_pass[ch] && !self.fault.pi_bist_fail { 0x100 } else { 0 }),
+@@ -964,6 +975,12 @@ impl DdrModel {
+             return;
+         }
+         let base = DDRC + ch as u32 * DDRC_STRIDE;
++        if off == 0x410 && value >> 24 & 3 == 3 {
++            self.fault.prime_correcting |= 1 << ch;
++        }
++        if off == 0x5bc && self.fault.prime_stuck_ack & (1 << ch) != 0 {
++            return;
++        }
+         if (ACK..ACK + 4 * GROUPS as u32).contains(&off) {
+             self.status[ch][((off - ACK) / 4) as usize] &= !value;
+             self.update_line(io, mem, ch);
+diff --git a/emu/src/se/test.rs b/emu/src/se/test.rs
+index b99ee681dffe8abd62598c43f67ebe57b7303b29..be41a43e0d4cf572d47bc70ab9d9aa5268a5e54f 100644
+--- a/emu/src/se/test.rs
++++ b/emu/src/se/test.rs
+@@ -418,6 +418,9 @@ pub fn services(q: &mut Pair) {
+ }
+ 
+ pub fn main(a: &Args, open_elf: &str, cix_elf: &str, flash: &[u8]) -> Result<i32, String> {
++    if a.flag("--orion-prime") {
++        return orion_prime(open_elf, flash);
++    }
+     let im = Images { open: open_elf, cix: cix_elf };
+     let mut cfg = Config::new(flash);
+     cfg.life_cycle = a.int("--life-cycle").unwrap_or(4) as u32;
+@@ -1187,3 +1190,106 @@ pub fn ddr(im: &Images, base: &Config, verbose: bool, eye: bool) -> Result<Vec<(
+     phases.extend(std::mem::take(&mut q.phases));
+     Ok(phases)
+ }
++
++// Execute the linked M33 from reset, preserving training, ordinary MBIST,
++// real polling loops, UART and failure handling. Stop before the assert
++// loop or at the idle service. A simulator timeout is never a pass.
++fn orion_prime(elf: &str, flash: &[u8]) -> Result<i32, String> {
++    let mut cfg = Config::new(flash);
++    cfg.ddr = true;
++    cfg.features = parse_features(&["IEcc=1".into(), "MbistEn=1".into()])?;
++    let mut before = Sim::new(elf, false, &cfg, &[])?;
++    let enter = before.cpu.addr("OrionPrimeMemory");
++    before.cpu.set_stop(enter, "prime");
++    if !before.run_to_stop("prime", 30 * SEC) {
++        return Err("cold boot never reached priming".into());
++    }
++    before.cpu.del_stop(enter);
++    let record = before.cpu.addr("OrionPrime");
++    let irq = before.cpu.addr("OrionEccIrq");
++    let fatal = before.cpu.addr("drv_ddr_assert");
++    let idle = before.cpu.addr("service_idle_entry");
++    before.cpu.set_stop(fatal, "halt");
++    before.cpu.set_stop(idle, "idle");
++
++    for case in ["good", "stale", "fail", "timeout", "mixed", "boundary", "ack", "mode", "reentry"] {
++        let mut s = before.clone();
++        let d = s.cpu.bus.ddr.as_mut().unwrap();
++        match case {
++            "stale" => d.set_status_quiet(1, 0x598, 1),
++            "fail" => d.fault.prime_fail = 0xa,
++            "timeout" => d.fault.prime_delay[0] = 50001,
++            "mixed" => {
++                d.fault.prime_delay[0] = 50001;
++                d.fault.prime_delay[2] = 4;
++                d.fault.prime_fail = 8;
++            }
++            "boundary" => d.fault.prime_delay = [50000, 1, 0, 0],
++            "ack" => d.fault.prime_stuck_ack = 4,
++            "mode" => d.fault.prime_control = 8,
++            "reentry" => s.cpu.mem.write(record + 8, 4, 3),
++            _ => (),
++        }
++        // A fatal record must survive the normal error-only UART policy.
++        if case != "good" && case != "boundary" {
++            s.cpu.mem.write(0xb0030208, 4, 1);
++        }
++        let stop = s.run_to(30 * SEC);
++        let ok = matches!(case, "good" | "boundary");
++        let target = if ok { "idle" } else { "halt" };
++        if stop.as_deref() != Some(target) {
++            return Err(format!("{case}: expected {target}, got {stop:?}, {:?}", s.dead));
++        }
++        if !ok && !String::from_utf8_lossy(&s.cpu.bus.t.uart).contains("IECC halt mask=") {
++            return Err(format!("{case}: missing error-level UART evidence"));
++        }
++        let data: Vec<u32> = (0..34).map(|i| s.cpu.mem.read32(record + i * 4)).collect();
++        let corrected = s.cpu.bus.ddr.as_ref().unwrap().fault.prime_correcting;
++        let init = s.cpu.mem.read32(0x63c00000) == 0x424f4443;
++        if corrected != if ok { 15 } else { 0 } || init != ok || data[2] != if ok { 3 } else { 4 } {
++            return Err(format!("{case}: CDOB={init}, mode3 writes={corrected:x}, record={data:x?}"));
++        }
++        if case != "reentry" {
++            let expected = match case {
++                "stale" => [0, 0, 0, 0, 0, 2],
++                "fail" => [15, 15, 5, 0, 10, 0],
++                "timeout" => [15, 14, 14, 1, 0, 0],
++                "mixed" => [15, 14, 6, 1, 8, 0],
++                "ack" => [15, 15, 15, 0, 4, 0],
++                "mode" => [0, 0, 0, 0, 8, 0],
++                _ => [15, 15, 15, 0, 0, 0],
++            };
++            if data[..2] != [1, 136] || data[3] != 15 || data[8..14] != expected {
++                return Err(format!("{case}: incorrect evidence: {data:x?}"));
++            }
++            for ch in 0..4 {
++                let bit = 1 << ch;
++                if data[9] & bit != 0 && data[14 + ch] & 1 == 0 ||
++                    data[10] & bit != 0 && data[18 + ch] & 0x100 == 0 ||
++                    ok && data[30 + ch] >> 24 & 3 != 3 {
++                    return Err(format!("{case}: inconsistent status for channel {ch}"));
++                }
++            }
++        }
++        if case == "good" {
++            s.cpu.del_stop(idle);
++            for status in [1, 4, 0x200, 0x1000] {
++                s.cpu.bus.ddr.as_mut().unwrap().set_status_quiet(1, 0x580, status);
++                s.cpu.pend(16 + DDR_IRQ[1]);
++                s.run_to(s.time() + 2 * MS);
++                if s.dead.is_some() || s.cpu.mem.read32(irq + 16) != status {
++                    return Err(format!("IRQ {status:x} not captured"));
++                }
++            }
++            if s.cpu.mem.read32(irq + 12) != 0x1205 || s.cpu.mem.read32(irq + 20) != 4 {
++                return Err("lost or duplicate status reports".into());
++            }
++        }
++        // Snapshots are from this stopped simulation, before any resume.
++        let hex = |words: &[u32]| words.iter().flat_map(|w| w.to_le_bytes())
++            .map(|b| format!("{b:02x}")).collect::<String>();
++        let cdob: Vec<u32> = (0..6).map(|i| s.cpu.mem.read32(0x63c00000 + i * 4)).collect();
++        println!("ok {case}: {target}, mode3={corrected:x}, prime={} cdob={}", hex(&data), hex(&cdob));
++    }
++    Ok(0)
++}

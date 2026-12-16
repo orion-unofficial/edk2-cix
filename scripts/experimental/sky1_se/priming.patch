@@ -1,0 +1,325 @@
+diff --git a/firmware/se/ddr/MemDdrcBist.c b/firmware/se/ddr/MemDdrcBist.c
+index 21b7e431cde40edc4c10bb2394f75810587d6c70..82717d0bfcc450163ee0440ec140d30ad077a774 100644
+--- a/firmware/se/ddr/MemDdrcBist.c
++++ b/firmware/se/ddr/MemDdrcBist.c
+@@ -4,6 +4,7 @@
+  * MemDdrcBist.c).  Translated from CIX's SE firmware debug build.
+  */
+ #include "mem_types.h"
++#include "OrionPrime.h"
+ #include "mem_regs.h"
+ 
+ /* drv_ddr_assert file code of MemDdrcBist.c; the line numbers passed with
+@@ -17,8 +18,8 @@
+  * leave it.  Each channel gets up to 50000 x 10 us, the count shared by all
+  * channels as in CIX's code.  Returns the mask of failed channels.
+  */
+-uint8_t MemDdrcBistTest(uint8_t ChMask, uint32_t BistDataMask, uint64_t StartAddr, uint32_t AddrSpace,
+-			MEM_BIST_MODE mode)
++static uint8_t run_bist(uint8_t ChMask, uint32_t BistDataMask, uint64_t StartAddr, uint32_t AddrSpace,
++			MEM_BIST_MODE mode, volatile struct orion_prime *p)
+ {
+ 	DENALI_CTL_243 ddrc_243;
+ 	DENALI_CTL_244 ddrc_244;
+@@ -35,6 +36,22 @@ uint8_t MemDdrcBistTest(uint8_t ChMask, uint32_t BistDataMask, uint64_t StartAdd
+ 	uint32_t loop = 0;
+ 	uint8_t Channel, i, FailMsk = 0;
+ 
++	/* Refuse a live or unacknowledged earlier test before altering its
++	 * configuration. Never credit an old PASS or clear another owner. */
++	if (p) {
++		for (Channel = 0; Channel < 4; Channel++) {
++			unsigned bit = 1u << Channel;
++			if (!(ChMask & bit))
++				continue;
++			p->result[Channel] = MemDdrcRegRead(DENALI_CTL(243), Channel);
++			p->status[Channel] = MemDdrcRegRead(DENALI_CTL(358), Channel);
++			if ((p->result[Channel] | p->status[Channel]) & 1)
++				p->stale |= bit;
++		}
++		if (p->stale)
++			return p->stale;
++		p->phase = RUNNING;
++	}
+ 	if (mode > MEM_BIST_MEM_INITIAL_PROGRAMMING)
+ 		drv_ddr_assert(FILE_CODE, 53);
+ 	for (Channel = 0; Channel < 4; Channel++) {
+@@ -81,6 +98,22 @@ uint8_t MemDdrcBistTest(uint8_t ChMask, uint32_t BistDataMask, uint64_t StartAdd
+ 		if (!MemChannelPopulated(Channel) || !((ChMask >> Channel) & 1))
+ 			continue;
+ 		ddrc_243.value = MemDdrcRegRead(DENALI_CTL(243), Channel);
++		if (p) {
++			unsigned bit = 1u << Channel;
++			p->status[Channel] = MemDdrcRegRead(DENALI_CTL(358), Channel);
++			p->result[Channel] = ddrc_243.value;
++			if (ddrc_243.fields.BIST_GO || (p->status[Channel] & 1)) {
++				p->stale |= bit;
++				return p->stale;
++			}
++			if (!ddrc_243.fields.BIST_DATA_CHECK || ddrc_243.fields.ADDR_SPACE != AddrSpace ||
++			    MemDdrcRegRead(DENALI_CTL(244), Channel) != StartAddr ||
++			    (MemDdrcRegRead(DENALI_CTL(245), Channel) & 0xff)) {
++				p->failed |= bit;
++				return p->failed;
++			}
++			p->started |= bit;
++		}
+ 		ddrc_243.fields.BIST_GO = 1;
+ 		MemDdrcRegWrite(DENALI_CTL(243), Channel, ddrc_243.value);
+ 	}
+@@ -103,6 +136,35 @@ uint8_t MemDdrcBistTest(uint8_t ChMask, uint32_t BistDataMask, uint64_t StartAdd
+ 	for (Channel = 0; Channel < 4; Channel++) {
+ 		if (!MemChannelPopulated(Channel) || !((ChMask >> Channel) & 1))
+ 			continue;
++		if (p) {
++			/* Independent bounded poll for each active controller.
++			 * Latch status, result and ECC evidence BEFORE W1C. */
++			unsigned bit = 1u << Channel;
++			for (loop = 0; ; loop++) {
++				p->status[Channel] = MemDdrcRegRead(DENALI_CTL(358), Channel);
++				if ((p->status[Channel] & 1) || loop == 50000)
++					break;
++				udelay(10);
++			}
++			p->result[Channel] = MemDdrcRegRead(DENALI_CTL(243), Channel);
++			p->control[Channel] = MemDdrcRegRead(DENALI_CTL(260), Channel);
++			p->ecc_status[Channel] = MemDdrcRegRead(0x580, Channel);
++			if (!(p->status[Channel] & 1)) {
++				p->timeout |= bit;
++				continue;
++			}
++			p->done |= bit;
++			if ((p->result[Channel] & 0x100) && !(p->control[Channel] & 0xfff) &&
++			    (p->control[Channel] >> 24 & 3) == 1 && !(p->ecc_status[Channel] & 0xf) &&
++			    !(p->status[Channel] & 0xff0000))
++				p->passed |= bit;
++			else
++				p->failed |= bit;
++			MemDdrcRegWrite(DENALI_CTL(367), Channel, 1);
++			if (MemDdrcRegRead(DENALI_CTL(358), Channel) & 1)
++				p->failed |= bit;
++			continue;
++		}
+ 		/* BIST done: interrupt status bit 0 (register 358), acknowledged
+ 		 * in register 367 */
+ 		for (;;) {
+@@ -123,8 +185,22 @@ uint8_t MemDdrcBistTest(uint8_t ChMask, uint32_t BistDataMask, uint64_t StartAdd
+ 		if (!MemChannelPopulated(Channel) || !((ChMask >> Channel) & 1))
+ 			continue;
+ 		ddrc_243.value = MemDdrcRegRead(DENALI_CTL(243), Channel);
++		if (p && !(p->done & (1u << Channel)))
++			continue; /* unknown completion: halt, no guessed abort */
+ 		ddrc_243.fields.BIST_GO = 0;
+ 		MemDdrcRegWrite(DENALI_CTL(243), Channel, ddrc_243.value);
++		if (p && (MemDdrcRegRead(DENALI_CTL(243), Channel) & 1))
++			p->failed |= 1u << Channel;
+ 	}
+-	return FailMsk;
++	return p ? p->failed | p->timeout : FailMsk;
++}
++
++uint8_t MemDdrcBistTest(uint8_t mask, uint32_t data, uint64_t start, uint32_t bits, MEM_BIST_MODE mode)
++{
++	return run_bist(mask, data, start, bits, mode, NULL);
++}
++
++uint8_t OrionPrimeBist(volatile struct orion_prime *p)
++{
++	return run_bist(p->mask, 0, p->start, p->bits, MEM_BIST_DDRPI_PROGRAMMABLE_MARCH, p);
+ }
+diff --git a/firmware/se/ddr/MemIrq.c b/firmware/se/ddr/MemIrq.c
+index 7700620d08aa0c3df3a3ba4802c0851e07f6f837..099f0ef95446dbc99047dee245f14b5b9ccb0152 100644
+--- a/firmware/se/ddr/MemIrq.c
++++ b/firmware/se/ddr/MemIrq.c
+@@ -6,6 +6,21 @@
+  */
+ #include "mem_types.h"
+ 
++/* Private SE SRAM only. Each channel has its own interrupt context.
++ * Record reported status groups, never infer a count of DRAM errors.
++ * No new register reads, clears or interrupt ownership changes. */
++volatile struct {
++	uint32_t seen, last, reports;
++} OrionEccIrq[4];
++
++static void observe_ecc(uint8_t ch, uint32_t status)
++{
++	OrionEccIrq[ch].seen |= status;
++	OrionEccIrq[ch].last = status;
++	if (OrionEccIrq[ch].reports != UINT32_MAX)
++		OrionEccIrq[ch].reports++;
++}
++
+ /* interrupt groups: status register, acknowledge register, the bits */
+ static DDR_IRQ_TLB_ENTRY DdrcIrqTlb[25] = {
+ 	{ IRQ_DDRC_TIMEOUT, "TIMEOUT", 0x57c, 0x5a0, 0xffffffff, 1 },
+@@ -52,6 +67,8 @@ void ddrc_irq_handler(void *ctx)
+ 		status_val = MemDdrcRegRead(e->status_reg_offset, ch);
+ 		if (!(e->irq_mask & status_val))
+ 			continue;
++		if (e->status_reg_offset == 0x580 && ch < 4)
++			observe_ecc(ch, e->irq_mask & status_val);
+ 		if (e->log_en)
+ 			log_print(0x4000, "CH%d DDRC IRQ %s detected. st 0x%x\n", ch, e->irq_str,
+ 				  e->irq_mask & status_val);
+diff --git a/firmware/se/ddr/MemUtil.c b/firmware/se/ddr/MemUtil.c
+index 50b507e91789332ce5d77fab5d466ba4d9f166ca..d5384b769efd87370cd03df30b81895a10a9ec3d 100644
+--- a/firmware/se/ddr/MemUtil.c
++++ b/firmware/se/ddr/MemUtil.c
+@@ -9,6 +9,7 @@
+  * at 4 * n, PI registers from 0x2000, PHY registers from 0x4000.
+  */
+ #include "mem_types.h"
++#include "OrionPrime.h"
+ 
+ #define DDRC_SMN_BASE	0x0c010000
+ #define DDRC_STRIDE_SHIFT	17
+@@ -115,7 +116,6 @@ bool MemChannelPopulated(uint8_t Channel)
+ void MemorySpaceInit(void)
+ {
+ 	MEMORY_INIT_S *MemInitPtr = GetMemInitPtr();
+-	DENALI_CTL_260 ddrc_260;
+ 	uint32_t StartAddr, AddrSpace, Row;
+ 	uint8_t Channel, chmsk;
+ 
+@@ -130,20 +130,7 @@ void MemorySpaceInit(void)
+ 		Row++;
+ 	AddrSpace = Row + MemInitPtr->ColBits + MemInitPtr->BaBits + MemInitPtr->BgBits + 2;
+ 	if (IEccEn()) {
+-		for (Channel = 0; Channel < 4; Channel++) {
+-			if (!MemChannelPopulated(Channel))
+-				continue;
+-			ddrc_260.value = MemDdrcRegRead(0x410, Channel);
+-			ddrc_260.value = (ddrc_260.value & ~0x3000000u) | 0x1000000;
+-			MemDdrcRegWrite(0x410, Channel, ddrc_260.value);
+-		}
+-		MemDdrcBistTest(MemInitPtr->ChannelMask, 0, StartAddr, AddrSpace, MEM_BIST_DDRPI_PROGRAMMABLE_MARCH);
+-		for (Channel = 0; Channel < 4; Channel++) {
+-			if (!MemChannelPopulated(Channel))
+-				continue;
+-			ddrc_260.value = MemDdrcRegRead(0x410, Channel);
+-			MemDdrcRegWrite(0x410, Channel, ddrc_260.value | 0x3000000);
+-		}
++		OrionPrimeMemory(StartAddr, AddrSpace);
+ 	} else if (RdLinkEccEn(2)) {
+ 		chmsk = 0;
+ 		for (Channel = 0; Channel < 4; Channel++) {
+diff --git a/firmware/se/ddr/OrionPrime.c b/firmware/se/ddr/OrionPrime.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..7cc9144f9d6a8c7c0e0ca9b7b01e8b7159102ee1
+--- /dev/null
++++ b/firmware/se/ddr/OrionPrime.c
+@@ -0,0 +1,89 @@
++/* SPDX-License-Identifier: BSD-2-Clause-Patent */
++#include "mem_types.h"
++#include "se.h"
++#include "mem_regs.h"
++#include "OrionPrime.h"
++
++volatile struct orion_prime OrionPrime;
++
++static void stop(void) __attribute__((noreturn));
++static void stop(void)
++{
++	volatile struct orion_prime *p = &OrionPrime;
++
++	p->phase = FAILED;
++	hal_printf_level(LOG_ERR, "IECC halt mask=%lx start=%lx done=%lx pass=%lx timeout=%lx fail=%lx stale=%lx\n",
++		  p->mask, p->started, p->done, p->passed, p->timeout, p->failed, p->stale);
++	for (unsigned ch = 0; ch < 4; ch++)
++		if (p->mask & (1u << ch))
++			hal_printf_level(LOG_ERR, "IECC ch%u status=%lx bist=%lx ctl=%lx ecc=%lx final=%lx\n",
++				  ch, p->status[ch], p->result[ch], p->control[ch],
++				  p->ecc_status[ch], p->final[ch]);
++	/* DMA/DRAM, CDOB and the AP must stay unavailable. No warm retry
++	 * or conversion to a different memory geometry on this path. */
++	drv_ddr_assert(0x6001, __LINE__);
++	for (;;)
++		;
++}
++
++void OrionPrimeMemory(uint32_t start, uint32_t bits)
++{
++	MEMORY_INIT_S *m = GetMemInitPtr();
++	volatile struct orion_prime *p = &OrionPrime;
++	unsigned ch, mask = 0, count = 0;
++
++	/* BSS is cleared by Reset_Handler. A second call in the same
++	 * initialisation must never recycle evidence or restart the BIST. */
++	if (p->phase)
++		stop();
++	p->version = 1;
++	p->size = sizeof(*p);
++	p->phase = PREPARING;
++	p->mask = m->ChannelMask;
++	p->start = start;
++	p->bits = bits;
++	p->mib = m->MemorySize;
++	p->link = (!!RdLinkEccEn(2)) | (!!WrLinkEccEn(2) << 1);
++	for (ch = 0; ch < 4; ch++) {
++		if (MemChannelPopulated(ch)) {
++			mask |= 1u << ch;
++			count++;
++		}
++	}
++	if (mask != p->mask || count != m->ChannelCount ||
++	    (count != 1 && count != 2 && count != 4) ||
++	    (m->RanksPerChannel != 1 && m->RanksPerChannel != 2) ||
++	    !p->mib || bits < 20 || bits > 39 ||
++	    ((1ull << (bits - 20)) * count * 7 / 8) < p->mib)
++		stop();
++
++	for (ch = 0; ch < 4; ch++) {
++		if (!(mask & (1u << ch)))
++			continue;
++		uint32_t v = MemDdrcRegRead(DENALI_CTL(260), ch);
++		if (!(v & (3u << 24)))
++			MemDdrcRegWrite(DENALI_CTL(260), ch, v | (1u << 24));
++		p->control[ch] = MemDdrcRegRead(DENALI_CTL(260), ch);
++		if ((v & (3u << 24)) || (p->control[ch] >> 24 & 3) != 1)
++			p->failed |= 1u << ch;
++	}
++	if (p->failed || OrionPrimeBist(p) || p->stale || p->timeout ||
++	    p->started != mask || p->done != mask || p->passed != mask)
++		stop();
++
++	/* No controller may enter correction until the whole set passed. */
++	for (ch = 0; ch < 4; ch++) {
++		if (!(mask & (1u << ch)))
++			continue;
++		uint32_t v = MemDdrcRegRead(DENALI_CTL(260), ch);
++		if ((v >> 24 & 3) == 1)
++			MemDdrcRegWrite(DENALI_CTL(260), ch, v | (3u << 24));
++		p->final[ch] = MemDdrcRegRead(DENALI_CTL(260), ch);
++		if ((v >> 24 & 3) != 1 || (p->final[ch] >> 24 & 3) != 3) {
++			p->failed |= 1u << ch;
++			stop();
++		}
++	}
++	p->phase = COMPLETE;
++	hal_printf_level(LOG_INFO, "IECC primed mask=%x start=%lx bits=%lu MiB=%lu\n", mask, start, bits, p->mib);
++}
+diff --git a/firmware/se/ddr/OrionPrime.h b/firmware/se/ddr/OrionPrime.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..6e4d9ee6386e030e4714bdd4c571e105f108c3e3
+--- /dev/null
++++ b/firmware/se/ddr/OrionPrime.h
+@@ -0,0 +1,18 @@
++/* SPDX-License-Identifier: BSD-2-Clause-Patent */
++#ifndef ORION_PRIME_H
++#define ORION_PRIME_H
++
++/* Cold-init evidence in SE SRAM only. No AP mapping, IRQ ACK or new
++ * mailbox command. Read the symbol from the matching ELF while stopped.
++ * These are controller BIST parameters, not verified AP address ranges. */
++struct orion_prime {
++	uint32_t version, size, phase, mask, start, bits, mib, link;
++	uint32_t started, done, passed, timeout, failed, stale;
++	uint32_t status[4], result[4], control[4], ecc_status[4], final[4];
++};
++
++enum { PREPARING = 1, RUNNING, COMPLETE, FAILED };
++
++void OrionPrimeMemory(uint32_t start, uint32_t bits);
++uint8_t OrionPrimeBist(volatile struct orion_prime *p);
++#endif
