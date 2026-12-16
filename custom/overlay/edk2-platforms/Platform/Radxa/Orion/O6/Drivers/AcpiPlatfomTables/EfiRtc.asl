@@ -1,1 +1,0 @@
-../../../../../../../../../src/edk2-platforms/Platform/Radxa/Orion/O6/Drivers/AcpiPlatfomTables/EfiRtc.asl
