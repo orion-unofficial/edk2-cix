@@ -1,15 +1,52 @@
 """SE qualification guardrails. These checks never sign a payload."""
 
+from hashlib import sha256
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from experimental.sky1_se import qualify as se
+from experimental.sky1_se import compare, qualify as se
 
 
 class SeQualificationTests(unittest.TestCase):
+    def test_lab_fingerprints_follow_source_patches(self):
+        lab = Path(se.__file__).parent
+        script = (lab / 'build.sh').read_text()
+        pins = ("b4f35820216a0709abca9ccb799820794b466ffa", "8b3f26a5ac38d4fdccbc5c5366229f3e01dafcc0")
+        self.assertEqual(len(set(se.POLICIES)), 2)
+        for policy, (tag, digest) in enumerate(se.POLICIES):
+            h = sha256(("\n".join((*pins, f"orion-b4f-t1-{policy}")) + "\n").encode())
+            for name in ('priming', 'hash-length', 'snapshot', 'volatile'):
+                h.update((lab / (name + '.patch')).read_bytes())
+            self.assertEqual(h.hexdigest()[:32], tag)
+            self.assertIn(digest, script)
+            self.assertEqual(se.SE_BUILDS[digest], ('control-disabled', 'inline-experimental')[policy])
+
+    def test_reviewed_differences_do_not_mask_a_failed_secure_boot(self):
+        # Small synthetic trace. The actual M33 executes separately in compare.py.
+        trace = """DIFF DDR: boot: running (47096 writes to 9757 registers, 1783 read, 0 answers)
+     reads of 0xb0030004: CIX 265 (plat_get_core_freq 265) | open 190 (plat_get_core_freq 190)
+     reads of 0xb004015e: CIX 31 (memcpy 31) | open 29 (memcpy 29)
+     flash 0x3f815a (4 bytes): CIX c9 | open ee
+ok   DDR: debug service: running (2 writes to 1 registers, 1 read, 0 answers)
+ok   DDR: idle: running (1 writes to 1 registers, 2 read, 0 answers)
+"""
+        for i, case in enumerate(compare.SECURE):
+            state = "running" if i in (0, 11) else "system reset, reason 0x547"
+            trace += f"ok   secure boot, {case}: boot: {state} (1 writes to 1 registers, 1 read, 0 answers)\n"
+        trace += "3 differences, 3194 expected in 4 kinds\n  16 x a\n  3063 x b\n  13 x c\n  102 x d\n"
+        compare.check_trace(1, trace, "1.2.4", False, False, "secure")
+        for a, b in (("system reset, reason 0x547", "running"), ("as signed: boot: running", "as signed: boot: reset"),
+                     ("0xb004015e", "0xb004015f"), ("open 190", "open 192"), ("open ee", "open c9"),
+                     ("CSU_PM altered", "BL2 altered"), ("  16 x a", "  17 x a"), ("DIFF ", "ok   ")):
+            with self.subTest(change=a), self.assertRaises(ValueError):
+                compare.check_trace(1, trace.replace(a, b, 1), "1.2.4", False, False, "secure")
+        for status, inline in ((0, False), (1, True)):
+            with self.assertRaises(ValueError):
+                compare.check_trace(status, trace, "1.2.4", False, inline, "secure")
+
     def test_only_reviewed_builds_reach_the_package_reader(self):
         data = b"unreviewed"
         with patch.object(se, "git_bytes") as read:

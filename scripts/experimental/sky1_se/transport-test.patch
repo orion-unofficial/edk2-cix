@@ -1,0 +1,293 @@
+diff --git a/emu/src/se/mod.rs b/emu/src/se/mod.rs
+index 3f824a4ed87598d0e8ce2748edf4320f3f741a7c..2d8446294f08136d0b1dcad946763535ec059584 100644
+--- a/emu/src/se/mod.rs
++++ b/emu/src/se/mod.rs
+@@ -73,7 +73,7 @@ fn run(args: &[String]) -> Result<i32, String> {
+ 
+ fn test(args: &[String]) -> Result<i32, String> {
+     let a = Args::parse(args, &["--cix", "--life-cycle", "--count", "--ddr-feature", "--dump", "--only", "--cov", "--uart"])?;
+-    a.check(&["--orion-prime", "--pyref", "--services", "--suspend", "--keys", "--ddr", "--secure", "-v", "--audit", "--full", "--inputs", "--failures", "--paths", "--crash", "--ddr-suite", "--eye"])?;
++    a.check(&["--orion-prime", "--orion-policy", "--pyref", "--services", "--suspend", "--keys", "--ddr", "--secure", "-v", "--audit", "--full", "--inputs", "--failures", "--paths", "--crash", "--ddr-suite", "--eye"])?;
+     if a.pos.len() != 2 {
+         return Err("usage: sky1emu se-test OPEN_se_fw.elf FLASH.bin [--cix CIX_se_fw.elf] [options]".into());
+     }
+diff --git a/emu/src/se/soc.rs b/emu/src/se/soc.rs
+index f5ec9fccfa4494b274354d8fa724534a00c05ab4..d559a460022abda4a22da8b8ed0c97620602bf1a 100644
+--- a/emu/src/se/soc.rs
++++ b/emu/src/se/soc.rs
+@@ -43,6 +43,7 @@ pub struct SkySoc {
+     qspi_fifo: VecDeque<u8>,
+     qspi_started: bool,
+     qspi_wel: bool,
++    pub non_read: bool,
+     qspi_wbuf: Vec<u8>,
+     /// instruction, address, data bytes
+     qspi_cmd: Option<(u8, u32, u32)>,
+@@ -221,6 +222,7 @@ impl SkySoc {
+             qspi_fifo: VecDeque::new(),
+             qspi_started: false,
+             qspi_wel: false,
++            non_read: false,
+             qspi_wbuf: Vec::new(),
+             qspi_cmd: None,
+             pm_magic: VecDeque::new(),
+@@ -289,6 +291,7 @@ impl SkySoc {
+         let n = mem.read32(QSPI + 0x20).wrapping_add(1) as usize;
+         let inst = (ccr & 0xff) as u8;
+         let data_mode = ccr >> 18 & 3;
++        self.non_read |= !matches!(inst, 0x03 | 0x13 | 0x0b | 0x3b | 0x3c | 0x6b | 0x6c | 0x9f | 0x05);
+         self.qspi_started = true;
+         self.qspi_fifo.clear();
+         self.qspi_cmd = Some((inst, addr as u32, if data_mode != 0 { n as u32 } else { 0 }));
+@@ -851,6 +854,7 @@ pub struct DdrFault {
+     pub prime_delay: [u32; 4],
+     pub prime_stuck_ack: u32,
+     pub prime_control: u32,
++    pub prime_mask: u32,
+     pub prime_correcting: u32,
+ }
+ 
+@@ -949,6 +953,7 @@ impl DdrModel {
+             return Some(self.status[ch][((off - STATUS) / 4) as usize]);
+         }
+         match off {
++            0x3e4 if self.fault.prime_mask & (1 << ch) != 0 => Some(1),
+             0x410 if self.fault.prime_control & (1 << ch) != 0 => Some(word & !(3 << 24)),
+             0x2f8 => Some((word & !0x7f00) | self.lp_state[ch] << 8), // CTL_190 LP_STATE
+             0x3cc => Some((word & !0x100) | if self.bist_pass[ch] && !self.fault.bist_fail && self.fault.prime_fail & (1 << ch) == 0 { 0x100 } else { 0 }),
+diff --git a/emu/src/se/test.rs b/emu/src/se/test.rs
+index be41a43e0d4cf572d47bc70ab9d9aa5268a5e54f..81d409503b540eda942abdfec9443b58b78bd6b1 100644
+--- a/emu/src/se/test.rs
++++ b/emu/src/se/test.rs
+@@ -79,7 +79,7 @@ const MEMCFG_PAST: &str = "an erased memory configuration (255 blocks, none the
+ 
+ const SECTOR_BUFFER: &str = "after DRAM training CIX's firmware writes the memory configuration back using the boot ROM's \
+     copy of the bootloader1 header in SRAM as its sector buffer (drv_memcfg_flash_write), so it has to read the header \
+-    from the flash again before it loads BL2; ours has a buffer of its own. The flash ends up the same";
++    from the flash again before it loads BL2. Orion keeps detection in RAM and does not issue a flash write";
+ const DDR_REPORT: &str = "CIX's DDR driver reads registers back for its training report; ours has no report";
+ 
+ const DENSITY_PAST: &str = "a density code no LPDDR5 part has (mode register 8 all ones): CIX's driver reads its \
+@@ -418,6 +418,9 @@ pub fn services(q: &mut Pair) {
+ }
+ 
+ pub fn main(a: &Args, open_elf: &str, cix_elf: &str, flash: &[u8]) -> Result<i32, String> {
++    if a.flag("--orion-policy") {
++        return orion_policy(open_elf, flash);
++    }
+     if a.flag("--orion-prime") {
+         return orion_prime(open_elf, flash);
+     }
+@@ -1197,7 +1200,7 @@ pub fn ddr(im: &Images, base: &Config, verbose: bool, eye: bool) -> Result<Vec<(
+ fn orion_prime(elf: &str, flash: &[u8]) -> Result<i32, String> {
+     let mut cfg = Config::new(flash);
+     cfg.ddr = true;
+-    cfg.features = parse_features(&["IEcc=1".into(), "MbistEn=1".into()])?;
++    cfg.features = parse_features(&["MbistEn=1".into()])?;
+     let mut before = Sim::new(elf, false, &cfg, &[])?;
+     let enter = before.cpu.addr("OrionPrimeMemory");
+     before.cpu.set_stop(enter, "prime");
+@@ -1212,29 +1215,37 @@ fn orion_prime(elf: &str, flash: &[u8]) -> Result<i32, String> {
+     before.cpu.set_stop(fatal, "halt");
+     before.cpu.set_stop(idle, "idle");
+ 
+-    for case in ["good", "stale", "fail", "timeout", "mixed", "boundary", "ack", "mode", "reentry"] {
++    let init = before.cpu.mem.read32(before.cpu.addr("gMemInitPtr"));
++    let budget = 500 + 1000 * (1u32 << before.cpu.r[1].saturating_sub(30));
++    for case in ["good", "stale", "fail", "timeout", "mixed", "boundary", "ack", "mode", "reentry",
++                 "capacity", "geometry", "channels", "bad-mask", "ecc-before-ack"] {
+         let mut s = before.clone();
+         let d = s.cpu.bus.ddr.as_mut().unwrap();
+         match case {
+             "stale" => d.set_status_quiet(1, 0x598, 1),
+             "fail" => d.fault.prime_fail = 0xa,
+-            "timeout" => d.fault.prime_delay[0] = 50001,
++            "timeout" => d.fault.prime_delay[0] = budget + 1,
+             "mixed" => {
+-                d.fault.prime_delay[0] = 50001;
++                d.fault.prime_delay[0] = budget + 1;
+                 d.fault.prime_delay[2] = 4;
+                 d.fault.prime_fail = 8;
+             }
+-            "boundary" => d.fault.prime_delay = [50000, 1, 0, 0],
++            "boundary" => d.fault.prime_delay = [budget, 1, 0, 0],
+             "ack" => d.fault.prime_stuck_ack = 4,
+             "mode" => d.fault.prime_control = 8,
+             "reentry" => s.cpu.mem.write(record + 8, 4, 3),
++            "capacity" => s.cpu.mem.write(init + 0x105c, 4, 1024),
++            "geometry" => s.cpu.r[0] += 4096,
++            "channels" => s.cpu.mem.write(init + 2, 1, 7),
++            "bad-mask" => d.fault.prime_mask = 1,
++            "ecc-before-ack" => d.set_status_quiet(2, 0x580, 4),
+             _ => (),
+         }
+         // A fatal record must survive the normal error-only UART policy.
+         if case != "good" && case != "boundary" {
+             s.cpu.mem.write(0xb0030208, 4, 1);
+         }
+-        let stop = s.run_to(30 * SEC);
++        let stop = s.run_to(s.time() + 60 * SEC);
+         let ok = matches!(case, "good" | "boundary");
+         let target = if ok { "idle" } else { "halt" };
+         if stop.as_deref() != Some(target) {
+@@ -1249,7 +1260,7 @@ fn orion_prime(elf: &str, flash: &[u8]) -> Result<i32, String> {
+         if corrected != if ok { 15 } else { 0 } || init != ok || data[2] != if ok { 3 } else { 4 } {
+             return Err(format!("{case}: CDOB={init}, mode3 writes={corrected:x}, record={data:x?}"));
+         }
+-        if case != "reentry" {
++        if !matches!(case, "reentry" | "capacity" | "geometry" | "channels") {
+             let expected = match case {
+                 "stale" => [0, 0, 0, 0, 0, 2],
+                 "fail" => [15, 15, 5, 0, 10, 0],
+@@ -1257,6 +1268,8 @@ fn orion_prime(elf: &str, flash: &[u8]) -> Result<i32, String> {
+                 "mixed" => [15, 14, 6, 1, 8, 0],
+                 "ack" => [15, 15, 15, 0, 4, 0],
+                 "mode" => [0, 0, 0, 0, 8, 0],
++                "bad-mask" => [0, 0, 0, 0, 1, 0],
++                "ecc-before-ack" => [15, 15, 11, 0, 4, 0],
+                 _ => [15, 15, 15, 0, 0, 0],
+             };
+             if data[..2] != [1, 136] || data[3] != 15 || data[8..14] != expected {
+@@ -1293,3 +1306,142 @@ fn orion_prime(elf: &str, flash: &[u8]) -> Result<i32, String> {
+     }
+     Ok(0)
+ }
++
++// A real register-mailbox IRQ from the simulated REE. No forced feature
++// hook: the two compiled policy binaries must initialise DRAM independently.
++fn orion_policy(elf: &str, flash: &[u8]) -> Result<i32, String> {
++    let mut cfg = Config::new(flash);
++    cfg.ddr = true;
++    let mut s = Sim::new(elf, false, &cfg, &[])?;
++    let idle = s.cpu.addr("service_idle_entry");
++    s.cpu.set_stop(idle, "idle");
++    if !s.run_to_stop("idle", 60 * SEC) || s.cpu.mem.read32(0x63c00000) != 0x424f4443 {
++        return Err("missing cold boot/CDOB".into());
++    }
++    s.cpu.del_stop(idle);
++    s.run_to(s.time() + 2 * MS);
++    let mem = &s.cpu.mem;
++    let modes: Vec<u32> = s.cpu.writes.iter().filter(|w|
++        (0..4).any(|ch| w.addr == 0x4c010410 + ch*0x20000))
++        .map(|w| w.value >> 24 & 3).filter(|v| *v != 0).collect();
++    let words = |base, indices: Vec<u32>| indices.iter().map(|i| format!("{:08x}", mem.read32(base + i*4))).collect::<Vec<_>>().join(" ");
++    println!("cdob={}", words(0x63c00000, (0..6).collect()));
++    for ch in 0..4 {
++        let off = ch * 0x20000;
++        let indices = (325..332).chain([347]).chain(555..571).collect();
++        println!("remap={ch} {:08x} {}", mem.read32(0x4c000300 + off), words(0x4c010000 + off, indices));
++    }
++    let msg = [28, 0x4f524543, 1, 0x00112233, 0x44556677, 0x8899aabb, 0xccddeeff];
++    let invalid = "c 4f524543 fffffffe";
++    for (channel, index, value) in [(2,0,28), (0,0,12), (0,0,27), (0,0,29), (0,0,32), (0,0,156), (0,2,2), (0,2,0)] {
++        let mut bad = msg;
++        bad[index] = value;
++        if s.request_raw(channel, &bad, 10 * MS) != invalid {
++            return Err(format!("accepted malformed request {bad:x?} on {channel}"));
++        }
++    }
++    for chan in [0,2] {
++        let read_mte = [12, 0x82000020, 0];
++        let current = s.request_raw(chan, &read_mte, 10 * MS);
++        if current != "9 82000020 0" {
++            return Err(format!("unexpected MTE setting: {current}"));
++        }
++        for op in [0x100, 0x101, 0x200] {
++            if s.request_raw(chan, &[12, 0x82000020, op], 10 * MS) != "c 82000020 fffffffe" ||
++                s.request_raw(chan, &read_mte, 10 * MS) != current {
++                return Err("MTE write accepted or state changed".into());
++            }
++        }
++        // Test both sides of the exact-size check after changing previous traffic.
++        for bytes in [8,12,16,20,24,27,29,32] {
++            let hash = [bytes, 0x8200000c, 0, 0x80000000, 0x100, 0, 0, 0];
++            if s.request_raw(chan, &hash, 10 * MS) != "c 8200000c fffffffd" {
++                return Err(format!("wrong hash request length accepted: {bytes}"));
++            }
++        }
++    }
++    let mut bad = msg;
++    bad[3..].fill(0);
++    if s.request_raw(0, &bad, 10 * MS) != invalid {
++        return Err("accepted zero nonce".into());
++    }
++    let snapshot = |s: &mut Sim, n: u32| -> Result<Vec<u32>, String> {
++        let mut req = msg;
++        req[3] = n;
++        s.mark();
++        let answer = s.request_raw(0, &req, 10 * MS);
++        if s.cpu.writes.iter().any(|w| (0x4c010000..0x4c090000).contains(&w.addr)) ||
++            s.cpu.read_order.iter().any(|a| (0x4c010000..0x4c090000).contains(a)) {
++            return Err("query touched a DDR controller".into());
++        }
++        let words: Vec<u32> = answer.split_whitespace()
++            .map(|x| u32::from_str_radix(x,16).map_err(|_| answer.clone())).collect::<Result<_,_>>()?;
++        if words.len() != 31 || words[..3] != [124,req[1],0x0143454f] ||
++            words[3..7] != req[3..] || words[11..15] == [0;4] ||
++            words[15] & 15 != 15 || words[17] != s.cpu.mem.read32(0x63c0000c) {
++            return Err(format!("invalid response {words:x?}"));
++        }
++        println!("snapshot={}", words.iter().flat_map(|x| x.to_le_bytes())
++                 .map(|b| format!("{b:02x}")).collect::<String>());
++        Ok(words)
++    };
++    let first = snapshot(&mut s, msg[3])?;
++    if first[19..] != [0;12] { return Err(format!("unexpected IRQ records {first:x?}")); }
++    let inline = first[15] & 64 != 0;
++    if inline != modes.contains(&3) || (!inline && !modes.is_empty()) {
++        return Err(format!("policy disagrees with controller writes: {modes:?}"));
++    }
++    if inline {
++        if first[15] & 128 == 0 || first[16] != 0x20000000 || first[18] != 0x0f000fff {
++            return Err(format!("missing priming evidence {first:x?}"));
++        }
++    } else if first[15] & !63 != 0 || first[16] != 0 || first[18] != 0 {
++        return Err(format!("disabled policy with priming {first:x?}"));
++    }
++    for status in [1, 4, 0x200, 0x1000] {
++        s.cpu.bus.ddr.as_mut().unwrap().set_status_quiet(1, 0x580, status);
++        s.cpu.pend(16 + DDR_IRQ[1]);
++        s.run_to(s.time() + 2 * MS);
++    }
++    let after = snapshot(&mut s, 0xdeadbeef)?;
++    if first[7..19] != after[7..19] || after[22..25] != [0x1205, 0x1000, 4] {
++        return Err(format!("incorrect event aggregation {after:x?}"));
++    }
++    let mut stale = s.clone();
++    stale.cpu.bus.ddr.as_mut().unwrap().set_status_quiet(1, 0x580, 0x80000000);
++    stale.cpu.pend(16 + DDR_IRQ[1]);
++    stale.run_to(stale.time() + 2 * MS);
++    if stale.request_raw(0, &msg, 10 * MS) != invalid {
++        return Err("unexpected ECC flags accepted".into());
++    }
++    let mut reset = s.clone();
++    reset.cpu.reset(SRAM);
++    // The primitive resets the CPU only. Exercise the real reset code on
++    // dirty SRAM and stop at main, before peripherals would need reset.
++    let start = reset.cpu.addr("main");
++    reset.cpu.set_stop(start, "reset");
++    if !reset.run_to_stop("reset", reset.time() + 4 * SEC) {
++        return Err(format!("reset failed before main: {}",reset.state()));
++    }
++    if reset.cpu.mem.read32(reset.cpu.addr("OrionPrime") + 8) != 0 ||
++        reset.cpu.mem.read32(reset.cpu.addr("OrionEccIrq") + 12) != 0 {
++        return Err("evidence survived Reset_Handler".into());
++    }
++    let mut lost = s.clone();
++    lost.request_raw(0, &[8, 0x82000011], 10 * MS);
++    if lost.request_raw(0, &msg, 10 * MS) != invalid {
++        return Err("snapshot after IRQ handoff".into());
++    }
++    // Exactly the sleep/wake sequence used by the upstream differential runner.
++    let mut q = Pair::new(s.clone(), s);
++    suspend(&mut q, "snapshot", Some(0xaabb), 1);
++    if !q.b.cpu.bus.t.log.iter().any(|(_, e)| e.starts_with("SE to PM, handshake")) ||
++        q.b.request_raw(0, &msg, 10 * MS) != invalid {
++        return Err("snapshot survived suspend or resume failed".into());
++    }
++    if q.b.cpu.bus.non_read || q.b.cpu.bus.flash.as_slice() != flash {
++        return Err("trial SE attempted persistent write".into());
++    }
++    println!("ok policy={} mailbox, IRQ and suspend invalidation", inline as u8);
++    Ok(0)
++}

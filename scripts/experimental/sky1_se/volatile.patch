@@ -1,0 +1,166 @@
+diff --git a/firmware/se/ddr/Cdcb.c b/firmware/se/ddr/Cdcb.c
+index b57271bbc02ee6388217b2a3a2e7c3a3c8502c36..b076d173293eb836e9ad6e19ddaa4f02a014db09 100644
+--- a/firmware/se/ddr/Cdcb.c
++++ b/firmware/se/ddr/Cdcb.c
+@@ -27,12 +27,8 @@ static MEM_CONFIG_BLOCK_TABLE_ENTRY *mCdcbBlockEntry;
+ static uint8_t mCdcbBlockCount;
+ static uint16_t mBoardMask;
+ 
+-/*
+- * CdcbUpdateBlockBuf: recompute a block's checksum and write the block back
+- * to flash.  CIX passes the new checksum byte, not the block size, as the
+- * length to write (so between 0 and 255 bytes of the block get written);
+- * kept as it is.
+- */
++/* Update the in-memory checksum only. Probing DRAM and the board
++ * straps must never erase or reprogram the installed configuration. */
+ void CdcbUpdateBlockBuf(void *buf)
+ {
+ 	MEM_CONFIG_BLOCK_HEADER *Header = buf;
+@@ -44,7 +40,6 @@ void CdcbUpdateBlockBuf(void *buf)
+ 		checksum += p[i];
+ 	checksum = ~checksum;
+ 	Header->BlockChecksum = checksum;
+-	set_memcfg_img(buf, p - mCdcbBuf, checksum);
+ }
+ 
+ /* CdcbDeallocateBuffer: free the image.  CIX leaves the quick
+@@ -232,11 +227,9 @@ uint32_t CdcbDriverInit(void)
+ 					  "update board ID.\n");
+ 				QuickConfig->BoardIdChanged = BoardId;
+ 				BoardId = QuickConfig->BoardId;
+-				set_memcfg_img(mCdcbBuf, 0, sizeof(MEM_QUICK_CONFIG));
+ 			}
+ 		} else {
+ 			QuickConfig->BoardId = BoardId;
+-			set_memcfg_img(mCdcbBuf, 0, sizeof(MEM_QUICK_CONFIG));
+ 		}
+ 	} else if (QuickConfig->BoardIdGettingMethod == 2) {
+ 		BoardId = QuickConfig->BoardId | QuickConfig->BoardRevId << 8;
+diff --git a/firmware/se/ddr/mem_types.h b/firmware/se/ddr/mem_types.h
+index 430dc9c06f4966167f4568bac993e5aaa6d87741..958427040debec0566bafe59136add30b2d72981 100644
+--- a/firmware/se/ddr/mem_types.h
++++ b/firmware/se/ddr/mem_types.h
+@@ -5464,7 +5464,7 @@ void MemPhyLEccCfg(void);	/* MemPhyInit.c */
+ void MemPiDataArrayCfg(void);	/* MemPiDataArray.c */
+ void MemGetPiDataArray3Settings(uint8_t DdrType, uint8_t Channel, uint8_t Rank, uint8_t Device, uint8_t fsp, uint32_t *Array);	/* MemPiDataArray.c */
+ void MemGetPiDataArray0Settings(uint8_t DdrType, uint8_t Channel, uint32_t *Array);	/* MemPiDataArray.c */
+-void set_memcfg_img(uint8_t *img, uint32_t offset, uint32_t len);	/* syscall_se.c */
++
+ uint8_t get_soc_gpio(uint8_t GpioIndex);	/* syscall_se.c */
+ void sys_register_ddrc_irq(uint8_t chmsk, void *irq_handler);	/* syscall_se.c */
+ void disable_ddr_init_monitor(uint8_t ch);	/* syscall_se.c */
+diff --git a/firmware/se/ddr/syscall_se.c b/firmware/se/ddr/syscall_se.c
+index 624beb29e1ca20025f0e108a7b8b57f9f5add86b..31ba53f1b6f2b5fd6377de57b2ca1391f30bcdb3 100644
+--- a/firmware/se/ddr/syscall_se.c
++++ b/firmware/se/ddr/syscall_se.c
+@@ -158,12 +158,3 @@ uint8_t get_soc_gpio(uint8_t GpioIndex)
+ 	drv_gpio_get_value(GpioIndex, &val);
+ 	return val & 1;
+ }
+-
+-/* set_memcfg_img: write len bytes at offset of the memory configuration image */
+-void set_memcfg_img(uint8_t *img, uint32_t offset, uint32_t len)
+-{
+-	firmware_entry sub_img_info;
+-
+-	hal_stor_get_firmware_entry(MEMORY_CONFIG_IMG_DATA_TYPE, &sub_img_info);
+-	drv_memcfg_flash_write(sub_img_info.img_addr + offset, img, len);
+-}
+diff --git a/firmware/se/driver/qspi.c b/firmware/se/driver/qspi.c
+index e2e403f2b595c51de97041b8404eb012912c2773..5264dd322fb5c950db48e0d16e203fa2a44028b9 100644
+--- a/firmware/se/driver/qspi.c
++++ b/firmware/se/driver/qspi.c
+@@ -170,38 +170,13 @@ static uint32_t __drv_qspi_flash_read1(drv_qspi_t *q, uint32_t addr, uint8_t *da
+ /* A command that writes (opcode, address, then len bytes) */
+ static uint32_t qspi_write(drv_qspi_t *q, uint32_t addr, const uint8_t *data, uint32_t len)
+ {
+-	drv_qspi_t cmd = *q;
+-	uint32_t idle = 0;
+-
+-	qspi_get_parameters(q, len);
+-	REG32(QSPI_CCR) = ccr(&cmd) | (uint32_t)cmd.bit_30 << 30;
+-	REG32(QSPI_ABR) = 0;
+-	REG32(QSPI_AR) = addr;
+-	REG32(QSPI_DLR) = cmd.data_mode && len ? len - 1 : 0;
+-	if ((REG32(QSPI_SR) & 3) == SR_OWNER_AP)
+-		return 0x9903;
+-	qspi_start(q);
+-	if (wait_sr(SR_BUSY))
+-		return 0x9902;
+-	if (data == NULL || len == 0)
+-		return 0;
+-	if (q->data_size != 0)
+-		return 0x9903;
+-	while (len && idle < 1000) {
+-		if (SR_FIFO(REG32(QSPI_SR)) == 1) {
+-			idle++;
+-			continue;
+-		}
+-		REG32(QSPI_DR) = *data++;
+-		len--;
+-		idle = 0;
+-	}
+-	if (idle)
+-		return 0x9902;
+-	if (wait_sr(SR_DONE))
+-		return 0x9902;
+-	qspi_clear_tcf();
+-	return 0;
++	/* The SE trial is read-only, including fallback and special
++	 * flash initialisation paths. Do not even send Write Enable. */
++	(void)q;
++	(void)addr;
++	(void)data;
++	(void)len;
++	return 0x9903;
+ }
+ 
+ /*
+@@ -253,7 +228,11 @@ static uint32_t qspi_flash_full_read(drv_qspi_t *q, uint32_t addr, uint8_t *data
+ 
+ uint32_t drv_qspi_flash_read(qspi_cmd_t cmd, uint32_t addr, void *data, uint32_t len)
+ {
+-	drv_qspi_t *q = &qspi_cmd_list[cmd];
++	drv_qspi_t *q;
++
++	if ((unsigned)cmd > CMD_JEDEC_ID && (unsigned)cmd != CMD_RDSR)
++		return 0x9903;
++	q = &qspi_cmd_list[cmd];
+ 
+ 	if ((REG32(QSPI_SR) & 3) == SR_OWNER_AP || len == 0)
+ 		return 0x9903;
+diff --git a/firmware/se/service/runtime.c b/firmware/se/service/runtime.c
+index 7d0412aa28adaca60ccbe673a22682889911eb9e..05e8b938179766727a5d9c088713eb3307822a2b 100644
+--- a/firmware/se/service/runtime.c
++++ b/firmware/se/service/runtime.c
+@@ -311,22 +311,20 @@ static void ddr_irq_disable_handler(void *param, uint32_t plen, void *resp, uint
+ 	core_irq_unregister(IRQn_Ddrc3);
+ }
+ 
+-/* { value, op }: op 0 reads the MTE setting, op 1 stores value in the SE config */
++/* The read-only trial refuses MTE changes before changing RAM or
++ * flash ownership. Reject malformed and unsupported commands. */
+ static void mte_config_handler(void *param, uint32_t plen, void *resp, uint32_t *rlen)
+ {
+ 	const uint8_t *p = param;
+ 
+-	if (p == NULL || resp == NULL) {
+-		hal_printf_level(LOG_ERR, "ERR %s, %d\n", __func__, __LINE__);
++	if (resp == NULL || rlen == NULL)
+ 		return;
+-	}
+-	if (p[1] == 0) {
++	if (p && plen >= 2 && plen <= 119 && p[1] == 0) {
+ 		*(uint8_t *)resp = hal_secfg_get_mte_config();
+ 		*rlen = 1;
+-	} else if (p[1] == 1) {
+-		hal_stor_qspi_user_switch(QSPI_USER_SE);
+-		hal_secfg_set_mte_config(p[0]);
+-		hal_stor_qspi_user_switch(QSPI_USER_AP);
++	} else {
++		*(uint32_t *)resp = 0xfffffffe;
++		*rlen = 4;
+ 	}
+ }
+ 

@@ -36,7 +36,13 @@ REFERENCES = {
     "1.3.3": ("eabfdc1fb809457ca59384b03360896e46e3b1f0",
               "fcddd093649e243b16e0b9f92ec3bec7e68e03fe78fed2c594952f0eefd72f15", 0x51920),
 }
+POLICIES = (
+    ("b36aa9542c524728640da658e7f918e9", "ddcc18e490a10a0c6992ed2ca458bfdfc7277773c45d9ba792adeab607dc7a7f"),
+    ("641a01a0bff53c9083bf47dddd9da441", "6d718b0a6820f7ffb031c9ac060143bb67f3ced5b1cc2c628da69e9852acb255"),
+)
 SE_BUILDS = {
+    POLICIES[0][1]: "control-disabled",
+    POLICIES[1][1]: "inline-experimental",
     "08058b51f0424f44a3193dcf783de99151873cfecc3538d3c9674573a4b67f63": "reference",
     "9c011e38c4eb8cea8a2881aa757534ae1f5a14d7657b9ec00aee3a5a81edc61f": "priming-interlock",
 }
