@@ -83,3 +83,17 @@ at `0xffff` and adds a global translation. Neither successful simulated
 access nor observing assigned BARs proves real I/O transactions. A
 documented endpoint operation with independently verifiable results,
 bridge and endpoint decode, reset behavior and OS handoff remain open.
+
+## RTL8126 preboot check
+
+On Linux with Python and Unicorn 2.1.4, run
+`python3 scripts/experimental/sky1_pcie/probe_undi.py RtkUndiDxe.efi`.
+Use the unmodified file from
+`src/edk2-platforms/Platform/Radxa/Drivers/RTL8126/AArch64` on either
+current Radxa source line. The probe runs the pinned Supported and Start
+callbacks with synthetic PCI3/4 configuration and UEFI services. It stops
+at the first device request. The driver tolerates refusal of port decode
+and requests a BAR2 read with memory and bus mastering enabled. If bus
+mastering disappears after enable, Start can return success after cleanup.
+Require actual SNP child discovery and a successful network boot on each
+tested interface before claiming PXE operation.
