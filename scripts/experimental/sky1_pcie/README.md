@@ -2,16 +2,18 @@
 
 Run `PYTHONPATH=scripts python3 -m unittest discover -s scripts/tests -p test_sky1_pcie_experimental.py`.
 The host test supplies retained Radxa 1.2.4 and 1.3.3 DXE records, EDK2
-202208 and 202611 headers and a fake CPU memory backend. No firmware target
-links this code. There is no controller register accessor.
+202208 and 202611 headers and instrumented controller, configuration
+and CPU memory backends. No firmware target links this code. There is no
+hardware backend or ACPI installation path.
 
 ## Geometry
 
 `PcieInitDxe.efi` contains four 48-byte records per port from offset
 `0xaf41`. Slots 0 and 1 describe configuration cycles, 2 and 3 describe
-low and high memory. The model checks their first seven words against
-`PlatformPcieLib.h` and the retained firmware encodings. It keeps both
-configuration slots unchanged. In particular, slot 2 describes 512 MiB on
+low and high memory. Each DXE writes and reads twelve words per slot.
+The planner checks the seven documented words against `PlatformPcieLib.h`
+and the retained encodings. The transaction requires the other five words
+to remain zero and leaves both configuration slots unchanged. In particular, slot 2 describes 512 MiB on
 x8. The alternative PRC0 ceiling of `0x6fffffff` has no counterpart in that
 recipe. The five aligned 16 GiB high matches fill
 `[0x800000000, 0x1c00000000)`. Beyond them, Sky1 `MemoryMap.h` places STM
@@ -23,8 +25,11 @@ The [Sky1 driver](https://github.com/torvalds/linux/blob/v7.2/drivers/pci/contro
 and [HPA outbound implementation](https://github.com/torvalds/linux/blob/v7.2/drivers/pci/controller/cadence/pcie-cadence-hpa.c)
 provide field and address references. The C experiment is independently
 implemented. A 5-bit index and 128-byte stride fit the register block.
-The implemented slot count and priority on overlapping matches are unknown.
-The planner therefore accepts an explicit mask of additional free slots,
+The [Radxa BSP](https://github.com/radxa/kernel/blob/77736302973085a9d0ffb397ec4ee4ef795160f4/drivers/pci/controller/cadence/pcie-cadence-ep.c#L666-L667)
+uses `CDNS_PCIE_MAX_OB` (15) as an endpoint default. The
+[host driver](https://github.com/radxa/kernel/blob/77736302973085a9d0ffb397ec4ee4ef795160f4/drivers/pci/controller/cadence/pcie-cadence-host.c#L555-L600)
+assigns slots by resource order. Neither establishes the implemented host
+count or overlap priority. The planner accepts an explicit mask of free slots,
 replaces one memory match and tiles the remaining memory exactly with
 aligned powers of two. It rejects insufficient capacity.
 
@@ -36,11 +41,37 @@ aligned powers of two. It rejects insufficient capacity.
 
 The 1 MiB step preserves bridge memory window granularity. A normal
 message consumer can reserve the first MiB and use a 128 KiB match,
-with I/O in the second MiB. Generic enumeration has no established need
-for that consumer. Preserving full low memory allows an aligned 512 MiB
+with I/O in the second MiB. The [BSP suspend path](https://github.com/radxa/kernel/blob/77736302973085a9d0ffb397ec4ee4ef795160f4/drivers/pci/controller/cadence/pci-sky1.c#L2485-L2574)
+sends PME Turn Off through that region and [restores host configuration](https://github.com/radxa/kernel/blob/77736302973085a9d0ffb397ec4ee4ef795160f4/drivers/pci/controller/cadence/pcie-cadence-host.c#L704-L731)
+after reset. Generic enumeration has no established need for that consumer. Preserving full low memory allows an aligned 512 MiB
 x8 BAR, at the cost of the largest aligned high BAR. High I/O still needs
 proof of type routing and a device memory mapping for the carved CPU
-range. The early Sky1 device map covers only addresses below 2 GiB.
+range. The early Sky1 device map covers only addresses below 2 GiB. In
+`PciHostBridgeDxe`, `AddIoSpace` registers a host I/O range. The separate
+memory path applies `EFI_MEMORY_UC` only to the remaining memory windows.
+
+## Transaction and recovery
+
+The retained port table at `0xae65` has a 44-byte stride. Both DXEs write
+`0x00344918` to port offset `0x4c14` and read it back (1.2.4 RVA `0x500c`,
+1.3.3 RVA `0x5030`). The value leaves bits 22 and 23 clear. These are the
+[HPA type 1 I/O window enable and width](https://github.com/torvalds/linux/blob/v7.2/drivers/pci/controller/cadence/pcie-cadence-hpa-regs.h#L57-L74).
+Actual writability after vendor initialization is unresolved.
+
+`Sky1ConfigureRoot` requires a complete slot bitmap and independent evidence
+for the precise route and its rollback. Under exclusive, quiesced ownership
+it shrinks one existing match before adding slots, preserves unrelated fields
+and updates the bridge capability last. The backend drains each write before
+readback. Only a full image match allows `Sky1PrepareRoot` to update a private
+UEFI template. Installed resources remain outside the experiment.
+
+`Sky1RootTransfer` and `Sky1DescribeRoot` recheck the generation, link,
+controller image, type 1 window, command bits and assigned direct endpoint BAR.
+Only the latter requests authorization to describe the root to an OS.
+`Sky1IoProducer` and `Sky1PortTransfer` are lower-level snapshot tests.
+The harness drops and fails each forward write independently. Fallback after
+mutation requires verified restoration. An undrained write, ownership loss
+or failed recovery leaves the transaction unusable.
 
 ## Integration boundary
 
@@ -55,11 +86,10 @@ A companion can signal a completion protocol required by the host
 bridge dependency expression, preserving its existing CPU dependencies.
 This orders dispatch only. Check each linked port's actual route in
 `PciHostBridgeGetRootBridges` before GCD registration and enumeration.
-Each transition requires exclusive firmware ownership, confirmed slot
-availability and a safe rollback. The host snapshot models the expected
-result. Reset, resume or a controller ownership change invalidates it.
-After a partial transition, fallback requires verified restoration of
-the original route. Keep Cadence-owned boots independent.
+Reset, resume or handoff invalidates the generation. A real backend still
+needs evidence of slot availability, zero-state semantics, fabric decoding,
+safe traffic exclusion and reset ownership. Keep Cadence-owned boots
+independent.
 
 Use 64 KiB translated to PCI zero for the 16-bit case. CIX groups both
 BAR widths as Io16. The 1 MiB translated and identity cases require
