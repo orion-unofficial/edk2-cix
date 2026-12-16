@@ -78,6 +78,46 @@ initialisation reverses enrolment or deletion and the corresponding
 verification decision. The source NOR readback check catches that drop.
 Reproducing the defect does not qualify vendor durability.
 
+## Rehearse a controlled O6 trial
+
+Use a private, decrypted [signed source-service bundle](https://github.com/orion-unofficial/edk2-cix/actions/runs/49670722027)
+with `binding.json`, `dedicated.fd` and `cix_flash_all.bin`. The rehearsal
+checks the two previously verified 202611 O6 image identities. Use the
+Linux dependencies above with the Unicorn 2.1.4 wheel pinned in
+`supported-firmware.yaml`. Debian arm64 2.1.1 crashed in `emu_start`.
+
+```sh
+mkdir "$OPTEE_DIR"
+git archive b4cbc14151695885d190d1dae2aba87c527de697 core | tar -x -C "$OPTEE_DIR"
+python3 scripts/ci/rehearse_stmm_trial.py --source "$OPTEE_DIR" --bundle "$BUNDLE"
+```
+
+The rehearsal uses synthetic NOR, disposable keys and six initialisations.
+It verifies the same four image classes before and after revocation. All
+sample images are data. No key, signed update or bootable output is saved.
+
+For a separately approved physical trial use a consenting tester with
+independent recovery, a verified full backup, isolated storage, continuous
+UART logging and a disposable variable store. Bind the readback to the
+reviewed image and record the running firmware, boot identity, FF-A
+initialisation and variable service responses. Keep unrelated experimental
+components out. Stop on any unexpected status, reset or readback.
+
+1. Confirm Setup Mode and empty test key databases. Check a unique nonvolatile
+   test variable through creation, replacement and deletion. Compare status,
+   attributes and bytes immediately and after each cold start.
+2. Establish the disposable KEK and db with a trusted recovery and test
+   application before enrolling the test PK. Verify PK, SetupMode,
+   SecureBoot and the boot-services-only preference independently. Confirm
+   trusted image acceptance and rejection of unrelated and unsigned images.
+3. Rotate KEK under PK. Reject replay, the retired KEK and a tampered update
+   without changing policy. Accept the new KEK's dbx update and reject its
+   replay. Verify denial of the previously trusted revoked sample while
+   the independent test signer remains trusted. Check immediate and cold
+   results again after authenticated PK deletion.
+4. Restore and verify the original image, variables and boot policy.
+   Power interruption and physical NOR faults require separate approval.
+
 ## Historical inputs
 
 Reserve `stmm-release-matched.yaml` for release-native inputs pinned in
