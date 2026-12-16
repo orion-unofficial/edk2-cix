@@ -78,6 +78,8 @@ def shell_cases(repo: Path) -> list[Case]:
         Case("scripts/ensure_iasl.sh --help", ("bash", "scripts/ensure_iasl.sh", "--help"), repo),
         Case("scripts/ci/ensure_replay_buildbox_image.sh --help", ("bash", "scripts/ci/ensure_replay_buildbox_image.sh", "--help"), repo),
         Case("scripts/require_host_tools.sh usage", ("bash", "scripts/require_host_tools.sh"), repo),
+        Case("scripts/experimental/sky1_se/build.sh usage",
+             ("bash", "scripts/experimental/sky1_se/build.sh"), repo),
         Case("scripts/with_repo_lock.sh usage", ("bash", "scripts/with_repo_lock.sh"), repo),
         Case("scripts/run_in_buildbox.sh missing workspace", (
             "env", "-u", "EDK2_CIX_FIRMWARE_ROOT", "bash", "scripts/run_in_buildbox.sh"), repo),

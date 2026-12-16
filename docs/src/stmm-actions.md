@@ -36,10 +36,9 @@ python3 scripts/ci/qualify_stmm_lifecycle.py --source "$OPTEE_DIR" --fd BL32_AP_
 This exercises host-compiled OP-TEE session functions and the AArch64
 FD with modelled loading, transitions and NOR. Check communication
 after close and reopen separately from persistence across a cold start.
-Ordinary close can leave the partition alive. Run authenticated PK
-enrolment, deletion, replay and tamper checks separately. Neither this
-harness nor reaching the BL32 entry proves linked initialisation or
-variable service operation.
+Ordinary close can leave the partition alive. Neither this harness nor
+reaching the BL32 entry proves linked BL32 initialisation or variable
+service operation through the complete secure stack.
 
 With the source NOR service, append `--program-errors` to exercise each
 ignored program in a small variable update. The test checks the command
@@ -47,6 +46,37 @@ prefix against a successful update and reopens the store from cold.
 If retiring the old header fails after the replacement is committed,
 `EFI_DEVICE_ERROR` can accompany a durable new value. Verify the stored
 value before considering a retry.
+
+Run separately with `--pk-errors`, OpenSSL and `efitools` for authenticated
+test PK enrolment and deletion on an empty modelled store. The test uses
+disposable keys and checks each ignored program, immediate and cold
+readback, and rejection of replay, tampering and a different signer.
+
+The maintained EDK2 202611 `AuthVariableLib` matches upstream. During
+boot services, `ProcessVarWithPk` commits PK before `UpdatePlatformMode`
+updates the mode and saves the separate `SecureBootEnable` preference.
+That last failure propagates even when PK has persisted. [UEFI 2.11
+§8.2](https://uefi.org/specs/UEFI/2.11/08_Services_Runtime_Services.html)
+requires complete, durable variable updates on success and specifies no
+rollback across variables. Check PK and [effective mode](https://uefi.org/specs/UEFI/2.11/32_Secure_Boot_and_Driver_Signing.html)
+before retrying. Cold initialisation restores a missing preference to 1
+with PK present. After PK deletion a stale 1 leaves `SetupMode=1` and
+`SecureBoot=0`.
+
+Append `--verify-images cix_flash_all.bin` with `sbsigntool` and the
+reviewed O6 202611 1.2.4 or 1.3.3 DXE payload. The test executes packaged
+`Security2.FileAuthentication` after simulated EndOfDxe on fixed media,
+using immediate and cold FD readbacks of `SecureBoot`, `db` and `dbx`.
+It checks a trusted signer, an unrelated signer, a trusted signer before
+and after revocation, and an unsigned PE. The samples never execute.
+
+Add `--vendor-control-fd VENDOR.fd` to compare the pinned 1.3.3 FF-A 1.0
+partition on fault-free changes and cold starts from source-service stores.
+Two separate negative controls reproduce a **known vendor failure**.
+Ignoring just the PK state-byte program yields `EFI_SUCCESS` yet cold
+initialisation reverses enrolment or deletion and the corresponding
+verification decision. The source NOR readback check catches that drop.
+Reproducing the defect does not qualify vendor durability.
 
 ## Historical inputs
 

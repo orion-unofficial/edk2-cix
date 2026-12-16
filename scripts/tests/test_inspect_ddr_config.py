@@ -8,6 +8,7 @@ from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from diagnostics import inspect_ddr_config as ddr
 from reconstruction_common import ReconstructionError
@@ -167,6 +168,37 @@ class DecoderTests(unittest.TestCase):
         self.assertEqual(torn["event"], "unparsed")
         self.assertEqual(ddr.se_uart_events(prefix)["events"], [])
 
+    def test_se_uart_check_is_only_a_stop_signal(self):
+        begin = b"[SE_FW]# drv_ddr_init start\r\n"
+        end = b"[SE_FW]# drv_ddr_init end\r\n"
+        boot = b"[SE_FW]# drv_soc_init_pre start\r\n"
+        ap = b"[00.077] [UEFI] E006 PrePiStart\r\n"
+        # Optional MBIST logging has a separate caller from Inline priming.
+        clean = boot + begin + b"\tBIST test mode 4 pass!\r\n" + end
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "uart.bin"
+            for stream in (clean, clean + ap, b"", ap, begin, end, end + begin, begin + end.rstrip(),
+                           clean + clean, clean + begin[:-7], boot + clean, begin + boot + end, begin + ap + end,
+                           clean + ap + ap, begin + b"ERROR: PI initialization failed\n" + end,
+                           clean + b"Channel 1 bist timeout\r\n", clean + b"\t\tCH0 Training Failed\n",
+                           clean + b"Retrain triggered due to Training failed...\n",
+                           clean + b"\t\tTraining timeout PLL switch\n", clean + b"CH3 DDRC IRQ IECC_",
+                           clean + b"\tERROR: DDRC BIST failed on ChMsk 0x2, mode = 4\n",
+                           clean + b"\tERROR: PI BIST failed on ChMsk 0x1, mode = 2\n",
+                           clean + b"\t\tDDR BIST failed @f1 chmsk 0xf\n",
+                           clean + b"CH2 DDRC IRQ ECC detected. st 0x40\n",
+                           clean + ap + b"\xffCH0 DDRC IRQ IECC_DBE detected. st 0x4\r\n"):
+                with self.subTest(stream=stream), redirect_stdout(io.StringIO()) as output:
+                    path.write_bytes(stream)
+                    stop = stream not in (clean, clean + ap)
+                    self.assertEqual(ddr.main(["--se-uart", str(path), "--check-se-uart"]), int(stop))
+                    report = json.loads(output.getvalue())["se_uart"]
+                    self.assertEqual(bool(report["stop_reasons"]), stop)
+                    self.assertEqual(report["priming_result"], "unknown")
+                    self.assertEqual(report["effective_protection"], "unknown")
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            ddr.main(["--check-se-uart", "--capacity-gib", "32"])
+
     def test_saved_ecc_causes_and_capture_banks(self):
         def row(offset, value, kind=1):
             return {"offset": offset, "type": kind, "value": value}
@@ -209,6 +241,113 @@ class DecoderTests(unittest.TestCase):
             ddr.parse_binary_snapshot(data[:-1])
         with self.assertRaisesRegex(ValueError, "trailing data"):
             ddr.parse_binary_snapshot(data + b"\0")
+
+    def test_same_boot_vendor_inline_evidence(self):
+        cfg = cdc_fixture()
+        cfg[0x70 + 0x2b] = 1
+        cfg[0x70 + 10] = (cfg[0x70 + 10] + 0xfe) & 0xff
+        cdob = struct.pack("<4sHHBBBBIIH2s", b"CDOB", 1, 0, 1, 0xf, 2, 5, 28672, 28672, 3200, b"\0\0")
+        bl1 = bytes(ddr.SE_WINDOW.stop)
+        label = {ddr.digest(bl1[ddr.SE_WINDOW]): "radxa-later"}
+        with TemporaryDirectory() as tmp, patch.dict(ddr.SE_GENERATIONS, label):
+            def assess(**records):
+                args = ["--same-boot", "--capacity-gib", "32"]
+                for option, value in records.items():
+                    path = Path(tmp) / option
+                    path.write_bytes(value)
+                    args.extend(["--" + option.replace("_", "-"), str(path)])
+                if "snapshot" in records:
+                    args.extend(["--snapshot-format", "binary", "--snapshot-controller-type", "0"])
+                with redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(ddr.main(args), 0)
+                state = json.loads(out.getvalue())["vendor_inline_ecc"]
+                self.assertEqual(state["effective_protection"], "unknown")
+                return state["state"]
+
+            records = dict(bl1=bl1, memory_config=cfg, cdob=cdob)
+            self.assertEqual(assess(**records), "requested")
+            records["snapshot"] = struct.pack("<I", 4) + b"".join(
+                struct.pack("<5I", 1, i, 0x410, 0, 3 << 24) for i in range(4))
+            self.assertEqual(assess(**records), "active-unverified")
+            begin = b"[SE_FW]# drv_ddr_init start\n"
+            end = b"[SE_FW]# drv_ddr_init end\n"
+            self.assertEqual(assess(**records, se_uart=(begin + end) * 2), "unknown")
+            self.assertEqual(assess(**records, se_uart=begin + b"Channel 2 bist timeout\n" + end),
+                             "failure-observed")
+            halt = b"IECC halt mask=f start=f done=b pass=b timeout=4 fail=0 stale=0\r\n"
+            self.assertEqual(assess(bl1=bl1, se_uart=begin + halt), "failure-observed")
+            with patch.object(ddr, "INTERLOCK_WINDOW", ddr.digest(bl1[ddr.SE_WINDOW])):
+                self.assertEqual(assess(bl1=bl1, se_uart=begin + halt), "positively-failed")
+                self.assertEqual(assess(bl1=bl1, se_uart=begin + halt[:-3]), "failure-observed")
+
+    def test_source_interlock_record(self):
+        report = {"bl1": {"se_window_sha256": ddr.INTERLOCK_WINDOW},
+                  "vendor_inline_ecc": {"state": "unknown"},
+                  "cdob": {"channel_mask": 15, "aggregate_ecc_type": 5, "total_mib": 28672}}
+        words = [1, 136, 3, 15, 0x20000000, 33, 28672, 0, 15, 15, 15, 0, 0, 0]
+        for value in [1, 0x1210101, 1 << 24, 0, 3 << 24]:
+            words += [value] * 4
+
+        def check(w, expected):
+            result = ddr.source_init(struct.pack("<34I", *w), report)
+            self.assertEqual(result["state"], expected)
+            self.assertEqual(result["effective_protection"], "unknown")
+
+        check(words, "active-verified")
+        for index in range(34):
+            bad = words.copy()
+            bad[index] ^= 8
+            if index < 2:
+                with self.assertRaises(ValueError):
+                    check(bad, "unknown")
+            elif index in (11, 12, 13):
+                check(bad, "positively-failed")
+            elif index not in range(14, 22):
+                check(bad, "unknown")
+        for index in range(14, 22):
+            bad = words.copy()
+            bad[index] = 0
+            check(bad, "unknown")
+        report["se_uart"] = {"stop_reasons": [{"reason": "bist_failure"}]}
+        check(words, "unknown")
+        report["bl1"] = {}
+        with self.assertRaises(ValueError):
+            check(words, "unknown")
+
+    def test_passive_geometry_and_mode_conflicts(self):
+        cfg = ddr.memory_config(cdc_fixture())
+        cfg["bset"]["overrides"]["MemIEcc"] = 1
+        mode = dict.fromkeys(range(4), 3)
+        record = dict(channel_mask=15, ranks=2, dram_type=1, aggregate_ecc_type=5,
+                      total_mib=28672, available_mib=27712, max_frequency_raw=3200)
+        report = dict(memory_config=cfg, bl1={"se_generation": "radxa-later"}, cdob=record,
+                      inline_ecc_evidence={"observed_modes": mode})
+
+        def state(expected, same=True, **changes):
+            result = ddr.vendor_inline_ecc({**report, **changes}, 32, same)
+            self.assertEqual(result["state"], expected)
+            self.assertEqual(result["effective_protection"], "unknown")
+            self.assertEqual(result["priming_result"], "unknown")
+
+        state("active-unverified")
+        state("unknown", same=False)
+        state("unknown", bl1={"se_generation": "unknown"})
+        state("unknown", inline_ecc_evidence={"observed_modes": {0: 3}})
+        state("inconsistent", setup_bset_differences={"MemIEcc": {}})
+        state("unknown", cdob={**record, "channel_mask": 12})
+        for change in ({"ranks": 1}, {"total_mib": 32768}, {"available_mib": 12}, {"aggregate_ecc_type": 3}):
+            state("inconsistent", cdob={**record, **change})
+        for value in (0, 1, 2):
+            state("inconsistent", inline_ecc_evidence={"observed_modes": {**mode, 1: value}})
+        state("failure-observed", candidate_ecc_status={0: {"raw": 4}})
+        state("unknown", candidate_ecc_status={0: {"raw": 0x80000000}})
+        cfg["bset"]["overrides"]["MemIEcc"] = 2
+        state("unknown")
+        cfg["bset"]["overrides"]["MemIEcc"] = 0xff
+        state("inconsistent")
+        mode.update(dict.fromkeys(range(4), 0))
+        record.update(aggregate_ecc_type=3, total_mib=32768, available_mib=32768)
+        state("disabled")
 
 
 class RetainedArtifactTests(unittest.TestCase):

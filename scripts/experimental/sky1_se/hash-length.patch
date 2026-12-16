@@ -1,0 +1,18 @@
+diff --git a/firmware/se/service/runtime.c b/firmware/se/service/runtime.c
+index c976f108918db5b458b2ae89354e131d6f36d94f..b8ef075c69ae19e8252f9fbf5ef4702c1e2a5f30 100644
+--- a/firmware/se/service/runtime.c
++++ b/firmware/se/service/runtime.c
+@@ -61,6 +61,13 @@ static void ipc_crypto_hash_handler(void *param, uint32_t plen, void *resp, uint
+ 		hal_printf_level(LOG_ERR, "ERR %s, %d\n", __func__, __LINE__);
+ 		return;
+ 	}
++	/* A short request does not supply the length, mode and reserved
++	 * word. Reject it before interpreting or dumping the input. */
++	if (plen != 5 * sizeof(*p)) {
++		r[0] = RSP_ERR_CRYPTO;
++		*rlen = 4;
++		return;
++	}
+ 	if (p[4] != 0 || p[1] < AP_DRAM_START || p[1] >= AP_DRAM_END || p[2] > AP_DRAM_END - p[1]) {
+ 		err = 1;
+ 		goto fail;

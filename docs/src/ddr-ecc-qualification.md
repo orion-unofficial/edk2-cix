@@ -78,15 +78,53 @@ mask. This does not predict how often priming succeeds. The probe runs
 the original instructions, then models an interlock at BIST return.
 Only a fresh start, completion and pass on every active controller
 with zero failure mask allow the final transition. The interlock stops
-the emulator on failure. The signed SE remains unchanged. A source
-implementation must bound polling, record the result before reuse,
-and stop or recover before releasing the AP on missing or failed results.
+the emulator on failure. The default vendor SE remains unchanged.
+
+For passive correlation add `--same-boot` only for a single identified cold
+boot. Supply the matching flash image, CDOB, fitted capacity, saved
+snapshot and controller row type. The decoder distinguishes a request
+from `active-unverified` on consistent Radxa modes and geometry. This
+allows provisional diagnostics without changing memory admission. Failed,
+incomplete and contradictory observations cannot qualify protection.
+
+The independent source experiment in `scripts/experimental/sky1_se`
+checks idle state, mode 1, geometry, fresh completion, pass, error status
+and acknowledgement before enabling mode 3. A failure halts before CDOB
+and AP release. The v1 `OrionPrime` record is 34 little-endian words in
+SE SRAM. Decode the stopped simulation's `prime=` hex as binary with
+`--se-prime`, the matching experimental BL1, CDOB and `--same-boot`.
+`active-verified` in this record refers only to cold initialisation and
+mode readback. The controller start and extent do not identify protected
+AP pages, prove correction or establish current state after resume.
+`OrionEccIrq` keeps the observed masks, last group and saturating group
+count per controller before the existing SE acknowledgement. It adds no
+MMIO, AP access or ownership transfer. A future read-only interface needs
+source and boot identity, freshness across resume, and a coherent snapshot.
+No mailbox number or shared physical address is assigned.
+
 The later Inline getter reads a stored override. The matching SE enable
 and disable helpers at BL1 offsets `0x29768` and `0x297b8` submit 1 and
 0 at BSET byte `+0x2b` and propagate the writer result. The model
 intercepts that submission. Neither helper configures a detection-only
 mode. Inline bypasses the normal training DFS branch. Record the active
 FSP, rate and DFS policy.
+
+The optional MBIST caller prints BIST pass and failure lines. Inline
+calls the BIST routine directly and discards its result. On both Radxa
+paths, after the Inline call (BL1 offsets `0x251cc` and `0x1d0ec`),
+the SE copies ECC status `+0x580` to ACK `+0x5a4` and BIST status
+`+0x598` to ACK `+0x5bc` before installing the IRQ handlers.
+The AP already depends on DDR when it runs. Neither a later status
+snapshot nor an optional mode-4 pass line can recover the priming result.
+
+Before training, the cold configuration helpers at `0x1df14` and
+`0x1e8fc` clear `+0x410[25:24]` on each active controller even when
+Inline is requested. Their Inline-only write of 2 targets the separate
+field `+0x41c[27:24]`. The translated
+driver names it the Inline ECC bank offset. Its `+0x420` settings enable
+read caching and write combining. It separately sets writeback at
+`+0x41c[8]` and scrub mode at `+0x494[16]`. None of these establishes
+mode 2 semantics, returned-data correction or scrub coverage on Radxa.
 
 The [April MS-R1 update](https://pc-file.s3.us-west-1.amazonaws.com/MS-R1/BIOS/cix_flash_all2_MGP1WSB_20260429.zip)
 also ignores a failed return. Missing completion stays in the poll at
@@ -126,7 +164,30 @@ Use `python3 scripts/diagnostics/inspect_ddr_config.py --se-uart uart2.bin`
 on a saved raw stream. The decoder reports byte offsets for recognised
 lines, distinguishes Inline and Link events, and retains four Inline words
 only after a matching, uninterrupted detail line. A BIST timeout alone
-does not identify the BIST mode. Check unparsed fragments in the raw log.
+does not identify the BIST mode.
+
+For one Radxa boot, add `--check-se-uart` to exit nonzero on missing
+or conflicting `[SE_FW]# drv_ddr_init` start/end markers, recognised
+DDR initialisation errors, BIST or training failures, or DDRC interrupts
+requiring review. Check the raw bytes at the reported offsets. A generic
+IRQ can include scrub completion. Zero exit means only that these checks
+found no stop indication. The end marker also follows an early return.
+Loss of telemetry, unrecognised fragments and attribution across AP
+takeover require separate review. Priming and protection remain unknown.
+
+The later SE UART2 setup at BL1 `0x2f044` requests 115200 baud. It
+derives the input clock in kHz by dividing 800000 by one plus
+`0xa0030008[3:0]` in SE space. The Orion AP assumes 100 MHz. The SE
+TX/RX decisions above change software flags only.
+
+On O6, ACPI COM2 uses pads `0x57/0x58` at function 0, GSIV 330 and
+APB/function clock IDs 248/265. The FCH reset IDs are 14/6 in that
+order. COM2 supplies no reset method or SE arbitration. The AP PL011
+library can disable and reprogram UART2 if attributes change. Even with
+UEFI debugging on UART3, SerialDxe and SPCR select UART2. The stock
+1.2.4 O6 with Linux 7.2.15 and replacement AML used this address for
+both earlycon and the SBSA console at 115200. This confirms AP use only.
+
 The AP's `PrePiStart` and subsequent UEFI checkpoints use
 `CixBasePostCodeLibMmio` through `SerialPortWrite` and `PL011UartWrite`.
 Stock Radxa routes them to UART3. The custom default uses UART2 and
@@ -269,6 +330,11 @@ fixed topology. Retry after ambiguous submission has no supported
 semantics. No ownership query or reverse handoff was identified.
 [CIX AP IPC client](https://github.com/cixtech/cix_opensource__linux/blob/2ec99ef99058b6dbcf4321975e5958fd216218ed/drivers/soc/cix/cix_ap2se_ipc.c)
 
+The full Radxa DDR initialisation path calls the installer at BL1
+`0x1f158` (legacy) or `0x1fb40` (later). It rebuilds the RAM dispatch
+slots for active channels and enables the corresponding NVIC lines.
+The short return path bypasses this step.
+
 **If a handoff might have executed, an absent or ambiguous reply
 forbids both retry and DDR status acknowledgement.** Require independent
 proof that the SE handlers have relinquished ownership and a defined
@@ -285,6 +351,12 @@ both EFI and Linux reservations. Validate the 24-byte record's magic,
 version, DDR type, channel mask (`0x0f` or harvested `0x0c`), ranks,
 frequency and capacity against the board and map. Aggregate `EccType`
 cannot distinguish Inline from Link or attest protection.
+
+Both Radxa SE writers set CDOB byte 11 to 5 for any Inline or FSP2
+Link ECC request, otherwise 3. Fixes-enabled SMBIOS Type 16 preserves
+3 (None) and reports 2 (Unknown) for every other value. This avoids
+advertising single-bit correction for Link alone or after a priming
+failure. It leaves CDOB, the memory map and controller state unchanged.
 
 The AP level-high GSIVs 239/242/245/248 map to DDRC0–3 at
 `0x0c010000 + n * 0x20000`. Limit mapping to 64 KiB. The second 64 KiB

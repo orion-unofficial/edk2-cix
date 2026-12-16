@@ -1,5 +1,5 @@
 /** @file
-  Host harness. Only the fake CPU memory backend is populated.
+  Host harness. All register, configuration and CPU access uses fake backends.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -82,6 +82,7 @@ STATIC VOID CheckMap (CONST SKY1_PLAN *Plan, UINT64 Start, UINT64 End, BOOLEAN M
 
 #define IO_ARGS EFI_CPU_IO2_PROTOCOL *This, EFI_CPU_IO_PROTOCOL_WIDTH Width, UINT64 Addr, UINTN Count, VOID *Buffer
 STATIC EFI_STATUS EFIAPI Read (IO_ARGS) {
+  assert (This->Mem.Read == Read);
   if (Width == EfiCpuIoWidthFillUint8) {
     assert (Addr == HostLimit - 1 && Count == 2 && Buffer == Data);
     Calls++;
@@ -94,6 +95,7 @@ STATIC EFI_STATUS EFIAPI Read (IO_ARGS) {
 }
 
 STATIC EFI_STATUS EFIAPI Write (IO_ARGS) {
+  assert (This->Mem.Write == Write);
   assert (Addr == HostLimit - 1 && Width == EfiCpuIoWidthFifoUint16 && Count == 4);
   assert (Buffer == Data && Data[0] == 0x11223344);
   Calls++;
@@ -194,8 +196,12 @@ STATIC VOID CheckProducer (SKY1_PLAN *Plan) {
   #undef CHECK
 }
 
+VOID TestTransaction (CONST SKY1_REGION *Vendor);
+
 int main (void) {
   SKY1_PLAN Plan;
+
+  TestTransaction (Vendor);
 
   for (UINTN Root = 0; Root < 5; Root++) {
     CONST SKY1_REGION *Original = &Vendor[4 * Root];

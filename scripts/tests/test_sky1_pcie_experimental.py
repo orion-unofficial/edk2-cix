@@ -31,18 +31,53 @@ class Sky1OutboundTests(unittest.TestCase):
                     subprocess.run(["tar", "-xf", "-", "-C", tmp], stdin=archive.stdout, check=True)
                     self.assertEqual(archive.wait(), 0)
 
-                # 4 slots per root. Only the first seven words form the modeled snapshot.
+                # Verify the retained register table and programming loop before use.
                 image = show_file(ROOT, ref, DXE)
-                records = [struct.unpack_from("<7I", image, 0xAF41 + 48 * i) for i in range(20)]
+                self.check_controller_recipe(image, checkpoint)
+                ports = [struct.unpack_from("<4I", image, 0xAE65 + 44 * i) for i in range(5)]
+                for base, ip, control, axi in ports:
+                    self.assertEqual((ip, control, axi), (base + 0x1000, base + 0x4C00, base + 0x9000))
+                (tmp / "Bases.inc").write_text(", ".join(hex(port[0]) for port in ports))
+                records = [struct.unpack_from("<12I", image, 0xAF41 + 48 * i) for i in range(20)]
+                for row in records:
+                    self.assertEqual(row[7:], (0,) * 5)
                 (tmp / "Vendor.inc").write_text("".join(
-                    "{ " + ", ".join(map(hex, row)) + " },\n" for row in records))
+                    "{ " + ", ".join(map(hex, row[:7])) + " },\n" for row in records))
                 cc = ["cc", "-std=gnu11", "-fshort-wchar", "-fno-builtin", "-Wall", "-Werror",
                       "-I" + str(tmp), "-I" + str(MODEL)]
                 cc += ["-I" + str(tmp / path) for path in (MDE, MDE + "/AArch64", MODULE, CIX)]
-                subprocess.run(cc + [str(MODEL / "Sky1Pcie.c"), str(MODEL / "Test.c"),
+                subprocess.run(cc + [str(MODEL / "Sky1Pcie.c"), str(MODEL / "Sky1Transaction.c"),
+                                     str(MODEL / "Test.c"), str(MODEL / "TestTransaction.c"),
                                      "-o", str(tmp / "test")], check=True)
                 result = subprocess.run([tmp / "test"], check=True, timeout=10, stdout=subprocess.PIPE)
                 self.check_producers(result.stdout)
+
+    def check_controller_recipe(self, image, checkpoint):
+        # AArch64 LDR w0,[x19,#8], MOV/MOVK w1,#0x00344918,
+        # ADD x0,#0x14, BL MmioWrite32. Then reload and read the same word.
+        if checkpoint.startswith("1.2.4/"):
+            start, write, read = 0x500C, 0x28DC, 0x1E44
+        else:
+            start, write, read = 0x5030, 0x2888, 0x1DF0
+
+        def branch(pc, target):
+            return 0x94000000 | (((target - pc) // 4) & 0x3FFFFFF)
+
+        self.assertEqual(struct.unpack_from("<8I", image, start),
+                         (0xB9400A60, 0x52892301, 0x72A00681, 0x91005000,
+                          branch(start + 16, write), 0xB9400A60, 0x91005000, branch(start + 28, read)))
+
+        # From 0x1004 to 0x1204 at stride 0x80. Twelve writes and twelve
+        # diagnostic reads per iteration. No evidence for additional slots.
+        def word(delta):
+            return struct.unpack_from("<I", image, start + delta)[0]
+
+        self.assertEqual(word(0xF8) & ~31, 0xD2820080)
+        self.assertEqual(word(0x110), 0xD282409B)
+        self.assertEqual(word(0x250), 0xD2820595)
+        self.assertEqual(word(0x648), 0x7100137F)
+        for first, end, target in ((0x118, 0x20C, write), (0x28C, 0x644, read)):
+            self.assertEqual(sum(word(i) == branch(start + i, target) for i in range(first, end, 4)), 12)
 
     def check_producers(self, raw):
         # A separate five-root registration for each hypothetical route.
