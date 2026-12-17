@@ -885,7 +885,7 @@ preflight-inputs:
 # One release even on direct parallel multi-board invocations.
 ifeq ($(ARTEFACT_MODE),custom)
 ACPICA_SELECTION := Build/.acpica-source
-CUSTOM_EDK2_BUILD_INPUTS += $(REPO_ROOT)/scripts/acpica.py $(REPO_ROOT)/scripts/validate_orion_aml.py
+CUSTOM_EDK2_BUILD_INPUTS += $(REPO_ROOT)/scripts/acpica.py $(REPO_ROOT)/scripts/validate_orion_aml.py $(REPO_ROOT)/scripts/orion_cpu_fixture.c
 $(ACPICA_SELECTION): FORCE
 	@$(ENSURE_REPO_LOCK)
 	@mkdir -p "$(@D)"
@@ -1732,7 +1732,7 @@ Build/%/$(UEFI_TARGET)_GCC/FV/SKY1_BL33_UEFI.fd: $(call BUILD_CONFIG_STAMP,%) $(
 		if [[ "$(UEFI_TARGET)" == "DEBUG" || "$(DEBUG_VERBOSE_NORMALIZED)" == "TRUE" ]]; then \
 			python3 "$(REPO_ROOT)/src/scripts/warn_debug_categories.py" --build-dir "$$WORKSPACE/Build/$*/$(UEFI_TARGET)_GCC" --header "$(abspath edk2/MdePkg/Include/Library/DebugLib.h)" --mask "$(or $(DEBUG_PRINT_ERROR_LEVEL_EFFECTIVE),0x80000040)" --report "$$WORKSPACE/Build/$*/$(UEFI_TARGET)_GCC/debug-category-audit.json"; \
 		fi; \
-		python3 "$(REPO_ROOT)/scripts/validate_orion_aml.py" --build-dir "$$WORKSPACE/Build/$*/$(UEFI_TARGET)_GCC" --iasl "$$iasl_path" --board "$*" --identity "$$ACPICA_IDENTITY"; \
+		python3 "$(REPO_ROOT)/scripts/validate_orion_aml.py" --build-dir "$$WORKSPACE/Build/$*/$(UEFI_TARGET)_GCC" --iasl "$$iasl_path" --board "$*" --identity "$$ACPICA_IDENTITY" --fixes "$(if $(filter TRUE,$(ENABLE_FIRMWARE_FIXES_NORMALIZED)),TRUE,FALSE)"; \
 		cp -a "$$WORKSPACE/Build/$*/$(UEFI_TARGET)_GCC" "Build/$*/"; \
 		if [[ "$(ENABLE_EXPERIMENTAL_UEFI_SETTINGS_NORMALIZED)" == "TRUE" ]]; then cp "$$WORKSPACE/rebuild-overlay/firmware-rebuild."{txt,json} "Build/$*/$(UEFI_TARGET)_GCC/"; fi; \
 		build_options_path="Build/$*/$(UEFI_TARGET)_GCC/BuildOptions"; \

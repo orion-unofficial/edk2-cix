@@ -150,10 +150,14 @@ def compile_table(directory, iasl, source):
         raise ValueError(f"unexpected diagnostic {row}")
     require([int(x) for x in summary[0]] == [counts[k] for k in ("error", "warning", "remark", "optimize")],
             f"{name}: diagnostic count mismatch {summary} {counts}")
+    allowed = EXPORTED
+    if source.name == "Cpu.dsl":
+        allowed = {(r"\_SB." + key, "Package") for key in CPU_PACKAGES | {"CPL0", "CPUL"}}
+        allowed.update((r"\_SB.PMMX." + key, "Integer") for key in DOMAINS)
     for n, count in warnings.items():
         # A graph macro may generate several named packages on one line.
-        require(len(objects[n]) == count and objects[n] <= EXPORTED,
-                f"{source}:{n}: unreviewed 4089 {objects[n] - EXPORTED} ({count} warnings)")
+        require(len(objects[n]) == count and objects[n] <= allowed,
+                f"{source}:{n}: unreviewed 4089 {objects[n] - allowed} ({count} warnings)")
     declarations = {}
     for path, kind, argc in re.findall(r"^\[ *\d+\] +(\\\S+) +(\w+) Declaration(?: \((\d+) args?\))?", xrf, re.M):
         declarations[path] = (kind, int(argc or 0))
@@ -251,7 +255,8 @@ def disassemble(folder, iasl, names):
 
 def execution(folder, tool, names):
     command = "execute _SB.C2DK 25;execute _SB.TREE._STA"
-    expected = [2982, 15]
+    command += ";execute _SB.C000.C001.CPU0._STA"
+    expected = [2982, 15, 15]
     if "RamDisk" in names:
         command += ";execute _SB.NVDR._STA"
         expected.append(15)
@@ -260,7 +265,110 @@ def execution(folder, tool, names):
             [int(x, 16) for x in re.findall(r"\[Integer\] = (\w+)", log)] == expected, log)
 
 
-def validate(sources, board, iasl, version):
+def generate_cpu(work, fixes):
+    """Run the selected CIX generator and serializer with a 12-core CM fixture."""
+    repo = Path(__file__).resolve().parents[1]
+    pkg = Path("src/edk2")
+    mde = pkg / "MdePkg"
+    dynamic = pkg / "DynamicTablesPkg"
+    sky = Path("edk2-platforms/Platform/CIX/Sky1")
+    silicon = Path("src/edk2-platforms/Silicon/CIX/Sky1")
+    vendor = "src" / sky
+    overlay = "custom/overlay" / sky
+    libs = overlay / "Library/Acpi/CIX"
+    generator = libs / "AcpiSsdtCpuTopologyLibCIX"
+    aml = libs / "AmlLib"
+    includes = (mde / "Include", mde / "Include/AArch64", pkg / "MdeModulePkg/Include",
+                dynamic, dynamic / "Include", vendor, vendor / "Include", vendor / "Include/Library",
+                vendor / "Library", silicon, silicon / "Include", generator, overlay / "Include", aml)
+    cc = ["gcc", *("-I" + str(p) for p in includes), "-fshort-wchar", "-include", "Uefi.h",
+          "-DMDEPKG_NDEBUG", "-D_PCD_GET_MODE_32_PcdMaximumLinkedListLength=0",
+          "-D_PCD_GET_MODE_BOOL_PcdVerifyNodeInList=0", f"-D_PCD_VALUE_PcdCustomFirmwareFixesEnable={int(fixes)}",
+          "-ffunction-sections", "-fdata-sections", "-fno-strict-aliasing", "-O1", "-Werror=implicit-function-declaration"]
+    obj = work / "serializer.o"
+    exe = work / "generator"
+    run(repo, *cc, "-DAML_HANDLE", "-r", "-o", obj, *sorted((repo / aml).rglob("*.c")))
+    run(repo, *cc, "-Wl,--gc-sections", "-o", exe, "scripts/orion_cpu_fixture.c",
+        mde / "Library/BaseLib/LinkedList.c", dynamic / "Library/Common/AcpiHelperLib/AcpiHelper.c",
+        dynamic / "Library/Common/TableHelperLib/TableHelper.c", generator / "SsdtCpuTopologyGenerator.c", obj)
+    for cppc in (False, True):
+        cmd = [exe, "cppc"] if cppc else [exe]
+        data = subprocess.check_output(cmd, cwd=work, timeout=10)
+        require(data == subprocess.check_output(cmd, cwd=work, timeout=10), "CPU generator drift")
+        check_cpu_header(data, b"CIX \x01\0\0\0")
+        yield cppc, data
+
+
+def check_cpu_header(data, creator):
+    require(data[:4] == b"SSDT" and len(data) > 36 and int.from_bytes(data[4:8], "little") == len(data)
+            and data[8] == 2 and sum(data) % 256 == 0 and data[10:28] == b"CIXTEKSKY1EDK2\x01\x01\x00\x01"
+            and data[28:36] == creator, "invalid generated CPU SSDT")
+
+
+def check_cpu_aml(original, regenerated, fixes, version):
+    check_cpu_header(regenerated, b"INTL" + bytes.fromhex(version)[::-1])
+    # CIX emits no External opcodes. iASL infers these exact declarations
+    # from the DSDT. The entire CIX AML body must be present unchanged.
+    imports = b"".join(b"\x15\\._SB_" + name + b"\x04\0" for name in (b"LPIB", b"LPIL"))
+    if fixes:
+        imports += b"\x15\\._SB_PMMX\x06\0"
+    wrapper = bytes((0xA0, 2 + len(imports), 0)) + imports
+    require(regenerated[36:] == wrapper + original[36:], "changed CPU SSDT body or imports")
+
+
+def round_trip(work, iasl, version, board, cppc, fixes, compiled):
+    directory = work
+    names = (*TABLES, "Cpu")
+    acpiexec = iasl.with_name("acpiexec")
+    for group in (("Dsdt", "Ssdt", "Cpu"), names):
+        execution(directory, acpiexec, group)
+    previous = first = None
+    for iteration in range(3):
+        canonical = disassemble(directory, iasl, names)
+        if previous:
+            require(previous == canonical, "canonical ASL drift")
+            break
+        folder = work / f"round{iteration}"
+        folder.mkdir()
+        for name, text in canonical.items():
+            source = folder / (name + ".dsl")
+            source.write_bytes(text)
+            data, xrf, _ = compile_table(folder, iasl, source)
+            if name == "Cpu":
+                check_cpu_aml(compiled[name], data, fixes, version)
+                require(text.count(b"Name (_CPC,") == 12 * cppc, "unexpected CPPC population")
+                require(text.count(b"Device (CPU") == 12, "missing CPU device")
+                require({path for path in xrf if path.startswith(r"\_SB.PMMX.D")} ==
+                        ({r"\_SB.PMMX." + n for n in DOMAINS} if fixes else set()), "invalid SCMI domains")
+            else:
+                check_header(data, name, board, version)
+                note = check_delta(name, compiled[name], data)
+                if iteration == 0 and not cppc:
+                    print(f"[acpi] {name} round trip: {note}")
+            if iteration:
+                require(data == (directory / (name + ".aml")).read_bytes(), f"{name}: canonical AML drift")
+                # CIX generated the original CPU table. Header fields are
+                # validated before comparing the disassembler's comments.
+                fields = b"Length |Checksum "
+                if name == "Cpu":
+                    fields += b"|Compiler ID |Compiler Version"
+                    # The added External wrapper annotates exactly these
+                    # existing _LPI operands. check_cpu_aml verified all bytes.
+                    for obj in (br"Return (\_SB.LPIB)", br"Return (\_SB.LPIL)"):
+                        text = text.replace(obj + b" /* External reference */", obj)
+                pattern = rb"(?m)^ \*     (?:" + fields + rb") +(?:0x[0-9a-fA-F]+(?: \(\d+\))?|\".{4}\")$"
+                require(re.sub(pattern, b"", text) == re.sub(pattern, b"", first[name]),
+                        f"{name}: disassembled ASL changed")
+        if iteration == 0:
+            first = canonical
+            execution(folder, acpiexec, names)
+        else:
+            previous = canonical
+        directory = folder
+    print(f"[acpi] CPU SSDT CPPC={cppc} {hashlib.sha256(compiled['Cpu']).hexdigest()}")
+
+
+def validate(sources, board, iasl, version, fixes):
     acpiexec = iasl.with_name("acpiexec")
     for tool in (iasl, acpiexec):
         verify(tool, version)
@@ -285,35 +393,26 @@ def validate(sources, board, iasl, version):
                     print(f"[acpi] {name} {hashlib.sha256(data).hexdigest()} "
                           f"{counts['warning']} exported objects (4089), {counts['optimize']} optimizations")
         check_namespace(compiled, declarations)
-        for names in (TABLES[:2], TABLES):
-            execution(directory, acpiexec, names)
-        previous = first = None
-        for iteration in range(3):
-            canonical = disassemble(directory, iasl, TABLES)
-            if previous:
-                require(previous == canonical, "canonical ASL drift")
-                break
-            folder = work / f"round{iteration}"
-            folder.mkdir()
-            for name, text in canonical.items():
-                source = folder / (name + ".dsl")
-                source.write_bytes(text)
-                data, _, _ = compile_table(folder, iasl, source)
-                check_header(data, name, board, version)
-                if iteration == 0:
-                    print(f"[acpi] {name} round trip: {check_delta(name, compiled[name], data)}")
-                else:
-                    require(data == (directory / (name + ".aml")).read_bytes(), f"{name}: canonical AML drift")
-                    # Disassembly header includes verified length and checksum.
-                    pattern = rb"(?m)^ \*     (Length |Checksum ) +0x[0-9a-fA-F]+(?: \(\d+\))?$"
-                    require(re.sub(pattern, b"", text) == re.sub(pattern, b"", first[name]),
-                            f"{name}: disassembled ASL changed")
-            if iteration == 0:
-                first = canonical
-                execution(folder, acpiexec, TABLES)
-            else:
-                previous = canonical
-            directory = folder
+        for cppc, data in generate_cpu(work, fixes):
+            compiled["Cpu"] = data
+            group = work / str(cppc)
+            group.mkdir()
+            for name, body in compiled.items():
+                (group / (name + ".aml")).write_bytes(body)
+            round_trip(group, iasl, version, board, cppc, fixes, compiled)
+
+
+def inventory(build_dir):
+    inputs = {}
+    for path in (build_dir / "AARCH64").rglob("*.aml"):
+        # The experimental INF includes the common DSDT by package path.
+        nested = "OUTPUT/Platform/CIX/Sky1/Drivers/AcpiSocTables/Dsdt.aml"
+        require(path.stem in TABLES and path.stem not in inputs and
+                (path.parent.name == "OUTPUT" or path.as_posix().endswith("/" + nested)),
+                f"unexpected AML producer {path}")
+        inputs[path.stem] = path.with_suffix(".iiii")
+    require(set(inputs) == set(TABLES), f"incomplete AML inventory {list(inputs)}")
+    return inputs
 
 
 def main():
@@ -322,14 +421,10 @@ def main():
     parser.add_argument("--identity", required=True)
     parser.add_argument("--board", choices=("O6", "O6N"), required=True)
     parser.add_argument("--build-dir", type=Path, required=True)
+    parser.add_argument("--fixes", choices=("TRUE", "FALSE"), required=True)
     args = parser.parse_args()
-    inputs = {}
-    for path in (args.build_dir / "AARCH64").rglob("*.aml"):
-        require(path.stem in TABLES and path.stem not in inputs and path.parent.name == "OUTPUT",
-                f"unexpected AML producer {path}")
-        inputs[path.stem] = path.with_suffix(".iiii")
-    require(set(inputs) == set(TABLES), f"incomplete AML inventory {list(inputs)}")
-    validate(inputs, args.board, args.iasl.resolve(), args.identity.split(":")[0])
+    validate(inventory(args.build_dir), args.board, args.iasl.resolve(),
+             args.identity.split(":")[0], args.fixes == "TRUE")
 
 
 if __name__ == "__main__":
