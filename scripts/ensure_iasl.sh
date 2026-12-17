@@ -25,7 +25,7 @@ usage() {
     cat <<'EOF'
 usage: scripts/ensure_iasl.sh [--print-path] [--verify <iasl-path>]
 
-Resolve or provision the repository-pinned ACPICA iasl compiler.
+Resolve or provision the selected ACPICA iasl compiler.
 EOF
 }
 
