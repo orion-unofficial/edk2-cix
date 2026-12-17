@@ -184,8 +184,7 @@ isolation, then unmap its own buffers before freeing them. Neither the
 selected DMA driver's SetAttribute nor the root bridge Flush provides
 that guarantee. SNP loses its initial mapping table on Start, and a
 protocol observer cannot recover proof of quiescence from the surviving
-cookies. A source port can draw on the [BSD rge
-driver](https://github.com/openbsd/src/blob/30a331d919e8138331d9365ba305c60c7953ade1/sys/dev/pci/if_rge.c)
-for revision-specific operations. It still needs bounded shutdown with
-retention on timeout and a UEFI binding. The reviewed iPXE Realtek
-PCI table at `5368570502b5` lacks `10ec:8126`.
+cookies. The [isolated native SNP](../rtl8126/README.md) uses
+the OpenBSD rge reference for revision-specific operations and retains
+DMA memory after a stop timeout. The reviewed iPXE Realtek PCI table
+at `5368570502b5` lacks `10ec:8126`.

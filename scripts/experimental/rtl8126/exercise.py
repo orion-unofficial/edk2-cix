@@ -32,7 +32,7 @@ BINDID = UUID('18a031ab-b443-4d1a-a5c0-0c09261e9f71').bytes_le
 REVISIONS = (0x64900000, 0x64a00000)
 
 
-def load(cpu, raw):
+def load(cpu, raw, base=IMAGE):
     """Map the AArch64 PE32+ UEFI driver and apply its DIR64 relocations."""
     p = unpack_from('<I', raw, 60)[0]
     pe, arch, count = unpack_from('<IHH', raw, p)
@@ -42,11 +42,11 @@ def load(cpu, raw):
     require(unpack_from('<Q', raw, p + 48)[0] == 0, 'unexpected preferred address')
     size = unpack_from('<I', raw, p + 80)[0]
     require(len(raw) == size <= 0x100000, 'unexpected PE layout')
-    cpu.mem_map(IMAGE, size)
+    cpu.mem_map(base, size)
     for i in range(count):
         rva, length, offset = unpack_from('<III', raw, p + 264 + 40 * i + 12)
         require(rva == offset and rva + length <= size, 'expected flat sections')
-    cpu.mem_write(IMAGE, raw)
+    cpu.mem_write(base, raw)
     pos, length = unpack_from('<II', raw, p + 176)
     end = pos + length
     while pos < end:
@@ -60,9 +60,9 @@ def load(cpu, raw):
                 continue
             location = page + (item & 4095)
             require(item >> 12 == 10 and location <= size - 8, 'expected DIR64')
-            cpu.mem_write(IMAGE + location, pack('<Q', IMAGE + unpack_from('<Q', raw, location)[0]))
+            cpu.mem_write(base + location, pack('<Q', base + unpack_from('<Q', raw, location)[0]))
         pos += n
-    return IMAGE + unpack_from('<I', raw, p + 40)[0]
+    return base + unpack_from('<I', raw, p + 40)[0]
 
 
 class Controller(Endpoint):
@@ -325,6 +325,7 @@ class Guest:
                     status = DEVICE_ERROR
                 else:
                     self.snp = c
+                    self.path = e
                     self.store(a, CHILD)
         elif op == 0x150:
             require(a == CHILD and CHILD not in self.owners and self.snp == c, 'child release')
@@ -585,6 +586,18 @@ def exercise(raw, iommu):
     print('ExitBootServices with outstanding TX: stopped and timed-out cases retained runtime pages')
 
 
+DMA_GUID = '7ed510aa-9cdc-49d2-a306-6e11e359f9b3'
+
+
+def packaged(payload, *guids):
+    from ci import check_orion_network_inventory as inv
+    files = list(inv.files(inv.main_volume(inv.bl33_payload(payload))))
+    for guid in guids:
+        driver, = [data for file_id, kind, data in files if kind == 7 and file_id == guid]
+        pe, = [data for kind, data in inv.sections(driver) if kind == 16]
+        yield pe
+
+
 if __name__ == '__main__':
     parser = ArgumentParser(description=__doc__)
     parser.add_argument('driver', type=Path)
@@ -595,8 +608,5 @@ if __name__ == '__main__':
     print('OrionSnp SHA256', sha256(image).hexdigest())
     payload = args.iommu.read_bytes()
     if len(payload) == 8388608:
-        from ci import check_orion_network_inventory as inv
-        files = inv.files(inv.main_volume(inv.bl33_payload(payload)))
-        driver, = [data for guid, kind, data in files if kind == 7 and guid == '7ed510aa-9cdc-49d2-a306-6e11e359f9b3']
-        payload, = [data for kind, data in inv.sections(driver) if kind == 16]
+        payload, = packaged(payload, DMA_GUID)
     exercise(image, payload)

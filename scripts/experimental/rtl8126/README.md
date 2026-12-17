@@ -37,12 +37,19 @@ python3 "$lab/test_rge.py" "$WS/MdePkg/Include" "$RGE"
  build -a AARCH64 -b RELEASE -t "$tool" -p OrionSnp/OrionSnp.dsc)
 pe="$WS/Build/OrionSnp/RELEASE_$tool/AARCH64/OrionSnp.efi"
 python3 "$lab/exercise.py" "$pe" "$SPI"
+python3 "$lab/managed.py" "$pe" "$SPI"
 ```
 
 The differential test executes the reference and adapted upload and
 tuning code. The executable test pairs each newly linked driver with
 the same pinned 202611 NonCoherentIoMmuDxe. Boot services, PCI
 operations, FIFO/PHY completion and packet peers are synthetic.
+
+The managed test also loads the packaged 202611 MnpDxe. It binds to the
+SNP child and creates an untagged network instance. It checks fragmented
+TX, software completion before DMA completion, polled RX, recycling,
+a failed DMA map, rebind and detach with an outstanding TX and a stalled
+controller. Timers and DPC dispatch are simulated. No UNDI is loaded.
 
 ## Ownership and limits
 
@@ -63,7 +70,7 @@ at ExitBootServices the driver attempts a bounded stop and keeps the
 The notification cannot veto handoff. OS takeover after a failed stop
 and runtime memory handling require independent review before admission.
 
-Real PHY training, physical DMA visibility and quiescence, MNP binding,
+Real PHY training, physical DMA visibility and quiescence, full DXE dispatch,
 DHCP and PXE remain unqualified. Do not infer them from register echoes.
 
 Use a constant workspace path for comparisons. GenFw embeds the absolute
