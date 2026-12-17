@@ -85,13 +85,18 @@ Sky1IoProducer (
   OUT SKY1_IO_RESOURCE   *Resource
   );
 
-// Check one direct endpoint against a decoded type 1 bridge window.
-// Bar is the read-back register value, including its I/O space indicator.
+// Narrow the parent PCI aperture to a contained positive-decode type 1 window.
+EFI_STATUS
+Sky1NarrowIoWindow (
+  IN OUT PCI_ROOT_BRIDGE_APERTURE  *Window,
+  IN CONST PCI_TYPE01              *Port
+  );
+
+// Check the endpoint command and actual BAR readback against the final window.
 EFI_STATUS
 Sky1CheckIoBar (
-  IN CONST SKY1_PLAN  *Plan,
-  IN CONST PCI_TYPE01 *Port,
-  IN UINT16           Command,
-  IN UINT32           Bar,
-  IN UINT32           Length
+  IN CONST PCI_ROOT_BRIDGE_APERTURE  *Window,
+  IN UINT16                          Command,
+  IN UINT32                          Bar,
+  IN UINT32                          Length
   );

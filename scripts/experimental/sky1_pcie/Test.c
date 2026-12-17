@@ -137,6 +137,12 @@ STATIC VOID CheckTransfer (SKY1_PLAN *Plan, CONST SKY1_REGION *Original) {
   assert (Calls == 3);
 }
 
+STATIC EFI_STATUS CheckDirect (SKY1_PLAN *Plan, PCI_TYPE01 *Bridge, UINT16 Command, UINT32 Bar) {
+  PCI_ROOT_BRIDGE_APERTURE Window = Plan->Io;
+  EFI_STATUS Status = Sky1NarrowIoWindow (&Window, Bridge);
+  return Status == EFI_SUCCESS ? Sky1CheckIoBar (&Window, Command, Bar, 256) : Status;
+}
+
 STATIC VOID CheckProducer (SKY1_PLAN *Plan) {
   SKY1_IO_RESOURCE Resource;
   PCI_TYPE01       Bridge = { 0 };
@@ -167,8 +173,10 @@ STATIC VOID CheckProducer (SKY1_PLAN *Plan) {
 
   Bridge.Bridge.PrimaryBus = (UINT8)Bus;
   Bridge.Hdr.HeaderType = 1;
+  Bridge.Hdr.ClassCode[2] = PCI_CLASS_BRIDGE;
+  Bridge.Hdr.ClassCode[1] = PCI_CLASS_BRIDGE_P2P;
   Bridge.Hdr.Command = 7;
-  #define CHECK(C, BAR) Sky1CheckIoBar (Plan, &Bridge, C, BAR, 256)
+  #define CHECK(C, BAR) CheckDirect (Plan, &Bridge, C, BAR)
   assert (CHECK (7, Port | 1) == EFI_UNSUPPORTED);
   // A 4 KiB window in PCI address space. Include a non-zero upper word
   // even for the translated 32-bit case.

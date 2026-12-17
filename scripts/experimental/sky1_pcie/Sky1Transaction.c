@@ -381,6 +381,11 @@ CheckEndpoint (
   EFI_STATUS                       Status;
   UINT64                           Address;
   UINT32                           Bar;
+  PCI_ROOT_BRIDGE_APERTURE         Window;
+  UINTN                            Bus;
+  UINTN                            Last;
+  UINTN                            Secondary;
+  CONST SKY1_HOP                   *Hop;
   UINTN                            Index;
   union {
     UINT32        Words[16];
@@ -392,7 +397,7 @@ CheckEndpoint (
   } Ep;
 
   if ((A == NULL) || (A->RootIo == NULL) || (A->Device > 31) || (A->Function > 7) ||
-      (A->Bar >= PCI_MAX_BAR))
+      (A->Bar >= PCI_MAX_BAR) || ((A->HopCount != 0) && (A->Hops == NULL)))
   {
     return EFI_INVALID_PARAMETER;
   }
@@ -407,23 +412,55 @@ CheckEndpoint (
     return Status;
   }
 
-  if (A->RootBus != (T->Original[0].Requester >> 24)) {
+  Bus  = A->RootBus;
+  Last = Bus + (2ULL << (Current[0].CpuLo & 63)) / SIZE_1MB - 1;
+  if ((Bus != (T->Original[0].Requester >> 24)) || (Last > MAX_UINT8) ||
+      (A->HopCount >= Last - Bus) || (T->Plan.Changed == 0))
+  {
     return EFI_UNSUPPORTED;
   }
 
-  Address = EFI_PCI_ADDRESS (A->RootBus, 0, 0, 0);
-  if ((Io->Pci.Read (Io, EfiPciWidthUint32, Address, ARRAY_SIZE (Rp.Words), Rp.Words) != EFI_SUCCESS) ||
-      (Rp.Port.Hdr.VendorId == 0) || (Rp.Port.Hdr.VendorId == MAX_UINT16) ||
-      ((Rp.Port.Hdr.HeaderType & 0x7F) != 1) || (Rp.Port.Bridge.PrimaryBus != A->RootBus) ||
-      (Rp.Port.Bridge.SecondaryBus != A->RootBus + 1) ||
-      (Rp.Port.Bridge.SubordinateBus < Rp.Port.Bridge.SecondaryBus) ||
-      (Rp.Port.Bridge.SubordinateBus >= A->RootBus + (2ULL << (Current[0].CpuLo & 63)) / SIZE_1MB) ||
-      ((Rp.Port.Bridge.IoBase & 1) != (T->Backend.ForwardBits == 32)))
-  {
-    return EFI_DEVICE_ERROR;
+  Window = T->Plan.Io;
+  for (Index = 0; Index <= A->HopCount; Index++) {
+    if (Index == 0) {
+      Address   = EFI_PCI_ADDRESS (Bus, 0, 0, 0);
+      Secondary = Bus + 1;
+    } else {
+      Hop = &A->Hops[Index - 1];
+      if ((Hop->Device > 31) || (Hop->Function > 7) ||
+          (Hop->SecondaryBus <= Bus) || (Hop->SecondaryBus > Last))
+      {
+        return EFI_UNSUPPORTED;
+      }
+
+      Address   = EFI_PCI_ADDRESS (Bus, Hop->Device, Hop->Function, 0);
+      Secondary = Hop->SecondaryBus;
+    }
+
+    if ((Io->Pci.Read (Io, EfiPciWidthUint32, Address, ARRAY_SIZE (Rp.Words), Rp.Words) != EFI_SUCCESS) ||
+        (Rp.Port.Hdr.VendorId == 0) || (Rp.Port.Hdr.VendorId == MAX_UINT16) ||
+        (Rp.Port.Bridge.PrimaryBus != Bus) || (Rp.Port.Bridge.SecondaryBus != Secondary) ||
+        (Rp.Port.Bridge.SubordinateBus < Secondary) || (Rp.Port.Bridge.SubordinateBus > Last) ||
+        ((Index == 0) && ((Rp.Port.Bridge.IoBase & 1) != (T->Backend.ForwardBits == 32))))
+    {
+      return EFI_DEVICE_ERROR;
+    }
+
+    Status = Sky1NarrowIoWindow (&Window, &Rp.Port);
+    if (Status != EFI_SUCCESS) {
+      return Status;
+    }
+
+    if (Check (T, Sky1Use) != EFI_SUCCESS) {
+      T->State = Sky1RecoveryRequired;
+      return EFI_ACCESS_DENIED;
+    }
+
+    Bus  = Secondary;
+    Last = Rp.Port.Bridge.SubordinateBus;
   }
 
-  Address = EFI_PCI_ADDRESS (Rp.Port.Bridge.SecondaryBus, A->Device, A->Function, 0);
+  Address = EFI_PCI_ADDRESS (Bus, A->Device, A->Function, 0);
   if ((Io->Pci.Read (Io, EfiPciWidthUint32, Address, ARRAY_SIZE (Ep.Words), Ep.Words) != EFI_SUCCESS) ||
       (Ep.Endpoint.Hdr.VendorId == 0) || (Ep.Endpoint.Hdr.VendorId == MAX_UINT16) ||
       ((Ep.Endpoint.Hdr.HeaderType & 0x7F) != 0))
@@ -452,7 +489,7 @@ CheckEndpoint (
     return EFI_ACCESS_DENIED;
   }
 
-  return Sky1CheckIoBar (&T->Plan, &Rp.Port, Ep.Endpoint.Hdr.Command, Bar, A->Length);
+  return Sky1CheckIoBar (&Window, Ep.Endpoint.Hdr.Command, Bar, A->Length);
 }
 
 EFI_STATUS

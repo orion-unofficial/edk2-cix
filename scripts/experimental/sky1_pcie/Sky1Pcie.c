@@ -350,29 +350,27 @@ Sky1IoProducer (
 }
 
 EFI_STATUS
-Sky1CheckIoBar (
-  IN CONST SKY1_PLAN  *Plan,
-  IN CONST PCI_TYPE01 *Port,
-  IN UINT16           Command,
-  IN UINT32           Bar,
-  IN UINT32           Length
+Sky1NarrowIoWindow (
+  IN OUT PCI_ROOT_BRIDGE_APERTURE  *Window,
+  IN CONST PCI_TYPE01              *Port
   )
 {
   CONST PCI_BRIDGE_CONTROL_REGISTER  *Bridge;
   UINT32                             Base;
   UINT32                             Limit;
   UINT32                             Type;
-  UINT32                             Address;
 
-  if ((Plan == NULL) || (Port == NULL) || (Length < 4) ||
-      ((Length & (Length - 1)) != 0) || ((Bar & (Length - 1)) != BIT0))
-  {
+  if ((Window == NULL) || (Port == NULL)) {
     return EFI_INVALID_PARAMETER;
   }
 
+  // Only positive decoding is modelled. ISA holes, VGA aliases and
+  // secondary reset all invalidate an ordinary contiguous I/O window.
   Bridge = &Port->Bridge;
-  if ((Plan->Changed == 0) || (Bridge->PrimaryBus != (Plan->Regions[0].Requester >> 24)) ||
-      ((Port->Hdr.HeaderType & 0x7F) != 1) || ((Port->Hdr.Command & Command & BIT0) == 0))
+  if (((Port->Hdr.HeaderType & 0x7F) != 1) || !IS_PCI_P2P (Port) ||
+      ((Port->Hdr.Command & BIT0) == 0) ||
+      ((Bridge->BridgeControl & (EFI_PCI_BRIDGE_CONTROL_ISA | EFI_PCI_BRIDGE_CONTROL_VGA |
+                                 EFI_PCI_BRIDGE_CONTROL_RESET_SECONDARY_BUS)) != 0))
   {
     return EFI_UNSUPPORTED;
   }
@@ -392,10 +390,37 @@ Sky1CheckIoBar (
     Limit |= (UINT32)Bridge->IoLimitUpper16 << 16;
   }
 
-  Address = Bar & ~3U;
-  if ((Base < Plan->Io.Base) || (Limit > Plan->Io.Limit) ||
-      (Address < Base) || (Address > Limit) || (Length - 1 > Limit - Address))
+  if ((Base > Limit) || (Base < Window->Base) || (Limit > Window->Limit)) {
+    return EFI_DEVICE_ERROR;
+  }
+
+  Window->Base  = Base;
+  Window->Limit = Limit;
+  return EFI_SUCCESS;
+}
+
+EFI_STATUS
+Sky1CheckIoBar (
+  IN CONST PCI_ROOT_BRIDGE_APERTURE  *Window,
+  IN UINT16                          Command,
+  IN UINT32                          Bar,
+  IN UINT32                          Length
+  )
+{
+  UINT32  Address;
+
+  if ((Window == NULL) || (Length < 4) ||
+      ((Length & (Length - 1)) != 0) || ((Bar & (Length - 1)) != BIT0))
   {
+    return EFI_INVALID_PARAMETER;
+  }
+
+  if ((Command & BIT0) == 0) {
+    return EFI_UNSUPPORTED;
+  }
+
+  Address = Bar & ~3U;
+  if ((Address < Window->Base) || (Address > Window->Limit) || (Length - 1 > Window->Limit - Address)) {
     return EFI_DEVICE_ERROR;
   }
 

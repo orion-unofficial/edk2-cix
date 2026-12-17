@@ -66,7 +66,11 @@ readback. Only a full image match allows `Sky1PrepareRoot` to update a private
 UEFI template. Installed resources remain outside the experiment.
 
 `Sky1RootTransfer` and `Sky1DescribeRoot` recheck the generation, link,
-controller image, type 1 window, command bits and assigned direct endpoint BAR.
+controller image, command bits and assigned endpoint BAR. They follow
+the allocator's exact path through nested type 1 bus and I/O windows.
+Secondary reset, ISA holes, VGA aliases, subtractive decode and disabled
+ranges block the call. The host test covers a direct endpoint and a switch
+with two intervening bridges on each root.
 Only the latter requests authorization to describe the root to an OS.
 `Sky1IoProducer` and `Sky1PortTransfer` are lower-level snapshot tests.
 The harness drops and fails each forward write independently. Fallback after
@@ -101,8 +105,7 @@ BARs use PCI addresses. ACPI producers need the opposite offset, with
 remapping. The offline producer serializes one descriptor from the
 validated route and an independently supplied bridge address width. The
 test parses its bytes and models five consecutive Linux port allocations
-for each layout. The direct-endpoint check takes type 1 base and limit
-readback, command bits and one I/O BAR. An all-zero bridge pair remains
+for each layout. An all-zero bridge pair remains
 ambiguous, even when Linux assigns resources. These checks neither
 install AML nor establish register writability.
 

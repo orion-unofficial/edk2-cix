@@ -1,5 +1,5 @@
 /** @file
-  Instrumented, posted register backend and direct endpoint. Host only.
+  Instrumented, posted register backend and routed endpoints. Host only.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -42,7 +42,8 @@ typedef struct {
   UINTN Reads, Writes, Drains, Transfers;
   UINTN FailAfterWrite, Drop, FailRead, LoseOwner, CorruptOther, FailDrain;
   BOOLEAN Link, FailRollback, ConfigError;
-  PCI_TYPE01 Port;
+  PCI_TYPE01 Port, Switch[2];
+  BOOLEAN Switched, LosePath;
   PCI_TYPE00 Endpoint;
   UINT64 Host;
 } MODEL;
@@ -131,7 +132,18 @@ STATIC EFI_STATUS EFIAPI ConfigRead (EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL *This,
   if (Addr == ((UINT64)A.RootBus << 24)) {
     memcpy (Buffer, &M.Port, sizeof (M.Port));
   } else {
-    assert (Addr == ((UINT64)(A.RootBus + 1) << 24));
+    if (M.Switched && Addr == EFI_PCI_ADDRESS (A.RootBus + 1, 0, 0, 0)) {
+      memcpy (Buffer, &M.Switch[0], sizeof (M.Switch[0]));
+      if (M.LosePath) {
+        M.Generation++;
+      }
+      return EFI_SUCCESS;
+    }
+    if (M.Switched && Addr == EFI_PCI_ADDRESS (A.RootBus + 2, 3, 1, 0)) {
+      memcpy (Buffer, &M.Switch[1], sizeof (M.Switch[1]));
+      return EFI_SUCCESS;
+    }
+    assert (Addr == EFI_PCI_ADDRESS (A.RootBus + (M.Switched ? 4 : 1), 0, 0, 0));
     memcpy (Buffer, &M.Endpoint, sizeof (M.Endpoint));
   }
   return EFI_SUCCESS;
@@ -165,9 +177,11 @@ STATIC VOID Init (CONST SKY1_REGION *Vendor, UINTN Root) {
   M.Host = M.Regs.Slots[2][0] & ~255U;
   B = (SKY1_BACKEND){ &M, Root, M.Generation, M.Implemented, 16, &Cpu,
                       Authorize, Read32, Write32, Drain };
-  A = (SKY1_ALLOCATION){ &Io, M.Regs.Slots[0][3] >> 24, 0, 0, 0, 0x1000, 256 };
+  A = (SKY1_ALLOCATION){ &Io, M.Regs.Slots[0][3] >> 24, 0, 0, 0, 0x1000, 256, 0, NULL };
   M.Port.Hdr.VendorId = 0x1F6C;
   M.Port.Hdr.HeaderType = 1;
+  M.Port.Hdr.ClassCode[2] = PCI_CLASS_BRIDGE;
+  M.Port.Hdr.ClassCode[1] = PCI_CLASS_BRIDGE_P2P;
   M.Port.Hdr.Command = M.Endpoint.Hdr.Command = 7;
   M.Port.Bridge.PrimaryBus = A.RootBus;
   M.Port.Bridge.SecondaryBus = M.Port.Bridge.SubordinateBus = A.RootBus + 1;
@@ -220,6 +234,55 @@ STATIC VOID Restored (VOID) {
   AssertBlocked ();
 }
 
+STATIC VOID CheckSwitch (CONST SKY1_REGION *Vendor, UINTN Root) {
+  Init (Vendor, Root);
+  assert (Configure () == EFI_SUCCESS);
+  SKY1_HOP Hops[] = { { 0, 0, A.RootBus + 2 }, { 3, 1, A.RootBus + 4 } };
+  A.HopCount = ARRAY_SIZE (Hops);
+  AssertBlocked (); // Missing path.
+  A.Hops = Hops;
+  M.Switched = TRUE;
+  M.Port.Bridge.SubordinateBus = A.RootBus + 5;
+  M.Port.Bridge.IoLimit = 0x30;
+  M.Switch[0] = M.Port;
+  M.Switch[0].Bridge.PrimaryBus = A.RootBus + 1;
+  M.Switch[0].Bridge.SecondaryBus = A.RootBus + 2;
+  M.Switch[0].Bridge.SubordinateBus = A.RootBus + 4;
+  M.Switch[0].Bridge.IoLimit = 0x20;
+  M.Switch[1] = M.Switch[0];
+  M.Switch[1].Bridge.PrimaryBus = A.RootBus + 2;
+  M.Switch[1].Bridge.SecondaryBus = A.RootBus + 4;
+  M.Switch[1].Bridge.IoLimit = 0x10;
+  assert (Sky1DescribeRoot (&T, &A, &Resource) == EFI_SUCCESS);
+  assert (Access (A.Assigned, 1) == EFI_SUCCESS && M.Transfers == 1);
+  for (UINTN I = 0; I < 2; I++) {
+    PCI_TYPE01 *P = &M.Switch[I];
+    PCI_TYPE01 Saved = *P;
+    P->Hdr.Command &= ~BIT0; AssertBlocked (); *P = Saved;
+    P->Hdr.ClassCode[0] = 1; AssertBlocked (); *P = Saved;
+    P->Bridge.BridgeControl = BIT2; AssertBlocked (); *P = Saved;
+    P->Bridge.BridgeControl = BIT3; AssertBlocked (); *P = Saved;
+    P->Bridge.BridgeControl = BIT6; AssertBlocked (); *P = Saved;
+    P->Bridge.PrimaryBus--; AssertBlocked (); *P = Saved;
+    P->Bridge.SubordinateBus += 2; AssertBlocked (); *P = Saved;
+    P->Bridge.IoLimit += 0x20; AssertBlocked (); *P = Saved;
+    P->Bridge.IoBase = P->Bridge.IoLimit = 0x20; AssertBlocked (); *P = Saved;
+    Hops[I].SecondaryBus--; AssertBlocked (); Hops[I].SecondaryBus++;
+  }
+  M.Switch[1].Bridge.IoLimit = 0;
+  AssertBlocked (); // A nonzero base with a smaller limit is disabled even with I/O+.
+  M.Switch[1].Bridge.IoLimit = 0x10;
+  Hops[1].Device = 32; AssertBlocked (); Hops[1].Device = 3;
+  Hops[1].Function = 8; AssertBlocked (); Hops[1].Function = 1;
+  M.Port.Bridge.BridgeControl = BIT6;
+  AssertBlocked ();
+  M.Port.Bridge.BridgeControl = 0;
+  assert (Access (A.Assigned, 1) == EFI_SUCCESS && M.Transfers == 2);
+  M.LosePath = TRUE;
+  AssertBlocked ();
+  assert (T.State == Sky1RecoveryRequired);
+}
+
 VOID TestTransaction (CONST SKY1_REGION *Vendor) {
   UINTN Writes = 0;
 
@@ -260,6 +323,8 @@ VOID TestTransaction (CONST SKY1_REGION *Vendor) {
     assert (IsZeroBuffer (&Resource, sizeof (Resource)));
     assert (Sky1RestoreRoot (&T) == EFI_SUCCESS);
     Restored ();
+
+    CheckSwitch (Vendor, Root);
 
     // A synthetic spare bitmap with holes. No accesses to undeclared slots.
     Init (Vendor, Root);

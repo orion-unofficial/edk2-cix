@@ -85,7 +85,14 @@ Sky1PrepareRoot (
   IN OUT PCI_ROOT_BRIDGE   *Candidate
   );
 
-// A direct endpoint's actual allocation, never a BAR sizing probe.
+// Allocator-owned downstream path, excluding the root port. Each BDF is
+// on the previous bridge's secondary bus. No bus scan or sizing probes.
+typedef struct {
+  UINT8    Device;
+  UINT8    Function;
+  UINT8    SecondaryBus;
+} SKY1_HOP;
+
 typedef struct {
   EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL    *RootIo;
   UINT8                              RootBus;
@@ -94,6 +101,8 @@ typedef struct {
   UINT8                              Bar;
   UINT32                             Assigned;
   UINT32                             Length;
+  UINTN                              HopCount;
+  CONST SKY1_HOP                     *Hops;
 } SKY1_ALLOCATION;
 
 // Build a test descriptor from a verified live image of the fake backend.
