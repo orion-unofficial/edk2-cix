@@ -29,6 +29,8 @@ PCIID = UUID('4cf5b200-68b8-4ca5-9eec-b23e3f50029a').bytes_le
 PATHID = UUID('09576e91-6d3f-11d2-8e39-00a0c969723b').bytes_le
 SNPID = UUID('a19832b9-ac25-11d3-9a2d-0090273fc14d').bytes_le
 BINDID = UUID('18a031ab-b443-4d1a-a5c0-0c09261e9f71').bytes_le
+BEFORE_ID = UUID('8be0e274-3970-4b44-80c5-1ab9502f3bfc').bytes_le
+BEFORE, EXIT = 0x200, 0x201
 REVISIONS = (0x64900000, 0x64a00000)
 
 
@@ -184,6 +186,7 @@ class Guest:
         self.signals = 0
         self.tpl = 4
         self.exiting = False
+        self.map_key = 1
         self.trace = []
         cpu.hook_add(UC_HOOK_CODE, self.service, begin=STUB, end=DONE - 1)
         call(cpu, IOMMU + 0x1b34, ST + 0x180, ST)
@@ -229,11 +232,13 @@ class Guest:
         if op == 0x28:
             require(a == 1 and b == 6 and c == 144 and DMA + c * 4096 <= self.ptr(d), 'runtime DMA arena')
             cpu.mem_map(DMA, c * 4096)
+            self.map_key += 1
             dma.pages[DMA] = c, 8
             self.store(d, DMA)
         elif op == 0x30:
             require(not nic.mappings and dma.pages.pop(a) == (b, 8), 'DMA page leak or cache attributes')
             cpu.mem_unmap(a, b * 4096)
+            self.map_key += 1
         elif op == 0x300:
             pages, flags = dma.pages[a]
             cpu.mem_write(b, pack('<4Q', a, pages * 4096, 0x4009, flags))
@@ -277,6 +282,13 @@ class Guest:
             self.tpl = a
         elif op == 0xf8:
             require(a <= 100000, 'unbounded stall')
+        elif op == 0x170:
+            require(a == BEFORE and b == 8 and cpu.mem_read(e, 16) == BEFORE_ID, 'before-exit group')
+            if self.faulted('before'):
+                status = OUT_OF_RESOURCES
+            else:
+                self.events[a] = (0x320000 + a, c, d)
+                self.store(f, 0x320000 + a)
         elif op == 0x50:
             require(a in (0x100, 0x201) and b == 16, 'event type')
             if (a == 0x100 and self.faulted('event')) or (a == 0x201 and self.faulted('exit')):
@@ -394,7 +406,7 @@ class Guest:
     def bind(self, expected=0):
         call(self.cpu, self.ptr(self.binding + 8), self.binding, HANDLE, 0, expected=expected)
         if not expected:
-            require(self.owners == {HANDLE, CHILD} and set(self.events) == {0x100, 0x201} and self.snp,
+            require(self.owners == {HANDLE, CHILD} and set(self.events) == {0x100, BEFORE, EXIT} and self.snp,
                     'incomplete binding')
 
     def unbind(self, expected=0):
@@ -416,8 +428,11 @@ class Guest:
     def event(self, kind):
         event, fn, obj = self.events[kind]
         require(obj in self.pool, 'stale notification')
-        self.exiting = kind == 0x201
+        self.exiting |= kind == EXIT
+        self.tpl = level = 8 if kind == BEFORE else 16
         call(self.cpu, fn, event, obj, expected=None)
+        require(self.tpl == level, 'notification TPL leak')
+        self.tpl = 4
 
     def init(self):
         self.bind()
@@ -527,9 +542,9 @@ def exercise(raw, iommu):
     g.bind(UNSUPPORTED)
     g.clean()
     g = warm()
-    for case in ('bar', 'event', 'exit', 'install', 'child'):
+    for case in ('bar', 'event', 'exit', 'before', 'install', 'child'):
         g.fault = case
-        g.bind({'bar': UNSUPPORTED, 'event': OUT_OF_RESOURCES, 'exit': OUT_OF_RESOURCES}.get(case, DEVICE_ERROR))
+        g.bind({'bar': UNSUPPORTED, 'install': DEVICE_ERROR, 'child': DEVICE_ERROR}.get(case, OUT_OF_RESOURCES))
         g.clean()
     g.bind()
     g.net(3, expected=NOT_STARTED)
@@ -574,16 +589,59 @@ def exercise(raw, iommu):
                 'ambiguous release retried')
     print('Binding, allocation, map, kick, enable, drain, disable, disconnect and release faults passed')
 
-    for stuck in (False, True):
+    for before in (False, True):
+        g = warm()
+        g.bind()
+        if before:
+            g.event(BEFORE)
+        g.event(EXIT)
+        require(not g.trace[1:] and not g.dma.pages and not g.nic.mappings, 'local boot allocated DMA')
         g = warm()
         g.init()
         send(g)
-        g.nic.stuck = stuck
-        g.event(0x201)
-        require(g.cfg[4] == 2 and g.dma.pages and g.nic.mappings and bool(g.nic.tx) == stuck,
-                'unreserved DMA or missed exit stop')
+        if before:
+            g.event(BEFORE)
+            require(not g.dma.pages and not g.nic.mappings, 'late shutdown retained DMA')
+            trace = list(g.trace)
+            g.event(BEFORE)
+            g.event(0x100)
+            require(g.trace == trace, 'before-exit repeated cleanup')
+        g.event(EXIT)
+        require(g.cfg[4] == 2 and bool(g.dma.pages) == bool(g.nic.mappings) == (not before)
+                and not g.nic.tx, 'unsafe exit handoff')
         g.net(3, expected=DEVICE_ERROR)
-    print('ExitBootServices with outstanding TX: stopped and timed-out cases retained runtime pages')
+    print('Local boot and active handoff passed with and without early notification')
+
+    # Stop emulation only after the linked BaseLib CpuPause loop executes
+    # repeatedly. A guest instruction limit or an arbitrary hang must fail.
+    pause = pack('<6I', *([0xd503201f] * 5), 0xd65f03c0)
+    require(raw.count(pause) == 1, 'unexpected BaseLib CpuPause')
+    for fault in ('drain', 'disable'):
+        g = warm()
+        g.init()
+        send(g)
+        g.nic.stuck = fault == 'drain'
+        g.fault = fault
+        g.event(BEFORE)
+        require(g.dma.pages and g.nic.mappings, 'early failure reclaimed DMA')
+        g.fault = fault
+        calls = []
+
+        def halted(cpu, pc, size, data):
+            calls.append(cpu.reg_read(UC_ARM64_REG_LR))
+            if len(calls) == 4:
+                cpu.emu_stop()
+
+        pc = IMAGE + raw.index(pause)
+        g.cpu.hook_add(UC_HOOK_CODE, halted, begin=pc, end=pc)
+        try:
+            g.event(EXIT)
+        except ValueError as exc:
+            require('guest did not return' in str(exc) and len(calls) == 4 and len(set(calls)) == 1
+                    and g.dma.pages and g.nic.mappings, 'unexpected final stop result')
+        else:
+            raise ValueError('handed a DMA-capable device to the OS')
+    print('Failed final drain and failed bus-master disable prevented handoff with pages still reserved')
 
 
 DMA_GUID = '7ed510aa-9cdc-49d2-a306-6e11e359f9b3'

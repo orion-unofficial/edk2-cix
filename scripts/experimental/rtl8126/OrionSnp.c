@@ -5,6 +5,7 @@
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
 #include <Uefi.h>
+#include <Guid/EventGroup.h>
 #include <IndustryStandard/Acpi.h>
 #include <Library/BaseLib.h>
 #include <Library/BaseMemoryLib.h>
@@ -60,6 +61,7 @@ typedef struct {
   EFI_PCI_IO_PROTOCOL       *Pci;
   EFI_HANDLE                Child;
   EFI_DEVICE_PATH_PROTOCOL  *Path;
+  EFI_EVENT                 BeforeExit;
   EFI_EVENT                 Exit;
   ARENA                     *Cpu;
   EFI_PHYSICAL_ADDRESS      Bus;
@@ -82,6 +84,14 @@ typedef struct {
 } PORT;
 
 STATIC EFI_GUID mPortGuid = { 0x45f015ae, 0xf32c, 0x448f, { 0xb8, 0x59, 0xf3, 0x11, 0xd4, 0xc8, 0x41, 0x5a } };
+
+// Register on both versions so an older build also works on a newer DXE
+// core. 202208 accepts the group but never signals it.
+#ifndef EFI_EVENT_GROUP_BEFORE_EXIT_BOOT_SERVICES
+#define EFI_EVENT_GROUP_BEFORE_EXIT_BOOT_SERVICES \
+  { 0x8be0e274, 0x3970, 0x4b44, { 0x80, 0xc5, 0x1a, 0xb9, 0x50, 0x2f, 0x3b, 0xfc } }
+#endif
+STATIC EFI_GUID mBeforeExit = EFI_EVENT_GROUP_BEFORE_EXIT_BOOT_SERVICES;
 
 STATIC RETURN_STATUS
 ReadBar (VOID *Context, UINT32 Reg, UINT8 Width, UINT32 *Value)
@@ -638,14 +648,33 @@ Receive (SNP *This, UINTN *HeaderSize, UINTN *Size, VOID *Buffer,
 }
 
 STATIC VOID EFIAPI
+BeforeExit (EFI_EVENT Event, VOID *Context)
+{
+  PORT *P = Context;
+  EFI_TPL Old = gBS->RaiseTPL (TPL_NOTIFY);
+
+  // The first attempt may invalidate the loader's map key. Never rearm
+  // the interface on retry or repeat an ambiguous Unmap/FreeBuffer.
+  if (!P->Exiting) {
+    P->Exiting = TRUE;
+    if (P->Cpu != NULL && EFI_ERROR (ShutdownPort (P))) {
+      P->Fault = TRUE;
+    }
+  }
+  gBS->RestoreTPL (Old);
+}
+
+STATIC VOID EFIAPI
 AtExit (EFI_EVENT Event, VOID *Context)
 {
   PORT *P = Context;
   P->Exiting = TRUE;
-  // No allocation, Unmap or memory-map change in this notification.
-  // Even on failure the common pages stay runtime-reserved.
+  // No memory services here. A 202208 core or an earlier failure can
+  // leave DMA active. Make one bounded final stop attempt. Retaining
+  // runtime pages alone cannot protect a future reuse of the bus address
+  // under OS translation. This event cannot return an error to the loader.
   if (EFI_ERROR (Quiesce (P))) {
-    P->Fault = TRUE;
+    CpuDeadLoop ();
   }
 }
 
@@ -768,6 +797,13 @@ STATIC EFI_STATUS
 CloseEvents (PORT *P)
 {
   EFI_STATUS Status;
+  if (P->BeforeExit) {
+    Status = gBS->CloseEvent (P->BeforeExit);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+    P->BeforeExit = NULL;
+  }
   if (P->Exit) {
     Status = gBS->CloseEvent (P->Exit);
     if (EFI_ERROR (Status)) {
@@ -868,8 +904,13 @@ MakePort (EFI_DRIVER_BINDING_PROTOCOL *Binding, EFI_HANDLE Controller, PORT *P)
   }
   P->Net.WaitForPacket = Event;
   Status = gBS->CreateEvent (EVT_SIGNAL_EXIT_BOOT_SERVICES, TPL_NOTIFY, AtExit, P, &Event);
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+  P->Exit = Event;
+  Status = gBS->CreateEventEx (EVT_NOTIFY_SIGNAL, TPL_CALLBACK, BeforeExit, P, &mBeforeExit, &Event);
   if (!EFI_ERROR (Status)) {
-    P->Exit = Event;
+    P->BeforeExit = Event;
   }
   return Status;
 }
@@ -890,7 +931,7 @@ Bind (EFI_DRIVER_BINDING_PROTOCOL *Binding, EFI_HANDLE Controller, EFI_DEVICE_PA
   New = Status != EFI_ALREADY_STARTED;
   if (!New) {
     Status = gBS->HandleProtocol (Controller, &mPortGuid, (VOID **)&P);
-    if (EFI_ERROR (Status) || P->Published || !P->Exit || !P->Net.WaitForPacket || P->Exiting) {
+    if (EFI_ERROR (Status) || P->Published || !P->BeforeExit || !P->Exit || !P->Net.WaitForPacket || P->Exiting) {
       return EFI_ALREADY_STARTED;
     }
   } else {
@@ -960,6 +1001,9 @@ Unbind (EFI_DRIVER_BINDING_PROTOCOL *Binding, EFI_HANDLE Controller, UINTN Count
   EFI_STATUS Status = gBS->HandleProtocol (Controller, &mPortGuid, (VOID **)&P);
   if (EFI_ERROR (Status)) {
     return Status;
+  }
+  if (P->Exiting) {
+    return EFI_ACCESS_DENIED;
   }
   if (!Count) {
     return Disconnect (Binding, Controller, P);
