@@ -5,7 +5,7 @@ from struct import pack
 import unittest
 from unittest.mock import patch
 
-from experimental.sky1_se import snapshot as snap
+from experimental.sky1_se import compare, qualify, snapshot as snap
 
 
 class TestReadOnlySnapshot(unittest.TestCase):
@@ -59,6 +59,15 @@ class TestReadOnlySnapshot(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'positive priming failure'):
                 s.accept(self.response(s)[:72] + pack('<I', 0x0f000fff | (1 << bit)) + bytes(48))
             self.assertTrue(s.failed)
+
+    def test_nonce_reuse_closes_session(self):
+        s = self.session()
+        with patch.object(s, '_challenge', return_value=bytes(range(16))):
+            s.accept(self.response(s))
+            with self.assertRaisesRegex(ValueError, 'repeated challenge'):
+                s.request(10)
+        self.assertTrue(s.invalid)
+        self.assertIsNone(s.last)
 
     def test_single_use_and_invalidation(self):
         for event in ('timeout', 'sleep', 'replay'):
@@ -115,3 +124,19 @@ class TestReadOnlySnapshot(unittest.TestCase):
             del rows[3]
             with self.assertRaises(ValueError):
                 snap.check_routing(s, rows)
+
+
+class TestNativeReader(unittest.TestCase):
+    def test_both_measured_policies(self):
+        # Emulate the two deterministic challenges and the four reports on ch1.
+        # compare.py additionally exercises the actual source-SE output.
+        boot = bytes(range(16))
+        for policy, (tag, digest) in enumerate(qualify.POLICIES):
+            fields = (0x21cf, 0x20000000, 28672, 0x0f000fff) if policy else (15, 0, 32768, 0)
+            cdob = pack('<6I', 0x424f4443, 1, 0x05020f01 if policy else 0x03020f01, fields[2], fields[2], 2750)
+            frames = []
+            for i, nonce in enumerate((0x00112233, 0xdeadbeef)):
+                frames.append(pack('<7I16s16s4I12x3I24x', 124, snap.FID, snap.VERSION, nonce, 0x44556677,
+                                   0x8899aabb, 0xccddeeff, bytes.fromhex(tag), boot, *fields,
+                                   i * 0x1205, i * 0x1000, i * 4))
+            compare.check_reader(bytes.fromhex(digest), boot, cdob, *frames)

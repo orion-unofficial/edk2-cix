@@ -62,7 +62,9 @@ class Session:
         require(not self.invalid and not self.pending, 'session unavailable')
         require(isinstance(deadline_ns, int) and monotonic_ns() < deadline_ns, 'deadline passed')
         challenge = self._challenge()
-        require(len(challenge) == 16 and any(challenge), 'invalid challenge')
+        if len(challenge) != 16 or not any(challenge) or (self.last and challenge == self.last[12:28]):
+            self.invalidate()
+            raise ValueError('missing or repeated challenge')
         self.pending = (challenge, deadline_ns)
         return pack('<III', 28, FID, 1) + challenge
 
@@ -162,7 +164,7 @@ def check_routing(session, channels):
     return dict(ap_data_windows=ap, bist_interval_in_remap_gap=gap, protected_ranges=None)
 
 
-def check_emulation(se, output):
+def check_emulation(se, output, *, reader=None):
     """Replay only the fixed sky1emu challenges and deterministic TRNG fixture."""
     class Simulation(Session):
         challenges = iter((0x00112233, 0xdeadbeef))
@@ -177,7 +179,8 @@ def check_emulation(se, output):
     channel_rows = [[int(x, 16) for x in line.split()] for line in rows('remap=')]
     require(len(channel_rows) == 4 and all(channel_rows), 'missing or duplicate remap data')
     cdob = pack('<6I', *(int(x, 16) for x in record.split()))
-    session = Simulation(se, bytes.fromhex('5e7da9f879482743744d08e596cc801e'), cdob, 32)
+    boot = bytes.fromhex('5e7da9f879482743744d08e596cc801e')
+    session = Simulation(se, boot, cdob, 32)
     first, second = rows('snapshot=')
     for n, reply in enumerate((first, second)):
         session.request(monotonic_ns() + 1000000000)
@@ -187,4 +190,6 @@ def check_emulation(se, output):
     irq = report['irq_groups'][1]
     require((irq['inline_seen'], irq['link_seen'], irq['last_group'], irq['additional_reports']) ==
             (5, 0x1200, 0x1000, 4), 'incorrect IRQ grouping')
+    if reader is not None:
+        reader(sha256(se).digest(), boot, cdob, bytes.fromhex(first), bytes.fromhex(second))
     return check_routing(session, {ch: words for ch, *words in channel_rows})

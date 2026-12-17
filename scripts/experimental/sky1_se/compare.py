@@ -209,6 +209,16 @@ def check_trace(status, output, version, o6n, inline, suite):
         raise ValueError(f"unexpected phases {list(phases)}")
 
 
+def check_reader(digest, boot, cdob, first, second):
+    """Run the freestanding consumer on the same replies as the Python decoder."""
+    here = Path(__file__).resolve().parent
+    with TemporaryDirectory() as directory:
+        exe = Path(directory) / "reader"
+        subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-UNDEBUG",
+                        here / "OrionSnapshot.c", here / "TestSnapshot.c", "-o", exe], check=True)
+        subprocess.run([exe], input=digest + boot + cdob + first + second, timeout=10, check=True)
+
+
 def simulate(lab, cix, flash, bl1_dir, policy):
     """Overlay a previously qualified signed BL1 in a disposable simulator input."""
     if sha256(cix.read_bytes()).hexdigest() != CIX:
@@ -243,7 +253,7 @@ def simulate(lab, cix, flash, bl1_dir, policy):
         samples = re.findall(r"^snapshot=([0-9a-f]{248})$", output, re.M)
         if len(samples) != 2 or any(s[56:88] != tag for s in samples) or f"ok policy={policy} " not in output:
             raise ValueError("invalid mailbox identity or policy")
-        check_emulation(payload, output)
+        check_emulation(payload, output, reader=check_reader)
         print(output, end="", flush=True)
         if policy:
             subprocess.run([*command, "--orion-prime"], check=True, timeout=600)

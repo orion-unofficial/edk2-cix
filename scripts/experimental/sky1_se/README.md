@@ -79,5 +79,10 @@ fused identity, signing authority or physical handshakes.
   that entropy for repeatability. The AP requires an independent boot
   identity and exclusive transport ownership. No production FID or ABI
   is assigned. IRQ groups are observed before SE acknowledgement.
+  The differential runner feeds both replies into the freestanding C
+  consumer and Python decoder. The C integration needs one serialised
+  caller, independent randomness, a monotonic clock and a deadline-aware
+  exchange that copies the complete reply before releasing the mailbox.
+  The lab supplies these inputs offline. There is no AP hardware backend.
   Warm reset, sleep or IRQ handoff invalidates the snapshot until cold
   initialisation. Cold priming never certifies current protection.
