@@ -69,13 +69,18 @@ class SourceWarningPolicyTests(unittest.TestCase):
     def test_real_source_warning_regressions(self):
         with tempfile.TemporaryDirectory(prefix="source-warning-policy-") as tmp:
             root = Path(tmp)
-            for relative in FILES:
-                source_root = os.environ.get("SOURCE_TEST_ROOT")
+            source_root = os.environ.get("SOURCE_TEST_ROOT")
+            ref = os.environ.get("SOURCE_TEST_REF", "source/unofficial/1.3/current")
+
+            def read(relative):
                 if source_root:
-                    data = (Path(source_root) / relative).read_bytes()
-                else:
-                    ref = os.environ.get("SOURCE_TEST_REF", "source/unofficial/1.3/current")
-                    data = show_file(ROOT, ref, relative)
+                    return (Path(source_root) / relative).read_bytes()
+                return show_file(ROOT, ref, relative)
+
+            fixtures = {relative: read(relative) for relative in FILES}
+            if b"acpica.py" in fixtures["scripts/ensure_iasl.sh"]:
+                fixtures["scripts/acpica.py"] = read("scripts/acpica.py")
+            for relative, data in fixtures.items():
                 path = root / relative
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(data)
