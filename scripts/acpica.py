@@ -106,6 +106,27 @@ def verify(tool, version):
         raise ValueError(f"{tool} requires {version}, got {out.strip()}")
 
 
+def unpack(archive, workspace, version):
+    # Bookworm's Python 3.11.2 lacks tarfile.data_filter. Unix releases
+    # need only directories and regular files under one versioned root.
+    root = f"acpica-unix-{version}"
+    with tarfile.open(archive, "r:gz") as tar:
+        for member in tar:
+            path = Path(member.name)
+            if (not path.parts or path.parts[0] != root or ".." in path.parts
+                    or not (member.isdir() or member.isfile())):
+                raise ValueError(f"unexpected ACPICA archive member {member.name!r}")
+            dest = workspace / path
+            if member.isdir():
+                dest.mkdir(parents=True, exist_ok=True)
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            with tar.extractfile(member) as src, dest.open("xb") as out:
+                shutil.copyfileobj(src, out)
+            if member.mode & 0o111:
+                dest.chmod(0o755)
+
+
 def provision(root, pin):
     version = pin.split(":")[0]
     env = {k: os.environ[k] for k in ("HOME", "PATH", "TMPDIR") if k in os.environ}
@@ -123,8 +144,7 @@ def provision(root, pin):
             archive = checked_archive(root, pin)
             with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
                 workspace = Path(folder)
-                with tarfile.open(archive, "r:gz") as tar:
-                    tar.extractall(workspace, filter="data")
+                unpack(archive, workspace, version)
                 build = workspace / f"acpica-unix-{version}/generate/unix"
                 subprocess.run(["make", "-C", build, "-j4", *TOOLS, "YFLAGS=" + YFLAGS, "NOWERROR=FALSE"],
                                stdout=sys.stderr, env=env, check=True)
