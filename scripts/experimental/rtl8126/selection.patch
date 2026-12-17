@@ -1,0 +1,21 @@
+diff --git a/board.dsc b/board.dsc
+index cdb5037..3f64eea 100644
+--- a/board.dsc
++++ b/board.dsc
+@@ -201,2 +201,7 @@
+ [Components.common]
++!if $(NETWORK_ENABLE) == TRUE
++  !if $(ORION_INCLUDE_RTL8126_UNDI) == FALSE
++    Platform/Radxa/Drivers/OrionSnp/OrionSnp.inf
++  !endif
++!endif
+ # Network stack
+diff --git a/board.fdf b/board.fdf
+index 835f5d9..a574118 100644
+--- a/board.fdf
++++ b/board.fdf
+@@ -173,2 +173,4 @@ READ_LOCK_STATUS   = TRUE
+   INF Platform/Radxa/Drivers/RTL8126/RtkUndiDxe.inf
++!elseif $(NETWORK_ENABLE) == TRUE
++  INF Platform/Radxa/Drivers/OrionSnp/OrionSnp.inf
+ !endif

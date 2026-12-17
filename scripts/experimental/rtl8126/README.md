@@ -1,7 +1,7 @@
 # Experimental Orion RTL8126 SNP
 
-This standalone AArch64 UEFI driver is outside the platform DSC, FDF and
-release matrix. Keep it separate from UNDI. NetworkPkg/MnpDxe opens
+The AArch64 driver is outside the release matrix. The optional private
+overlay selects either SNP or UNDI. NetworkPkg/MnpDxe opens
 Simple Network Protocol directly on the MAC child. The driver supports
 BAR2 MMIO on 10ec:8126 with TX_CONFIG masked by 0x7cf00000 equal to
 0x64900000 or 0x64a00000. The board inventory establishes the device
@@ -12,7 +12,8 @@ IDs, not which XID each physical endpoint returns.
 Use native Linux storage and a private directory. Start with the
 repository at its root, an empty EDK2 workspace at an absolute path
 `$WS`, OpenBSD files at `$RGE` and the existing signed 202611 O6 image
-at `$SPI`. Use the exact [OpenBSD source](https://github.com/openbsd/src/tree/30a331d919e8138331d9365ba305c60c7953ade1/sys/dev)
+at `$SPI` (either Radxa family at `6af003a463bc` for the pinned PCI tests).
+Use the exact [OpenBSD source](https://github.com/openbsd/src/tree/30a331d919e8138331d9365ba305c60c7953ade1/sys/dev)
 files `pci/if_rge.c`, `pci/if_rgereg.h` and `microcode/rge/rgemcode.h`
 in one directory. The tools verify all three inputs. Keep
 [rge-license](rge-license) with the resulting driver. Its Realtek
@@ -28,7 +29,7 @@ set -eo pipefail
 lab="$PWD/scripts/experimental/rtl8126"
 ref=b6c79ae984c4f754443ae8283fb2ed662399e369
 tool=GCC
-git archive "$ref:src/edk2" BaseTools edksetup.sh MdePkg ArmPkg | tar -xf - -C "$WS"
+git archive "$ref:src/edk2" BaseTools edksetup.sh MdePkg ArmPkg MdeModulePkg/Core | tar -xf - -C "$WS"
 mkdir "$WS/Conf" "$WS/OrionSnp"
 cp "$lab"/{OrionSnp.c,OrionSnp.inf,OrionSnp.dsc,RgeHw.c,RgeHw.h,RgePhy.h,rge-license} "$WS/OrionSnp/"
 python3 "$lab/microcode.py" "$RGE/rgemcode.h" >"$WS/OrionSnp/RgeFirmware.h"
@@ -38,18 +39,54 @@ python3 "$lab/test_rge.py" "$WS/MdePkg/Include" "$RGE"
 pe="$WS/Build/OrionSnp/RELEASE_$tool/AARCH64/OrionSnp.efi"
 python3 "$lab/exercise.py" "$pe" "$SPI"
 python3 "$lab/managed.py" "$pe" "$SPI"
+python3 "$lab/pci_dma.py" "$pe" "$SPI"
+python3 "$lab/pxe.py" "$pe" "$SPI"
+python3 "$lab/handoff.py" "$pe" "$SPI" "$WS"
 ```
 
 The differential test executes the reference and adapted upload and
 tuning code. The executable test pairs each newly linked driver with
 the same pinned 202611 NonCoherentIoMmuDxe. Boot services, PCI
-operations, FIFO/PHY completion and packet peers are synthetic.
+configuration, FIFO/PHY completion and packet peers are synthetic.
 
 The managed test also loads the packaged 202611 MnpDxe. It binds to the
 SNP child and creates an untagged network instance. It checks fragmented
 TX, software completion before DMA completion, polled RX, recycling,
 a failed DMA map, rebind and detach with an outstanding TX and a stalled
 controller. Timers and DPC dispatch are simulated. No UNDI is loaded.
+
+The PCI test runs the packaged PciBusDxe and PciHostBridgeDxe DMA
+methods against synthetic device instances. The PXE test uses those
+methods together with DpcDxe, MNP, ARP, IPv4, UDP, DHCP, MTFTP and
+PXE Base Code. It rejects an unrelated DHCP ACK and checks both TFTP
+blocks and acknowledgements without executing the downloaded bytes.
+The loaded DPC free list and one IPv4 multicast record remain in
+boot-services pool outside the SNP allocation.
+
+## Private firmware build
+
+Use a fresh, disposable Linux checkout of the exact rendered custom
+target in `$FW`. Keep `$OUT` outside that tree. Use O6 or O6N and
+Radxa 1.2.4 or 1.3.3 on 202208 or 202611. The helper checks the
+effective DSC/FDF pair before applying the shared selection patch.
+The copy replaces the board DSC symlink in this disposable overlay
+without writing through it into the imported platform.
+
+```sh
+board=O6
+python3 "$lab/overlay.py" "$FW" "$board" "$RGE/rgemcode.h" "$OUT"
+cp -a --remove-destination "$OUT/." "$FW/custom/overlay/"
+make -C "$FW" firmware-stage ARTEFACT_MODE=custom FIRMWARE_TARGET=RELEASE \
+  FIRMWARE_BOARD="$board" ENABLE_FIRMWARE_FIXES=true \
+  FIRMWARE_NETWORK=auto RTL8126_UNDI=off
+```
+
+Only the private overlay adds SNP when the stack is enabled and UNDI
+is off. Network `no-boot` keeps the stack without PXE. Network `off`
+excludes both drivers and the stack. Use a fresh ordinary render for
+all release or replay work. The ordinary build metadata does not
+identify the extra overlay. Record its source commit, SPI and embedded
+PE hashes separately and retain the licence with the image.
 
 ## Ownership and limits
 
@@ -64,14 +101,24 @@ are outside this implementation.
 Before releasing or reusing rings, require both drain indications,
 reset completion and a readback of bus mastering disabled. Retain
 the mapping on timeout and quarantine ambiguous release failures.
-Shutdown before the final memory map returns the pages. If still active
-at ExitBootServices the driver attempts a bounded stop and keeps the
-576 KiB runtime allocation per interface reserved, even on success.
-The notification cannot veto handoff. OS takeover after a failed stop
-and runtime memory handling require independent review before admission.
+Local boot without initialization allocates no DMA. Successful Shutdown
+or disconnect returns the mapping and all pages before the final map.
+The 202611 core signals the [before-exit group](https://uefi.org/specs/UEFI/2.11/07_Services_Boot_Services.html)
+once before it checks the map key. The driver closes the port to new
+work and attempts synchronous release. A changed key requires a fresh
+map and retry, as in the [Linux EFI stub](https://github.com/torvalds/linux/blob/v6.18/drivers/firmware/efi/libstub/efi-stub-helper.c#L416-L448).
+The handoff test compiles both version-pinned DXE exit functions
+and supplies synthetic notification dispatch and memory descriptors.
 
-Real PHY training, physical DMA visibility and quiescence, full DXE dispatch,
-DHCP and PXE remain unqualified. Do not infer them from register echoes.
+202208 has only the final notification. It cannot free memory there.
+An interface still active then, or an earlier failed release, can
+retain 576 KiB of runtime pages. The final callback attempts any
+remaining stop without relying on timer events or callback order.
+If drain, reset or bus-master disable cannot be established, the driver
+halts before OS takeover. Recovery may require independent power
+control. Runtime reservation cannot isolate a remapped bus address.
+Real PHY training, DMA quiescence, Linux SMMU takeover, loader retry,
+full DXE dispatch and physical network boot remain unqualified.
 
 Use a constant workspace path for comparisons. GenFw embeds the absolute
 DEBUG/OrionSnp.dll path in the PE. In the tested container the root

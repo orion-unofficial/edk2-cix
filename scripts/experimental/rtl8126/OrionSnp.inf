@@ -1,5 +1,5 @@
 ## @file
-# Isolated experimental MMIO-only RTL8126 driver. No platform or FDF inclusion.
+# Isolated experimental MMIO-only RTL8126 driver. Private qualification only.
 # SPDX-License-Identifier: BSD-2-Clause-Patent
 ##
 [Defines]
