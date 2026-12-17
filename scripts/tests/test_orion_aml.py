@@ -1,9 +1,11 @@
 """Negative controls for production compiler selection and Orion AML admission."""
 
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
+import tarfile
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -49,6 +51,30 @@ class Resolution(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     acpica.identity()
 
+    def test_release_archive_layout(self):
+        root = "acpica-unix-" + VERSION
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp, "archive.tar.gz")
+            for name, kind in [("/tmp/escape", tarfile.REGTYPE), (root + "/../escape", tarfile.REGTYPE),
+                               ("wrong/src", tarfile.REGTYPE), (root + "/link", tarfile.SYMTYPE),
+                               (root + "/link", tarfile.LNKTYPE), (root + "/device", tarfile.CHRTYPE)]:
+                with tarfile.open(archive, "w:gz") as tar:
+                    entry = tarfile.TarInfo(name)
+                    entry.type = kind
+                    tar.addfile(entry)
+                with self.assertRaises(ValueError):
+                    acpica.unpack(archive, Path(tmp), VERSION)
+            with tarfile.open(archive, "w:gz") as tar:
+                src = tarfile.TarInfo(root + "/generate/tool")
+                src.mode, src.size = 0o4755, 4
+                tar.addfile(src, io.BytesIO(b"test"))
+            acpica.unpack(archive, Path(tmp), VERSION)
+            tool = Path(tmp, src.name)
+            self.assertEqual(tool.read_bytes(), b"test")
+            self.assertEqual(tool.stat().st_mode & 0o7777, 0o755)
+            with self.assertRaises(FileExistsError):
+                acpica.unpack(archive, Path(tmp), VERSION)
+
     def test_offline_source_and_tamper_detection(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(acpica, "fetch", side_effect=AssertionError):
             archive = Path(tmp, "a")
@@ -68,7 +94,7 @@ class OrionAml(unittest.TestCase):
         for family in ("1.2.4", "1.3.3"):
             for base in ("202208", "202611"):
                 ref = f"source/unofficial/{family}/edk2-stable{base}"
-                for file in ("scripts/acpica.py", "scripts/validate_orion_aml.py"):
+                for file in ("scripts/acpica.py", "scripts/validate_orion_aml.py", "scripts/orion_cpu_fixture.c"):
                     self.assertEqual(show_file(ROOT, ref, file), (ROOT / file).read_bytes(), ref)
                 flags = show_file(ROOT, ref, "src/Makefile")
                 self.assertIn(b"validate_orion_aml.py", flags)
@@ -91,6 +117,44 @@ class OrionAml(unittest.TestCase):
                     table(name + inferred.replace(b"B0", b"B1"))):
             with self.assertRaises(ValueError):
                 aml.check_delta("Dsdt", table(name), bad)
+
+    def test_experimental_setup_dsdt_and_duplicate_detection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output = root / "AARCH64/AcpiSocTables/OUTPUT"
+            dsdt = output / "Platform/CIX/Sky1/Drivers/AcpiSocTables/Dsdt.aml"
+            dsdt.parent.mkdir(parents=True)
+            for path in (dsdt, output / "Ssdt.aml", output / "RamDisk.aml"):
+                path.touch()
+            self.assertEqual(aml.inventory(root)["Dsdt"], dsdt.with_suffix(".iiii"))
+            (output / "Dsdt.aml").touch()
+            with self.assertRaisesRegex(ValueError, "unexpected AML"):
+                aml.inventory(root)
+            dsdt.unlink()
+            self.assertEqual(aml.inventory(root)["Dsdt"], output / "Dsdt.iiii")
+            (output / "Ssdt.aml").unlink()
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                aml.inventory(root)
+
+    def test_generated_cpu_imports_and_body(self):
+        body = b"\x10\x06\\_SB_"
+        imports = b"\xa0\x1c\0\x15\\._SB_LPIB\x04\0\x15\\._SB_LPIL\x04\0"
+
+        def cpu(creator, payload):
+            data = bytearray(b"SSDT" + (36 + len(payload)).to_bytes(4, "little") + b"\x02\0CIXTEKSKY1EDK2"
+                             + bytes.fromhex("01010001") + creator + payload)
+            data[9] = -sum(data) % 256
+            return data
+
+        original = cpu(b"CIX \x01\0\0\0", body)
+        creator = b"INTL" + bytes.fromhex(VERSION)[::-1]
+        regenerated = cpu(creator, imports + body)
+        aml.check_cpu_aml(original, regenerated, False, VERSION)
+        with self.assertRaises(ValueError):
+            aml.check_cpu_aml(original, regenerated, True, VERSION)
+        for payload in (imports + body + b"\0", imports.replace(b"LPIL", b"LPIN") + body):
+            with self.assertRaises(ValueError):
+                aml.check_cpu_aml(original, cpu(creator, payload), False, VERSION)
 
     def test_integrity_and_identity(self):
         table = bytearray(b"SSDT" + bytes(4) + b"\x02\x00INTEL RamDisk " +

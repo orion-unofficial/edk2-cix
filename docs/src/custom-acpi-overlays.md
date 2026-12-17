@@ -35,7 +35,8 @@ Maintained custom builds resolve the latest stable
 [ACPICA release](https://github.com/open-acpica/acpica/releases) once.
 The build records the release, tag commit and upstream SHA-256 of the
 Unix source archive in BuildOptions. The tools are built together under
-the upstream licence in that archive. Cache keys include the source,
+the upstream terms (BSD-3-Clause OR GPL-2.0-only for 20260930).
+Cache keys include the source,
 build recipe, platform and toolchain. Discovery or verification failures
 stop the build. Historical replay uses its original toolchain.
 
@@ -52,8 +53,8 @@ Before packaging, `scripts/validate_orion_aml.py` recompiles the effective
 Trim outputs twice with level 3 diagnostics. It compares both results
 with the actual DSDT, board SSDT and RAM disk SSDT. A fresh disassembler
 process loads each target with its peers. Two regenerated AML generations
-must agree byte for byte. Only verified length and checksum comments may
-differ on the first disassembly. The first AML comparison checks the
+must agree byte for byte. For the static tables, only verified length and
+checksum comments may differ on the first disassembly. The first AML comparison checks the
 external declaration set and every executable byte. Known iASL differences
 are external ordering, inferred CPU imports and the 1.2 fixes-off DTPM
 SPI descriptor printed as V2. Firmware keeps the original descriptor.
@@ -65,11 +66,16 @@ Other exceptions are local to the relevant ASL constructs. The compiler
 transition from 20260408 to 20260930 alone changed only the compiler
 revision and checksum in the tested tables.
 
-ACPICA loads the static namespace with and without the optional RAM disk
-and exercises side-effect-free methods. The validator checks the imports
-from the DXE-generated CPU SSDT and the GNVA/GNVL patch sites. Use the
-CPU producer tests below as well. Confirm the installed topology, NVS
-fixups and Setup-dependent table selection separately on running firmware.
+The host links the selected CIX CPU SSDT generator and AML serializer
+with a Configuration Manager fixture for 12 enabled cores in CIX order,
+with and without CPPC. ACPICA loads each complete namespace with and
+without the optional RAM disk, then executes side-effect-free methods.
+The regenerated CPU table must preserve every AML instruction. The
+validator accounts for the verified creator header, explicit idle-state
+and SCMI imports and the resulting iASL external-reference comments.
+Use the CPU tests below for other core orders. The GNVA/GNVL patch
+sites are checked before installation. Verify the installed topology,
+NVS fixups and Setup-dependent table selection on running firmware.
 
 ## Check native and kernel-supplied tables
 
