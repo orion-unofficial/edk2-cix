@@ -108,6 +108,33 @@ def rehearse(root, source, fd, image):
         assert not payload.trace, 'rejected update mutated NOR'
         payload.trace = None
 
+    def interrupted_revocations(before, trace):
+        # The initial dbx is created in one append to the variable store.
+        # Locate the actual VAR_ADDED byte, including any page crossings.
+        assert len(trace) > 2 and trace[-1] == (trace[0][0] + 2, b'\x3f')
+        for drop in range(1, len(trace) + 1):
+            state = before
+            for phase in ('ignored', 'retry', 'persisted'):
+                instance = root / f'dbx-{drop}-{phase}.so'
+                shutil.copyfile(library, instance)
+                fault = mm.ProgramFault(fd, hob, state)
+                with mm.Sessions(instance, fault) as client:
+                    if phase == 'ignored':
+                        fault.observe(drop)
+                        client.set(revoke, expected=mm.DEVICE_ERROR, **blacklist)
+                        assert fault.trace == trace[:drop]
+                        check(client, 3)
+                    elif phase == 'retry':
+                        check(client, 3)
+                        reject(client, fault, obsolete, blacklist)
+                        reject(client, fault, tampered, blacklist)
+                        client.set(revoke, **blacklist)
+                        check(client, 4)
+                    else:
+                        reject(client, fault, revoke, blacklist)
+                        check(client, 4)
+                state = bytes(fault.nv)
+
     nv = b'\xff' * (mm.NV_END - mm.NV_START)
     for step, action in enumerate(('seed', 'enrol', 'rotate', 'revoke', 'remove', 'verify')):
         # A different shared object resets all host manager state on each cold start.
@@ -132,7 +159,10 @@ def rehearse(root, source, fd, image):
                 reject(client, payload, obsolete, blacklist)
                 reject(client, payload, tampered, blacklist)
                 check(client, step)
+                before = bytes(payload.nv)
+                payload.observe()
                 client.set(revoke, **blacklist)
+                trace = payload.trace
                 reject(client, payload, revoke, blacklist)
             elif action == 'remove':
                 reject(client, payload, revoke, blacklist)
@@ -143,7 +173,9 @@ def rehearse(root, source, fd, image):
             check(client, step + 1)
         nv = bytes(payload.nv)
     assert images.count == 44
-    return images.count
+    interrupted_revocations(before, trace)
+    assert images.count == 44 + 16 * len(trace)
+    return images.count, len(trace)
 
 
 def main():
@@ -157,9 +189,9 @@ def main():
         parser.error('use Unicorn 2.1.4 for the rehearsal (host crashes observed on 2.1.1)')
     release, fd, image = inputs(args.bundle)
     with tempfile.TemporaryDirectory() as temp:
-        decisions = rehearse(Path(temp), args.source, fd, image)
-    print(f'PASS offline {release} SPI {IMAGES[release]}, FD {FD}, manager fixture {MANAGER}, six initialisations, '
-          f'KEK rotation, revocation, six rejected updates, {decisions} Security2 decisions')
+        decisions, drops = rehearse(Path(temp), args.source, fd, image)
+    print(f'PASS offline {release} SPI {IMAGES[release]}, FD {FD}, manager fixture {MANAGER}, six control boots, '
+          f'KEK rotation, revocation, {drops} ignored dbx programs with cold retry and replay rejection, {decisions} Security2 decisions')
 
 
 if __name__ == '__main__':

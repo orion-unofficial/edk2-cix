@@ -92,9 +92,13 @@ git archive b4cbc14151695885d190d1dae2aba87c527de697 core | tar -x -C "$OPTEE_DI
 python3 scripts/ci/rehearse_stmm_trial.py --source "$OPTEE_DIR" --bundle "$BUNDLE"
 ```
 
-The rehearsal uses synthetic NOR, disposable keys and six initialisations.
-It verifies the same four image classes before and after revocation. All
-sample images are data. No key, signed update or bootable output is saved.
+The rehearsal uses synthetic NOR and disposable keys. After six control
+boots it drops each program command of the initial authenticated dbx
+write in turn. The service must report failure and preserve the previous
+policy. A cold restart must still reject retired and tampered credentials.
+The authorised retry must persist and resist replay on the next boot.
+The packaged verifier checks all four image classes at each boundary.
+No key, signed update or bootable output is saved.
 
 For a separately approved physical trial use a consenting tester with
 independent recovery, a verified full backup, isolated storage, continuous
