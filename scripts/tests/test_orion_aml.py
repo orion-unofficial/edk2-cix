@@ -55,7 +55,7 @@ class Resolution(unittest.TestCase):
         root = "acpica-unix-" + VERSION
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp, "archive.tar.gz")
-            for name, kind in [("/tmp/escape", tarfile.REGTYPE), (root + "/../escape", tarfile.REGTYPE),
+            for name, kind in [("/" + root + "/absolute", tarfile.REGTYPE), (root + "/../escape", tarfile.REGTYPE),
                                ("wrong/src", tarfile.REGTYPE), (root + "/link", tarfile.SYMTYPE),
                                (root + "/link", tarfile.LNKTYPE), (root + "/device", tarfile.CHRTYPE)]:
                 with tarfile.open(archive, "w:gz") as tar:
