@@ -25,23 +25,30 @@ VLAN = UUID('9e23d768-d2f3-4366-9fc3-3a7aba864374').bytes_le
 TX_EVENT, RX_EVENT = 0x330100, 0x330200
 
 
-class Managed(snp.Guest):
-    def __init__(self, raw, dma, mnp, root, rev):
-        super().__init__(raw, dma, root, rev, 0x100000000)
-        self.cpu.mem_map(0x900000, 0x400000)
-        self.next = 0x900000
+class ManagedStack:
+    """MNP setup shared by the synthetic and packaged PCI guests."""
+
+    def install_mnp(self, mnp):
+        self.cpu.mem_map(0x1100000, 0x400000)
+        self.next = 0x1100000
         self.allocated = {}
         self.pending = {}
         self.next_event = 0x330300
         self.tokens = []
-        self.opened = set()
         self.protocols = {(DRIVER, LOADED): ST + 0x800}
         self.store(ST + 0x400 + 0x48, STUB + 0x330)
-        self.store(ST + 0x708, STUB + 0x338)
+        self.install_dpc()
         entry = snp.load(self.cpu, mnp, MNP)
         call(self.cpu, entry, DRIVER, ST)
         self.driver = self.protocols[DRIVER, snp.BINDID]
         self.bind()
+
+    def allocate(self, length):
+        ptr = self.next
+        self.next += (max(1, length) + 15) & ~15
+        require(self.next <= 0x1500000, 'network pool exceeded')
+        self.allocated[ptr] = length
+        return ptr
 
     def bind(self):
         super().bind()
@@ -53,6 +60,20 @@ class Managed(snp.Guest):
         super().unbind(expected)
         if not expected:
             del self.protocols[CHILD, snp.SNPID], self.protocols[CHILD, snp.PATHID]
+
+    def invoke(self, obj, method, *args, expected=0):
+        call(self.cpu, self.ptr(obj + method * 8), obj, *args, expected=expected)
+        require(self.tpl == 4, 'unbalanced network TPL')
+
+
+class Managed(ManagedStack, snp.Guest):
+    def __init__(self, raw, dma, mnp, root, rev):
+        super().__init__(raw, dma, root, rev, 0x100000000)
+        self.opened = set()
+        self.install_mnp(mnp)
+
+    def install_dpc(self):
+        self.store(ST + 0x708, STUB + 0x338)
 
     def service(self, cpu, address, size, data):
         lr = cpu.reg_read(snp.UC_ARM64_REG_LR)
@@ -71,10 +92,7 @@ class Managed(snp.Guest):
         if op in (0x18, 0x20):
             return super().service(cpu, address, size, data)
         if op == 0x40:
-            self.allocated[self.next] = b
-            self.store(c, self.next)
-            self.next += (b + 15) & ~15
-            require(self.next < 0xd00000, 'MNP pool exceeded')
+            self.store(c, self.allocate(b))
         elif op == 0x48:
             self.allocated.pop(a)
         elif op == 0x50:
@@ -131,10 +149,6 @@ class Managed(snp.Guest):
             raise ValueError(('unexpected MNP service', hex(op), hex(lr), list(map(hex, args))))
         cpu.reg_write(snp.UC_ARM64_REG_X0, status)
         cpu.reg_write(snp.UC_ARM64_REG_PC, lr)
-
-    def invoke(self, obj, method, *args, expected=0):
-        call(self.cpu, self.ptr(obj + method * 8), obj, *args, expected=expected)
-        require(self.tpl == 4, 'unbalanced MNP TPL')
 
     def start(self, fail=False):
         self.invoke(self.driver, 0, CHILD, 0)
