@@ -879,7 +879,17 @@ preflight-inputs:
 	fi
 
 .PHONY: preflight-tools
-preflight-tools:
+# One release even on direct parallel multi-board invocations.
+ifeq ($(ARTEFACT_MODE),custom)
+ACPICA_SELECTION := Build/.acpica-source
+CUSTOM_EDK2_BUILD_INPUTS += $(REPO_ROOT)/scripts/acpica.py
+$(ACPICA_SELECTION): FORCE
+	@$(ENSURE_REPO_LOCK)
+	@mkdir -p "$(@D)"
+	@python3 "$(REPO_ROOT)/scripts/acpica.py" --resolve > "$@.new" && mv -f "$@.new" "$@"
+endif
+
+preflight-tools: $(ACPICA_SELECTION)
 	@missing=0; \
 	for required_dir in edk2 edk2-platforms edk2-non-osi "$(PACKAGE_TOOL)"; do \
 		if [[ ! -e "$$required_dir" ]]; then \
@@ -893,6 +903,7 @@ preflight-tools:
 			missing=1; \
 		fi; \
 	done; \
+	if [[ "$(ARTEFACT_MODE)" == custom ]]; then export ACPICA_IDENTITY="$$(cat "$(ACPICA_SELECTION)")"; fi; \
 	if ! iasl_path="$$("$(IASL_RESOLVER)" --print-path)"; then \
 		echo "[preflight] The required ACPICA iasl compiler could not be resolved" >&2; \
 		missing=1; \
@@ -944,7 +955,7 @@ preflight-tools:
 	fi
 
 .SILENT: $(call BUILD_CONFIG_STAMP,%)
-$(call BUILD_CONFIG_STAMP,%): FORCE
+$(call BUILD_CONFIG_STAMP,%): FORCE $(ACPICA_SELECTION)
 	@$(ENSURE_REPO_LOCK)
 	@set -euo pipefail; \
 	stamp_path="$@"; \
@@ -980,7 +991,8 @@ $(call BUILD_CONFIG_STAMP,%): FORCE
 		'REQUIRE_SIGNING_CERT_SOURCE=$(REQUIRE_SIGNING_CERT_SOURCE)' \
 		'GCC_AARCH64_PREFIX=$(GCC_AARCH64_PREFIX)')"; \
 	if [[ "$(ARTEFACT_MODE)" == "custom" ]]; then \
-		config_text="$${config_text}"$$'\n'"DEBUG_ALLOW_LARGE_IMAGE=$(or $(DEBUG_ALLOW_LARGE_IMAGE),0)"$$'\n'"MEM_CFG_MEMFREQ=$(MEM_CFG_MEMFREQ)"$$'\n'"SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH)"$$'\n'"PM_CONFIG_SOURCE_DATE_EPOCH=$(PM_CONFIG_SOURCE_DATE_EPOCH)"; \
+		pin="$$(cat "$(ACPICA_SELECTION)")"; \
+		config_text="$${config_text}"$$'\n'"ACPICA_IDENTITY=$$pin"$$'\n'"DEBUG_ALLOW_LARGE_IMAGE=$(or $(DEBUG_ALLOW_LARGE_IMAGE),0)"$$'\n'"MEM_CFG_MEMFREQ=$(MEM_CFG_MEMFREQ)"$$'\n'"SOURCE_DATE_EPOCH=$(SOURCE_DATE_EPOCH)"$$'\n'"PM_CONFIG_SOURCE_DATE_EPOCH=$(PM_CONFIG_SOURCE_DATE_EPOCH)"; \
 	fi; \
 	if [[ "$(ARTEFACT_MODE)" == "custom" && "$(ENABLE_EXPERIMENTAL_UEFI_SETTINGS_NORMALIZED)" == "TRUE" ]]; then \
 		config_text="$${config_text}"$$'\n'"FIRMWARE_REBUILD_RELEASE=$(FIRMWARE_REBUILD_RELEASE)"$$'\n'"FIRMWARE_REBUILD_BUILD_COMMIT=$(FIRMWARE_REBUILD_BUILD_COMMIT)"$$'\n'"FIRMWARE_DISTRO=$(FIRMWARE_DISTRO)"$$'\n'"FIRMWARE_PRODUCT=$(FIRMWARE_PRODUCT)"; \
@@ -1543,6 +1555,7 @@ Build/%/$(UEFI_TARGET)_GCC/FV/SKY1_BL33_UEFI.fd: $(call BUILD_CONFIG_STAMP,%) $(
 	else \
 		export GCC_AARCH64_PREFIX="$(GCC_AARCH64_REAL_PREFIX)"; \
 	fi; \
+	if [[ "$(ARTEFACT_MODE)" == custom ]]; then export ACPICA_IDENTITY="$$(cat "$(ACPICA_SELECTION)")"; fi; \
 	iasl_path="$$("$(IASL_RESOLVER)" --print-path)"; \
 	export IASL="$$iasl_path"; \
 	export IASL_PREFIX="$$(dirname "$$iasl_path")/"; \
@@ -1729,6 +1742,7 @@ Build/%/$(UEFI_TARGET)_GCC/FV/SKY1_BL33_UEFI.fd: $(call BUILD_CONFIG_STAMP,%) $(
 			--build-options "$$build_options_path" \
 			--active-platform "src/$(filter %/$*.dsc,$(DSC))" \
 			--flash-definition "src/$(patsubst %.dsc,%.fdf,$(filter %/$*.dsc,$(DSC)))"; \
+		printf 'ACPICA source: %s\n' "$$ACPICA_IDENTITY" >> "$$build_options_path"; \
 		python3 "$(MPAM_BUILD_VALIDATOR)" \
 			--build-dir "Build/$*/$(UEFI_TARGET)_GCC" \
 			--expect "$(if $(filter TRUE,$(ENABLE_FIRMWARE_FIXES_NORMALIZED)),present,absent)"; \
