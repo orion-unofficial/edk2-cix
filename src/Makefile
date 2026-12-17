@@ -1646,10 +1646,6 @@ Build/%/$(UEFI_TARGET)_GCC/FV/SKY1_BL33_UEFI.fd: $(call BUILD_CONFIG_STAMP,%) $(
 		fi; \
 		rwx_warning_flag=''; \
 		if [[ "$(V)" != "1" ]]; then \
-			tool_def_overrides+=( \
-				'  DEBUG_GCC_AARCH64_ASL_FLAGS   = -vr -vs' \
-				'RELEASE_GCC_AARCH64_ASL_FLAGS   = -vr -vs' \
-			); \
 			rwx_warning_flag=' -Wl,--no-warn-rwx-segments'; \
 		fi; \
 		tool_def_overrides+=( \
