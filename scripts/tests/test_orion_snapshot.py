@@ -114,8 +114,16 @@ class TestReadOnlySnapshot(unittest.TestCase):
             expected = [[0x80000000, 0x780000000]] if enabled else [
                 [0x80000000, 0x800000000], [0x8000000000, 0x8080000000]]
             self.assertEqual(routing['ap_data_windows'], expected)
+            self.assertEqual(routing['rank_mib'], dict(gross=4096, selected=4096 - 512 * enabled, withheld=512 * enabled))
+            self.assertEqual(routing['channel_bist_interval'], [0x20000000, 0x220000000] if enabled else None)
             self.assertEqual(routing['bist_interval_in_remap_gap'], [0x200000000, 0x220000000] if enabled else None)
             self.assertIsNone(routing['protected_ranges'])
+            with patch.dict(s.cdob, total_mib=s.cdob['total_mib'] - 1), self.assertRaisesRegex(ValueError, 'rank'):
+                snap.check_routing(s, rows)
+            if enabled:
+                shorter = s.last[:61] + bytes([32]) + s.last[62:]
+                with patch.object(s, 'last', shorter), self.assertRaisesRegex(ValueError, 'BIST'):
+                    snap.check_routing(s, rows)
             for pos in range(len(words)):
                 rows[2][pos] ^= {0: 8, 8: 1 << 24, 24: 256}.get(pos, 1)
                 with self.subTest(position=pos), self.assertRaises(ValueError):
@@ -130,7 +138,8 @@ class TestNativeReader(unittest.TestCase):
     def test_both_measured_policies(self):
         # Emulate the two deterministic challenges and the four reports on ch1.
         # compare.py additionally exercises the actual source-SE output.
-        boot = bytes(range(16))
+        boot = snap.simulation_boot()
+        self.assertEqual(boot.hex(), '5e7da9f879482743744d08e596cc801e')
         for policy, (tag, digest) in enumerate(qualify.POLICIES):
             fields = (0x21cf, 0x20000000, 28672, 0x0f000fff) if policy else (15, 0, 32768, 0)
             cdob = pack('<6I', 0x424f4443, 1, 0x05020f01 if policy else 0x03020f01, fields[2], fields[2], 2750)

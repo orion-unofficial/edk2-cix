@@ -131,17 +131,17 @@ def check_routing(session, channels):
     require(session.last is not None and not session.invalid and set(channels) == set(range(4)),
             'missing cold record or channel')
     cdob = session.cdob
-    require(cdob['dram_type'] == 1 and cdob['ranks'] == 2 and
-            cdob['total_mib'] == (28672 if session.inline else 32768), 'unreviewed remap geometry')
+    require(cdob['dram_type'] == 1 and cdob['ranks'] == 2, 'unreviewed remap geometry')
+    # Two ranks of 16 row, 10 column and 4 bank bits, 32-bit channel.
+    row, col, bank = 16, 10, 4
+    shift = (18 - row) + (11 - col) + (4 - bank) + 1
+    last = (0xdfff if session.inline else 0xffff) >> shift
+    mask = (0xffff >> (shift + 5)) << 8
     for words in channels.values():
         require(len(words) == 25 and all(0 <= word <= SATURATED for word in words), 'short or invalid remap')
         glue, ctl325, ctl326, cs0, mask0, cs1, mask1, order, rotation, *bounds = words
-        # Two ranks of 16 row, 10 column and 4 bank bits, 32-bit channel.
         require(not glue & 0x618 and (ctl325, ctl326) == (0x02000000, 0x00010102),
                 'unexpected channel bit drop or rank geometry')
-        shift = (18 - 16) + (11 - 10) + 1
-        last = (0xdfff if session.inline else 0xffff) >> shift
-        mask = (0xffff >> (shift + 5)) << 8
         require((cs0, mask0, cs1, mask1) == (last << 16, mask, ((2 * last + 1) << 16) | (last + 1), mask),
                 'chip selects disagree with policy')
         require(order & 0x1f0f == (1 if session.inline else 0x809) and
@@ -155,13 +155,33 @@ def check_routing(session, channels):
             ap.append([lo * 4, lo * 4 + span])
             remaining -= span
     require(not remaining and ap == cdob['orion_dram_ranges'], 'AP and controller ranges disagree')
-    gap = None
+    # In this fixture CTL327/329 select contiguous portions of two
+    # equally sized ranks. Scale by the ratio of selected CS values,
+    # without assuming the counters are DRAM byte addresses.
+    gross = (1 << (row + col + bank + 2)) >> 20
+    selected = gross * (last + 1) // ((0xffff >> shift) + 1)
+    require(selected * cdob['ranks'] * len(channels) == cdob['total_mib'], 'rank and CDOB sizes disagree')
+    interval = gap = None
     if session.inline:
         flags, start = unpack_from('<2I', session.last, 60)
         end = start + (1 << (flags >> 8))
+        require(start == local[0][0] and end - start == (gross * cdob['ranks']) << 20,
+                'BIST parameters disagree with raw channel geometry')
+        interval = [start, end]
         if end > local[0][1]:
             gap = [local[0][1], min(end, local[1][0])]
-    return dict(ap_data_windows=ap, bist_interval_in_remap_gap=gap, protected_ranges=None)
+    return dict(ap_data_windows=ap, rank_mib=dict(gross=gross, selected=selected, withheld=gross - selected),
+                channel_bist_interval=interval, bist_interval_in_remap_gap=gap, protected_ranges=None)
+
+
+def simulation_boot():
+    """sky1emu's seeded TRNG. The BL2 handoff consumes the first 16 words."""
+    state = 0x12345678
+    words = []
+    for _ in range(32):
+        state = (state * 1103515245 + 12345) & 0xffffffff
+        words.append(state)
+    return boot_discriminator(pack('<16I', *words[16:]))
 
 
 def check_emulation(se, output, *, reader=None):
@@ -179,7 +199,7 @@ def check_emulation(se, output, *, reader=None):
     channel_rows = [[int(x, 16) for x in line.split()] for line in rows('remap=')]
     require(len(channel_rows) == 4 and all(channel_rows), 'missing or duplicate remap data')
     cdob = pack('<6I', *(int(x, 16) for x in record.split()))
-    boot = bytes.fromhex('5e7da9f879482743744d08e596cc801e')
+    boot = simulation_boot()
     session = Simulation(se, boot, cdob, 32)
     first, second = rows('snapshot=')
     for n, reply in enumerate((first, second)):

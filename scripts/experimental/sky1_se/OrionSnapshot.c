@@ -87,6 +87,37 @@ int OrionOpen(ORION_READER *R, const uint8_t Measured[32], const uint8_t Boot[16
   return 1;
 }
 
+static void Erase(uint8_t *Data, size_t N) {
+  volatile uint8_t *P = Data;
+  while (N--) {
+    *P++ = 0;
+  }
+}
+
+int OrionOpenHandoff(ORION_READER *R, const uint8_t Measured[32],
+                     const uint8_t *Handoff, size_t HandoffSize, ORION_SHA256 Hash,
+                     const uint8_t *Cdob, size_t Size, uint32_t FittedGiB) {
+  if (!R || R->Invalid || R->Ready || !Handoff || HandoffSize != 4096 || !Hash) {
+    OrionInvalidateReader(R);
+    return 0;
+  }
+  // Match OrionPrepare on the SE. Only SocInfo.Rng enters the hash.
+  uint8_t Input[80] = "Orion SE boot v1", Digest[32] = {0};
+  unsigned Varied = 0;
+  for (unsigned I = 0; I < 64; ++I) {
+    Input[16 + I] = Handoff[32 + I];
+    Varied |= Input[16 + I] ^ Input[16];
+  }
+  int Ok = Varied && Hash(Input, sizeof(Input), Digest) == 1;
+  Erase(Input, sizeof(Input));
+  Ok = Ok && OrionOpen(R, Measured, Digest, Cdob, Size, FittedGiB);
+  Erase(Digest, sizeof(Digest));
+  if (!Ok) {
+    Reject(R);
+  }
+  return Ok;
+}
+
 static int NextIrq(ORION_IRQ_RECORD *Out, const ORION_IRQ_RECORD *Old, const uint8_t *Data) {
   static const uint32_t Groups[] = {3, 12, 0x200, 0x400, 0x800, 0x1000, 0x2000};
   uint32_t Seen = Word(Data), Last = Word(Data + 4), Count = Word(Data + 8);
@@ -165,4 +196,107 @@ ORION_COLD_STATE OrionRead(ORION_READER *R, const ORION_TRANSPORT *T,
   R->Record = Next;
   R->Busy = 0;
   return Next.Cold;
+}
+
+// AP2SE REE protocol from the retained MailBoxLib SendCmdSyncRegChannel.
+// No physical mapping, clock/reset operation, IRQ or DDR acknowledgement.
+enum { Trigger = 0x80, Ack = 0x84 };
+typedef struct {
+  ORION_READER *Reader;
+  const ORION_MAILBOX *Box;
+  uint64_t Last, Deadline;
+  int Claimed;
+} TRANSACTION;
+
+static uint64_t Time(void *Context) {
+  TRANSACTION *T = Context;
+  uint64_t Now = T->Box->Now(T->Box->Context);
+  if (Now < T->Last || Now >= T->Deadline) {
+    OrionInvalidateReader(T->Reader);
+  }
+  T->Last = Now;
+  return Now;
+}
+
+static int Active(TRANSACTION *T) {
+  Time(T);
+  return !T->Reader->Invalid;
+}
+
+static int Read(TRANSACTION *T, unsigned Offset, uint32_t *Value) {
+  return Active(T) && T->Box->Read(T->Box->Context, Offset, Value) == 1;
+}
+
+static int Write(TRANSACTION *T, unsigned Offset, uint32_t Value) {
+  return Active(T) && T->Box->Write(T->Box->Context, Offset, Value) == 1;
+}
+
+static size_t Exchange(void *Context, const uint8_t *Request, uint8_t *Reply, uint64_t Deadline) {
+  TRANSACTION *T = Context;
+  const ORION_MAILBOX *M = T->Box;
+  uint32_t Value;
+  if (!Active(T) || M->Acquire(M->Context, Deadline) != 1) {
+    return 0;
+  }
+  T->Claimed = 1;
+  if (!Read(T, Ack, &Value) || !(Value & 1) || !Read(T, Trigger, &Value) || Value) {
+    return 0;
+  }
+  for (unsigned I = 0; I < 28; I += 4) {
+    if (!Write(T, I, Word(Request + I))) {
+      return 0;
+    }
+  }
+  // Confirm the old completion is gone before ringing the doorbell.
+  if (!Read(T, Ack, &Value) || !(Value & 1) || !Write(T, Ack, Value & ~1u) ||
+      !Read(T, Ack, &Value) || (Value & 1) ||
+      !Read(T, Trigger, &Value) || Value || !Write(T, Trigger, 1)) {
+    return 0;
+  }
+  for (unsigned Poll = 0; ; ++Poll) {
+    if (!Read(T, Ack, &Value)) {
+      return 0;
+    }
+    if (Value & 1) {
+      break;
+    }
+    // Also bound a stopped timer. Never force the mailbox idle on timeout.
+    if (Poll == 5001 || !Active(T) || M->Pause(M->Context, Deadline) != 1) {
+      return 0;
+    }
+  }
+  // Do not use an untrusted length to index the register block. Verify
+  // stability across a second copy before passing the frame to OrionRead.
+  for (unsigned Pass = 0; Pass < 2; ++Pass) {
+    for (unsigned I = 0; I < 124; I += 4) {
+      if (!Read(T, I, &Value) || (!I && Value != 124) ||
+          (Pass && Value != Word(Reply + I))) {
+        return 0;
+      }
+      for (unsigned J = 0; J < 4; ++J) {
+        Reply[I + J] = (uint8_t)(Value >> (8 * J));
+      }
+    }
+    if (!Read(T, Ack, &Value) || !(Value & 1)) {
+      return 0;
+    }
+  }
+  return 124;
+}
+
+ORION_COLD_STATE OrionReadMailbox(ORION_READER *R, const ORION_MAILBOX *M,
+                                  const uint8_t Nonce[16], uint64_t Deadline) {
+  if (!R || !M || !M->Now || !M->Acquire || !M->Read || !M->Write || !M->Pause || !M->Release) {
+    return R ? Reject(R) : OrionUnknown;
+  }
+  TRANSACTION T = {R, M, R->LastTime, Deadline, 0};
+  ORION_TRANSPORT Transport = {&T, Time, Exchange};
+  OrionRead(R, &Transport, Nonce, Deadline);
+  if (T.Claimed) {
+    M->Release(M->Context, R->Invalid);
+    if (!R->Invalid && Active(&T)) {
+      R->LastTime = T.Last;
+    }
+  }
+  return R->Record.Cold;
 }

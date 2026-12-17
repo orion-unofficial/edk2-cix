@@ -71,8 +71,15 @@ fused identity, signing authority or physical handshakes.
   controls, fresh completion and failure containment. The parallel
   deadline is 500 ms plus 1 s per GiB per controller, an engineering
   budget pending silicon timing. Failure halts before AP release.
-  Real training, BIST address interpretation across the remap gap,
-  correction, detection-only mode and physical coverage remain open.
+  Each channel selects two 3584 MiB ranks from two 4096 MiB ranks.
+  The [DDRC test](https://github.com/HeyMeco/edk2-cix-sky1/blob/b4f35820216a0709abca9ccb799820794b466ffa/firmware/se/ddr/MemUtil.c#L111-L148)
+  starts at the [first remap base](https://github.com/HeyMeco/edk2-cix-sky1/blob/b4f35820216a0709abca9ccb799820794b466ffa/firmware/se/ddr/MemAddressMapping.c#L57-L96)
+  and requests the gross 8 GiB. The selected 7 GiB fits in that 7.5 GiB
+  window. The numeric 512 MiB overlap with the gap identifies neither
+  check-bit locations nor missing AP pages. The [K3 LPDDR4 example](https://github.com/u-boot/u-boot/blob/ece349ade2973e220f524ce59e59711cc919263f/drivers/ram/k3-ddrss/k3-ddrss.c#L690-L713)
+  primes gross capacity from zero with separate ECC range registers.
+  Sky1 BIST placement relative to remap, physical coverage, correction
+  and detection-only mode remain open.
 * The lab-only REE register query returns a single 124-byte snapshot
   bound to a request challenge, compiled source fingerprint and
   boot discriminator derived from BL33 entropy. The emulator fixes
@@ -80,9 +87,15 @@ fused identity, signing authority or physical handshakes.
   identity and exclusive transport ownership. No production FID or ABI
   is assigned. IRQ groups are observed before SE acknowledgement.
   The differential runner feeds both replies into the freestanding C
-  consumer and Python decoder. The C integration needs one serialised
-  caller, independent randomness, a monotonic clock and a deadline-aware
-  exchange that copies the complete reply before releasing the mailbox.
-  The lab supplies these inputs offline. There is no AP hardware backend.
+  consumer and Python decoder. On both Radxa families SocDxe copies
+  4 KiB from 0x83e00000 into the SocInfo protocol. `OrionOpenHandoff`
+  uses only `SeHandoffData->SocInfo.Rng` at offset 32 for the boot hash.
+  `OrionReadMailbox` follows the retained MailBoxLib register sequence
+  with ordered callbacks, checks idle and fresh completion, and compares
+  two copies before release. An ambiguous transaction quarantines the
+  channel instead of forcing ready on timeout. The lab uses a synthetic
+  register peer. A real AP owner must arbitrate the entire AP2SE REE
+  block, supply independent nonces, a trusted SE measurement and a
+  monotonic deadline. There is no AP hardware binding.
   Warm reset, sleep or IRQ handoff invalidates the snapshot until cold
   initialisation. Cold priming never certifies current protection.

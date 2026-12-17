@@ -49,3 +49,28 @@ void OrionInvalidateReader(ORION_READER *Reader);
 // permanently invalidated and no previous observation remains available.
 ORION_COLD_STATE OrionRead(ORION_READER *Reader, const ORION_TRANSPORT *Transport,
                            const uint8_t Nonce[16], uint64_t Deadline);
+
+// Use the CIX SocInfo protocol's SE_HANDOFF_DATA copy from this cold boot.
+// Hash is the trusted AP's SHA-256 implementation, returning 1 on success.
+typedef int (*ORION_SHA256)(const uint8_t *Input, size_t Size, uint8_t Digest[32]);
+int OrionOpenHandoff(ORION_READER *Reader, const uint8_t Measured[32],
+                     const uint8_t *Handoff, size_t HandoffSize, ORION_SHA256 Hash,
+                     const uint8_t *Cdob, size_t Size, uint32_t FittedGiB);
+
+// The owner must exclude every other user of the AP2SE REE block (index 10)
+// from Acquire through Release. No borrowing a shared AP/OS driver.
+// All operations are ordered and bounded. Read/Write use byte offsets.
+// Callbacks return 1 on success. Pause waits at most 1 ms and never
+// beyond Deadline. Quarantine forbids reuse after ambiguous completion.
+typedef struct {
+  void *Context;
+  uint64_t (*Now)(void *);
+  int (*Acquire)(void *, uint64_t Deadline);
+  int (*Read)(void *, unsigned Offset, uint32_t *Value);
+  int (*Write)(void *, unsigned Offset, uint32_t Value);
+  int (*Pause)(void *, uint64_t Deadline);
+  void (*Release)(void *, int Quarantine);
+} ORION_MAILBOX;
+
+ORION_COLD_STATE OrionReadMailbox(ORION_READER *Reader, const ORION_MAILBOX *Mailbox,
+                                  const uint8_t Nonce[16], uint64_t Deadline);
