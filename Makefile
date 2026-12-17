@@ -239,6 +239,7 @@ help-vars:
 	print_help_note 'See make help-source-targets for the available and default source targets.'; \
 	print_help_line 'FIRMWARE_BOARD=O6|O6N' 'Select the firmware board.\nDefault: O6.'; \
 	print_help_line 'FIRMWARE_TARGET=RELEASE|DEBUG' 'Select the firmware build target.\nDefault: RELEASE.'; \
+	print_help_line 'ACPICA_VERSION=YYYYMMDD' 'Select a stable release instead of latest. Use ACPICA_IDENTITY=version:commit:sha256 with ACPICA_ARCHIVE=/path/to/archive for offline builds.'; \
 	print_help_line 'FIRMWARE_DISTRO=trixie|bookworm' 'Select the buildbox distro when the rendered firmware branch supports an override. Leave unset for the selected source-target policy default.'; \
 	print_help_line 'ARTEFACT_MODE=custom|upstream' 'Select the firmware artefact mode passed to rendered firmware builds. See README.md, "What does a bare make build?", for the difference.\nDefault for explicit source-build targets: custom.'; \
 	print_section 'Custom Build Gates'; \
@@ -644,6 +645,9 @@ __locked-release-make:
 	buildbox_root="$$cache_root/buildbox-source"; \
 	container_cache_root="/hosttmp"; \
 	printf '[build] Starting %s: board=%s target=%s release=%s\n' "$(LOCKED_BUILD_TARGET)" "$(FIRMWARE_BOARD)" "$(FIRMWARE_TARGET)" "$$release_label" >&2; \
+	if [ "$(SFH)" = source ] && [ -f "$$wt/scripts/acpica.py" ]; then \
+		ACPICA_IDENTITY="$$($(PYTHON) scripts/acpica.py --resolve)"; export ACPICA_IDENTITY; \
+	fi; \
 	sfh_make_args=; \
 	if [ "$(SFH)" = source ]; then \
 		sfh_dir="$$(mktemp -d "$$cache_root/sfh.XXXXXXXX")"; \

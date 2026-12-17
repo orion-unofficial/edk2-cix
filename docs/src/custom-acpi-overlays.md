@@ -29,6 +29,48 @@ make -C src check-custom-acpi-overlays
 This also runs in custom preflight. Use the board, base and feature
 combinations affected by the edit in further build checks.
 
+## Select and verify ACPICA
+
+Maintained custom builds resolve the latest stable
+[ACPICA release](https://github.com/open-acpica/acpica/releases) once.
+The build records the release, tag commit and upstream SHA-256 of the
+Unix source archive in BuildOptions. The tools are built together under
+the upstream licence in that archive. Cache keys include the source,
+build recipe, platform and toolchain. Discovery or verification failures
+stop the build. Historical replay uses its original toolchain.
+
+Use `ACPICA_VERSION=YYYYMMDD` to select a published release. For offline
+use, save the output of `python3 scripts/acpica.py --resolve` from a
+trusted connected machine and export it as `ACPICA_IDENTITY` together
+with `ACPICA_ARCHIVE` pointing to the corresponding local tarball.
+The explicit identity is `YYYYMMDD:commit:sha256` and replaces upstream
+discovery. All custom selections run the same validation.
+
+## Inspect production AML
+
+Before packaging, `scripts/validate_orion_aml.py` recompiles the effective
+Trim outputs twice with level 3 diagnostics. It compares both results
+with the actual DSDT, board SSDT and RAM disk SSDT. A fresh disassembler
+process loads each target with its peers. Two regenerated AML generations
+must agree byte for byte. Only verified length and checksum comments may
+differ on the first disassembly. The first AML comparison checks the
+external declaration set and every executable byte. Known iASL differences
+are external ordering, inferred CPU imports and the 1.2 fixes-off DTPM
+SPI descriptor printed as V2. Firmware keeps the original descriptor.
+
+Warning 4089 checks a single compilation unit. The validator limits
+exceptions to reviewed namespace paths and types. Keep cross-table,
+OS, string and firmware consumers in mind before removing an export.
+Other exceptions are local to the relevant ASL constructs. The compiler
+transition from 20260408 to 20260930 alone changed only the compiler
+revision and checksum in the tested tables.
+
+ACPICA loads the static namespace with and without the optional RAM disk
+and exercises side-effect-free methods. The validator checks the imports
+from the DXE-generated CPU SSDT and the GNVA/GNVL patch sites. Use the
+CPU producer tests below as well. Confirm the installed topology, NVS
+fixups and Setup-dependent table selection separately on running firmware.
+
 ## Check native and kernel-supplied tables
 
 From the **build branch root**, run the ACPI contract and native CPU table tests:

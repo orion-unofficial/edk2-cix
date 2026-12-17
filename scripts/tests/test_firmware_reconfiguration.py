@@ -35,7 +35,7 @@ class FirmwareReconfigurationTests(unittest.TestCase):
             dest.parent.mkdir(parents=True, exist_ok=True)
             dest.write_bytes(data)
         for relative in ("src/stmm-integration-v1/selection.mk", "src/stmm-integration-v1/payload.mk",
-                         "scripts/orion-options.mk", "scripts/repo-lock.mk", "scripts/repo_lock.py", "scripts/with_repo_lock.sh"):
+                         "scripts/acpica.py", "scripts/orion-options.mk", "scripts/repo-lock.mk", "scripts/repo_lock.py", "scripts/with_repo_lock.sh"):
             local = os.environ.get("SOURCE_TEST_ROOT")
             path = Path(local) / relative if local else None
             data = path.read_bytes() if path and path.is_file() else show_file(
@@ -53,6 +53,7 @@ class FirmwareReconfigurationTests(unittest.TestCase):
             (self.root / 'src/Makefile').read_text(),
         ).group(1)
         self.base = {
+            "ACPICA_IDENTITY": "20260930:" + "a" * 40 + ":" + "b" * 64,
             "ARTEFACT_MODE": "custom", "FIRMWARE_TARGET": "RELEASE",
             "ENABLE_FIRMWARE_FIXES": "true", "ENABLE_CORE_ORDER": "cix",
             "ENABLE_EXPERIMENTAL_UEFI_SETTINGS": "false", "DEBUG_VERBOSE": "false",

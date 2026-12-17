@@ -502,7 +502,7 @@
     },
     {
       "id": "acpica",
-      "description": "Compiler used for maintained ASL",
+      "description": "Historical ACPICA bootstrap (production resolves the latest stable release)",
       "remote": "acpica",
       "local": {
         "type": "file-regex",

@@ -45,6 +45,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
+      acpica: ${{ steps.acpica.outputs.identity }}
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
@@ -60,6 +61,14 @@ jobs:
           [[ "${REQUESTED_SHA}" =~ ^[0-9a-f]{40}$ ]]
           [[ "${WORKFLOW_SHA}" == "${REQUESTED_SHA}" ]]
           [[ "$(git rev-parse HEAD)" == "${REQUESTED_SHA}" ]]
+      - name: Resolve ACPICA once
+        id: acpica
+        env:
+          ACPICA_API_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pin="$(python3 scripts/acpica.py --resolve)"
+          echo "identity=$pin" >> "$GITHUB_OUTPUT"
       - name: Focused orchestration regressions before expensive work
         run: python3 -m unittest discover -s scripts -p test_stmm_ci.py
       - name: Select explicit pinned source population
@@ -95,6 +104,7 @@ jobs:
       max-parallel: 2
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
+      ACPICA_IDENTITY: ${{ needs.plan.outputs.acpica }}
       STMM_ROOT: ${{ github.workspace }}/.worktrees/session-gha-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v7

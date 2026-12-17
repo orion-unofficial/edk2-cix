@@ -25,6 +25,7 @@ jobs:
     name: Classify change
     runs-on: ubuntu-latest
     outputs:
+      acpica: ${{ steps.acpica.outputs.identity }}
       scope: ${{ steps.changes.outputs.scope }}
       build_affecting: ${{ steps.changes.outputs.scope == 'full' && 'true' || 'false' }}
       reason: ${{ steps.changes.outputs.reason }}
@@ -43,6 +44,15 @@ jobs:
           HEAD_SHA: ${{ github.sha }}
         shell: bash
         run: python3 scripts/ci/classify_firmware_ci.py "${BASE_SHA}" "${HEAD_SHA}" "${EVENT_NAME}" >>"${GITHUB_OUTPUT}"
+      - name: Resolve ACPICA once
+        if: steps.changes.outputs.scope == 'full'
+        id: acpica
+        env:
+          ACPICA_API_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pin="$(python3 scripts/acpica.py --resolve)"
+          echo "identity=$pin" >> "$GITHUB_OUTPUT"
 
   source-coherence:
     name: Published source-ref coherence
@@ -165,6 +175,7 @@ jobs:
     if: ${{ needs.classify.outputs.build_affecting == 'true' }}
     uses: ./.github/workflows/secure-boot-audit.yaml
     with:
+      acpica: ${{ needs.classify.outputs.acpica }}
       firmware_distro: trixie
 
   supported-source:
@@ -174,6 +185,8 @@ jobs:
       - source-coherence
     if: ${{ needs.classify.outputs.build_affecting == 'true' }}
     uses: ./.github/workflows/supported-firmware.yaml
+    with:
+      acpica: ${{ needs.classify.outputs.acpica }}
 
   replay-matrix:
     name: Enumerate maintained stock releases

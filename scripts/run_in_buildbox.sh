@@ -701,6 +701,18 @@ EOF
     exit 2
 fi
 
+# A single identity covers dependency bootstrap and every nested build. Pass
+# the verified archive through the existing buildbox cache, never the API token.
+acpica_env=(-e ORION_LEGACY_ACPICA=1)
+if [[ "$dep_profile" != replay && -f "$repo_root/scripts/acpica.py" && " $* " != *" ARTEFACT_MODE=upstream "* ]]; then
+    acpica_pin="$(python3 "$script_dir/acpica.py" --prepare "$host_tmpdir/acpica")"
+    acpica_env=(-e "ACPICA_IDENTITY=$acpica_pin")
+    export ACPICA_IDENTITY="$acpica_pin"
+    # Nested host makes may run from a different working directory.
+    unset ACPICA_ARCHIVE
+    status "ACPICA $acpica_pin"
+fi
+
 # Retain release-specific variant choices, including mixed Bookworm/Trixie
 # matrices, while this checkout owns each container invocation.
 case "${1##*/}" in
@@ -747,6 +759,7 @@ verify_workspace
 status "Ensuring ${dep_profile} build dependencies are present"
 mirror_status_to_container_logs "Ensuring ${dep_profile} build dependencies are present"
 runtime_exec_command 1 \
+    "${acpica_env[@]}" \
     -e "EDK2_CIX_VERBOSE=${verbose}" \
     -e "EDK2_CIX_ACPICA_CACHE_ROOT=${container_tmpdir}/acpica" \
     -e "EDK2_CIX_SOURCE_SFH=${EDK2_CIX_SOURCE_SFH:-0}" \
@@ -770,6 +783,8 @@ else
     mirror_status_to_container_logs "Running $(describe_command "$@") in ${container_name}"
 fi
 runtime_exec_command build \
+    "${acpica_env[@]}" \
+    -e "EDK2_CIX_ACPICA_CACHE_ROOT=${container_tmpdir}/acpica" \
     -e "EDK2_CIX_HOST_OS=${host_os}" \
     -e EDK2_CIX_IN_BUILDBOX=1 \
     -e "EDK2_CIX_VERBOSE=${verbose}" \

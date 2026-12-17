@@ -2,6 +2,10 @@ name: Supported firmware release matrix
 
 on:
   workflow_call:
+    inputs:
+      acpica:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       source_quality_only:
@@ -67,6 +71,7 @@ jobs:
     name: Enumerate supported release targets
     runs-on: ubuntu-latest
     outputs:
+      acpica: ${{ steps.acpica.outputs.identity }}
       builds: ${{ steps.matrix.outputs.builds }}
       controls: ${{ steps.matrix.outputs.controls }}
       secure_world: ${{ steps.matrix.outputs.secure_world }}
@@ -87,6 +92,15 @@ jobs:
                 "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
             make prepare-ci-source-refs WRITE=1
           fi
+      - name: Resolve ACPICA once
+        id: acpica
+        env:
+          ACPICA_IDENTITY: ${{ inputs.acpica }}
+          ACPICA_API_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pin="$(python3 scripts/acpica.py --resolve)"
+          echo "identity=$pin" >> "$GITHUB_OUTPUT"
       - name: Derive primary qualification matrix
         id: matrix
         env:
@@ -169,6 +183,8 @@ jobs:
           contains(fromJSON(needs.matrix.outputs.controls), 'baseline') }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    env:
+      ACPICA_IDENTITY: ${{ needs.matrix.outputs.acpica }}
     steps:
       - name: Checkout the workflow commit
         uses: actions/checkout@v7
@@ -231,6 +247,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.matrix.outputs.secure_world) }}
     env:
+      ACPICA_IDENTITY: ${{ needs.matrix.outputs.acpica }}
       RELEASE: ${{ matrix.release }}
       RECEIVER: ${{ inputs.secure_world_receiver }}
       EDK2_CIX_WORKTREE_NAMESPACE: signed-stmm
@@ -330,6 +347,8 @@ jobs:
           - {case: no-boot, edk2: '202208', radxa: 1.2.4, board: O6, network: no-boot, undi: auto, x86: 'off'}
           - {case: isolate-undi, edk2: '202611', radxa: 1.3.3, board: O6, network: 'on', undi: 'off', x86: 'on'}
           - {case: secondary, edk2: '202611', radxa: 1.3.3, board: O6N, network: 'off', undi: auto, x86: 'on'}
+    env:
+      ACPICA_IDENTITY: ${{ needs.matrix.outputs.acpica }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -382,6 +401,8 @@ jobs:
       fail-fast: false
       matrix:
         radxa: ['1.2.4', '1.3.3']
+    env:
+      ACPICA_IDENTITY: ${{ needs.matrix.outputs.acpica }}
     steps:
       - name: Checkout the workflow commit
         uses: actions/checkout@v7
@@ -451,6 +472,8 @@ jobs:
       matrix:
         radxa: ['1.2.4', '1.3.3']
         selection: [vendor, source]
+    env:
+      ACPICA_IDENTITY: ${{ needs.matrix.outputs.acpica }}
     steps:
       - name: Checkout the workflow commit
         uses: actions/checkout@v7
@@ -505,6 +528,8 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix: ${{ fromJSON(needs.matrix.outputs.builds) }}
+    env:
+      ACPICA_IDENTITY: ${{ needs.matrix.outputs.acpica }}
     steps:
       - name: Checkout the workflow commit
         uses: actions/checkout@v7
@@ -698,6 +723,8 @@ jobs:
       fail-fast: false
       matrix:
         track: ${{ fromJSON(needs.matrix.outputs.controls) }}
+    env:
+      ACPICA_IDENTITY: ${{ needs.matrix.outputs.acpica }}
     steps:
       - name: Checkout the workflow commit
         uses: actions/checkout@v7

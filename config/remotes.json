@@ -2,7 +2,7 @@
   "remotes": {
     "acpica": {
       "type": "upstream",
-      "url": "https://github.com/acpica/acpica.git"
+      "url": "https://github.com/open-acpica/acpica.git"
     },
     "arm-op-tee": {
       "component": "op-tee",

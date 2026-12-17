@@ -3,6 +3,9 @@ name: Current-source firmware validation
 on:
   workflow_call:
     inputs:
+      acpica:
+        type: string
+        required: true
       release:
         default: ''
         required: false
@@ -36,6 +39,8 @@ env:
 
 jobs:
   metadata:
+    outputs:
+      acpica: ${{ steps.acpica.outputs.identity }}
     name: Payload metadata and Microsoft version
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -46,6 +51,15 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Resolve ACPICA once
+        id: acpica
+        env:
+          ACPICA_IDENTITY: ${{ inputs.acpica }}
+          ACPICA_API_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          pin="$(python3 scripts/acpica.py --resolve)"
+          echo "identity=$pin" >> "$GITHUB_OUTPUT"
       - name: Fetch source refs required by the build branch
         shell: bash
         run: |
@@ -83,6 +97,7 @@ jobs:
             MICROSOFT_SECURE_BOOT_RELEASE_CHECK_MODE=strict
 
   secure-boot:
+    needs: metadata
     name: ${{ matrix.board }} / fixes ${{ matrix.firmware_fixes }} / experimental ${{ matrix.experimental }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -116,6 +131,8 @@ jobs:
             experimental: true
             debug_mask: "0x80000040"
 
+    env:
+      ACPICA_IDENTITY: ${{ needs.metadata.outputs.acpica }}
     steps:
       - name: Checkout build branch
         uses: actions/checkout@v7
