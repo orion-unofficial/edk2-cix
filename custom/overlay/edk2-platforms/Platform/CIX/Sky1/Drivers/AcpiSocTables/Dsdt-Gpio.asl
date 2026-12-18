@@ -7,27 +7,27 @@
 **/
 
 #ifdef GPI0_LINE_NAMES
-External (GPI0_LINE_NAMES)
+External (GPI0_LINE_NAMES, PkgObj)
 #endif
 
 #ifdef GPI1_LINE_NAMES
-External (GPI1_LINE_NAMES)
+External (GPI1_LINE_NAMES, PkgObj)
 #endif
 
 #ifdef GPI2_LINE_NAMES
-External (GPI2_LINE_NAMES)
+External (GPI2_LINE_NAMES, PkgObj)
 #endif
 
 #ifdef GPI3_LINE_NAMES
-External (GPI3_LINE_NAMES)
+External (GPI3_LINE_NAMES, PkgObj)
 #endif
 
 #ifdef GPI4_LINE_NAMES
-External (GPI4_LINE_NAMES)
+External (GPI4_LINE_NAMES, PkgObj)
 #endif
 
 #ifdef GPI5_LINE_NAMES
-External (GPI5_LINE_NAMES)
+External (GPI5_LINE_NAMES, PkgObj)
 #endif
 
 #ifdef GPI6_LINE_NAMES
