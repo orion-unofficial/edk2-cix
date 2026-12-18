@@ -158,9 +158,15 @@ The firmware-oriented `buildbox-*` targets install the slimmer firmware
 dependency profile inside the reusable container; `buildbox-deb` switches that
 same container to the fuller packaging profile when needed.
 
-Custom builds and current-source ACPI audits require the repository-pinned
-ACPICA `20260408` `iasl`; Linux buildboxes provision that exact source release
-into `build-cache/acpica/` after checking its SHA-256 digest. Historical vendor
+Custom builds resolve the latest stable open-acpica/acpica Unix archive
+once and verify its upstream SHA-256. BuildOptions records the release,
+tag commit and archive digest. Use ACPICA_VERSION=YYYYMMDD for a specific
+release. For offline use set ACPICA_IDENTITY=version:commit:sha256 and
+ACPICA_ARCHIVE to the corresponding local Unix tarball. Use the Linux
+buildbox to build both tools from source. The upstream ACPICA tools are
+available under BSD-3-Clause OR GPL-2.0-only.
+
+Historical vendor
 replay instead uses Debian Bookworm's ACPICA `20200925`, matching the Radxa
 release environment. The build-branch wrapper renders the exact
 `source/vendor/radxa/<version>/edk2-stable202208` source for the requested
