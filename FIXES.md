@@ -116,10 +116,11 @@ offset model.
 
 ### GPU cache coherency
 
-The GPU retains its native `_CCA=1` coherency contract, matching the maintained
-ACPI Table Upgrade profiles. The previous forced non-coherent declaration has
-been removed. Kernel and GPU workload qualification remains separate from
-successful ACPI compilation.
+With `ENABLE_FIRMWARE_FIXES=false`, the Sky1 Mali-G720 GPU (`CIXH5000`)
+retains the vendor `_CCA=1` declaration. With `ENABLE_FIRMWARE_FIXES=true`,
+ACPI declares the GPU non-coherent (`_CCA=0`). Physical cache coherency and
+GPU workloads require separate hardware testing beyond ACPI compilation
+and validation.
 
 ### SCMI Bus Performance Domains
 
