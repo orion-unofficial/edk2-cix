@@ -152,12 +152,14 @@ The firmware-oriented `buildbox-*` targets install the slimmer firmware
 dependency profile inside the reusable container; `buildbox-deb` switches that
 same container to the fuller packaging profile when needed.
 
-All current firmware builds and ACPI audits require the repository-pinned
-ACPICA `20260408` `iasl`. Linux buildboxes provision that exact source release
-into `build-cache/acpica/` after checking its SHA-256 digest. A direct host
-build may set `IASL=/path/to/iasl`, but the compiler is rejected unless its
-reported version is exactly `20260408`; in particular, the older macOS
-Homebrew `20200925` compiler is not used.
+Custom builds resolve the latest stable open-acpica/acpica Unix archive
+once and verify its upstream SHA-256. BuildOptions records the release,
+tag commit and archive digest. Use ACPICA_VERSION=YYYYMMDD for a specific
+release. For offline use set ACPICA_IDENTITY=version:commit:sha256 and
+ACPICA_ARCHIVE to the corresponding local Unix tarball. Use the Linux
+buildbox to build both tools from source. The upstream ACPICA tools are
+available under BSD-3-Clause OR GPL-2.0-only. Historical vendor replay
+uses its original toolchain.
 
 For non-buildbox workflows, the base OS is whichever environment you are
 already building in. Host-native builds therefore use the host distro, and the
