@@ -2,10 +2,7 @@
 """Drive the linked SNP from the actual EDK2 exit and map-key checks, with synthetic services."""
 
 from argparse import ArgumentParser
-from ctypes import CDLL, CFUNCTYPE, c_int, c_uint64
-from hashlib import sha256
 from pathlib import Path
-from subprocess import run
 import sys
 from tempfile import TemporaryDirectory
 
@@ -15,39 +12,20 @@ if not __package__:
 from ci.check_orion_network_inventory import ESSENTIAL
 from experimental.rtl8126 import exercise as snp
 from experimental.rtl8126.exercise import require
-from experimental.rtl8126.pci_dma import PciGuest
+from experimental.rtl8126.pci_dma import ALLOCATE, FREE, MAP, ROOT, UNMAP, PciGuest
+from experimental.rtl8126.exit_core import NOTIFY, compile_exit, extract
 
-CORES = {
-    ('372a8d28b006a5140ba9a7f37f9767c313d98e996dc9c73e835df149d1be1434',
-     '64bafad6b41887094644022866dcdc6d6703fc7a46d6ef218d26b975fe25d887'): '202208',
-    ('712f5c3ae2b484bc90a90a6d5827f7cc27a470a27c204700b7692dea11f01ed9',
-     'c908121d2285064440202b44fe8e01b1e882b16e8349c0683a1cd42e832a2295'): '202611',
-}
-NOTIFY = CFUNCTYPE(c_uint64, c_int)
 BEFORE, TIMER, FAILED, FINAL = range(1, 5)
 
 
 def core(workspace, tmp):
     dxe = workspace / 'MdeModulePkg/Core/Dxe'
-    sources = [(dxe / name).read_bytes() for name in ('Mem/Page.c', 'DxeMain/DxeMain.c')]
-    version = CORES.get(tuple(sha256(src).hexdigest() for src in sources))
-    require(version is not None, 'unreviewed DXE Core sources')
-    with (tmp / 'CoreFunctions.h').open('w', encoding='ascii') as out:
-        for src, name in zip(sources, ('CoreTerminateMemoryMap', 'CoreExitBootServices'), strict=True):
-            text = src.decode().replace('\r\n', '\n')
-            start = text.index('\n' + name + ' (\n')
-            out.write('EFI_STATUS' + text[start:text.index('\n}', start) + 2] + '\n')
-    lib = tmp / 'core.so'
-    run(['cc', '-std=c11', '-shared', '-fPIC', '-Werror', '-I', tmp,
-         Path(__file__).with_name('TestExit.c'), '-o', lib], check=True)
-    attempt = CDLL(str(lib)).Attempt
-    attempt.argtypes = [c_uint64, NOTIFY, c_int]
-    attempt.restype = c_uint64
-    return version, attempt
+    policy, header = extract(lambda path: (dxe / path).read_bytes())
+    return policy, compile_exit(header, tmp)
 
 
-def check(version, attempt, guest, scenario):
-    early = version == '202611'
+def check(policy, attempt, guest, scenario):
+    early = policy != 'final-only'
     if scenario == 'local':
         guest.bind()
     else:
@@ -82,16 +60,37 @@ def check(version, attempt, guest, scenario):
     expected = ([BEFORE] if early else []) + [TIMER]
     require((guest.map_key != key) == changed, 'unexpected memory map mutation')
     if retry:
+        released = list(guest.calls)
         require(status == 0x8000000000000002 and events == expected + [FAILED]
                 and not guest.exiting, 'incorrect failed exit')
-        key = guest.map_key  # loader refreshes its map
+        # A second stale key must not rearm DMA or repeat reclamation.
+        key = guest.map_key
+        repeat = [BEFORE] if policy == 'every-attempt' else []
+        status = attempt(key - 1, notify, 0)
+        expected += [FAILED, *repeat, TIMER]
+        if errors:
+            raise errors[0]
+        require(status == 0x8000000000000002 and events == expected + [FAILED]
+                and guest.map_key == key and guest.calls == released, 'non-idempotent stale retry')
+        # Loader refreshes its map and uses the new key.
         status = attempt(key, notify, 0)
         if errors:
             raise errors[0]
-        expected += [FAILED, TIMER]
-        require(guest.map_key == key, 'retry changed the memory map')
+        expected += [FAILED, *repeat, TIMER]
+        require(guest.map_key == key and guest.calls == released, 'retry repeated cleanup')
     require(not status and events == expected + [FINAL], 'exit event order or retry failed')
     retained = scenario not in ('local', 'shutdown') and not changed
+    ops = [] if scenario == 'local' else [ALLOCATE, MAP]
+    if changed or scenario == 'shutdown':
+        ops += [UNMAP, FREE]
+    if retained:
+        require(guest.calls == [(layer, op) for op in ops for layer in (snp.PCI, ROOT, guest.dma.protocol)]
+                and guest.dma.pending is None and guest.dma.pages == {snp.DMA: (144, 0x4001)}
+                and list(guest.nic.mappings.values()) == [(snp.DMA, 144 * 4096)]
+                and sorted(guest.dma.pool.values()) == [32, 40]
+                and guest.attrs == [(next(iter(guest.nic.mappings)), 3)], 'unaccounted DMA retention')
+    else:
+        guest.verify(*ops)
     require(guest.exiting and guest.cfg[4] == 2 and not guest.nic.tx and
             bool(guest.dma.pages) == bool(guest.nic.mappings) == retained, 'unsafe handoff')
 

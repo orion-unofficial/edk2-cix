@@ -66,9 +66,9 @@ boot-services pool outside the SNP allocation.
 ## Private firmware build
 
 Use a fresh, disposable Linux checkout of the exact rendered custom
-target in `$FW`. Keep `$OUT` outside that tree. Use O6 or O6N and
-Radxa 1.2.4 or 1.3.3 on 202208 or 202611. The helper checks the
-effective DSC/FDF pair before applying the shared selection patch.
+target in `$FW`. Keep `$OUT` outside that tree. Use a maintained O6 or O6N
+campaign target. The helper checks the effective DSC/FDF pair and
+the DXE exit implementation before applying the shared selection patch.
 The copy replaces the board DSC symlink in this disposable overlay
 without writing through it into the imported platform.
 
@@ -103,14 +103,17 @@ reset completion and a readback of bus mastering disabled. Retain
 the mapping on timeout and quarantine ambiguous release failures.
 Local boot without initialization allocates no DMA. Successful Shutdown
 or disconnect returns the mapping and all pages before the final map.
-The 202611 core signals the [before-exit group](https://uefi.org/specs/UEFI/2.11/07_Services_Boot_Services.html)
-once before it checks the map key. The driver closes the port to new
+The stock Sky1 path with DIAGS_KERNEL_ENABLE disabled selects
+MdeModulePkg DXE. It signals the [before-exit group](https://uefi.org/specs/UEFI/2.11/07_Services_Boot_Services.html)
+before checking the map key on every attempt from 202302 through
+202411 and once on the first attempt from 202502 through 202611. The driver closes the port to new
 work and attempts synchronous release. A changed key requires a fresh
 map and retry, as in the [Linux EFI stub](https://github.com/torvalds/linux/blob/v6.18/drivers/firmware/efi/libstub/efi-stub-helper.c#L416-L448).
-The handoff test compiles both version-pinned DXE exit functions
-and supplies synthetic notification dispatch and memory descriptors.
+The handoff test compiles the selected DXE event registration,
+signal, dispatch, TPL restore, exit and map-key functions. Locks,
+devices and service tables are simulated with an empty descriptor list.
 
-202208 has only the final notification. It cannot free memory there.
+202208 and 202211 have only the final notification. The driver cannot free memory there.
 An interface still active then, or an earlier failed release, can
 retain 576 KiB of runtime pages. The final callback attempts any
 remaining stop without relying on timer events or callback order.
