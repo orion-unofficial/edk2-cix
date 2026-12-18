@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from diagnostics import inspect_ddr_config as ddr
+from experimental.sky1_se.vendor_trial import request
 from reconstruction_common import ReconstructionError
 
 
@@ -39,6 +40,23 @@ def cdc_fixture():
 
 
 class DecoderTests(unittest.TestCase):
+    def test_trial_is_explicit_and_non_cumulative(self):
+        original = bytes(cdc_fixture())
+        for value in (0, 1):
+            result = request(original, value)
+            block = ddr.memory_config(result)["bset"]
+            self.assertEqual(block["overrides"]["MemIEcc"], value)
+            self.assertEqual([i - block["offset"] for i, b in enumerate(result) if b != original[i]], [10, 43])
+            with self.assertRaisesRegex(ValueError, "pristine"):
+                request(result, 1 - value)
+        for invalid in (True, -1, 2, 255):
+            with self.assertRaisesRegex(ValueError, "explicit"):
+                request(original, invalid)
+        invalid = bytearray(original)
+        invalid[ddr.memory_config(original)["bset"]["offset"] + 10] ^= 1
+        with self.assertRaisesRegex(ValueError, "checksum"):
+            request(invalid, 1)
+
     def test_cdcb_profiles_and_corruption(self):
         data = cdc_fixture()
         data[7] = 0x8f
@@ -274,6 +292,9 @@ class DecoderTests(unittest.TestCase):
             self.assertEqual(assess(**records, se_uart=(begin + end) * 2), "unknown")
             self.assertEqual(assess(**records, se_uart=begin + b"Channel 2 bist timeout\n" + end),
                              "failure-observed")
+            for event, expected in ((b"IECC_DBE", "failure-observed"), (b"ECC_DBE_RD", "unknown")):
+                uart = begin + b"CH2 DDRC IRQ " + event + b" detected. st 0x4\n" + end
+                self.assertEqual(assess(**records, se_uart=uart), expected)
             halt = b"IECC halt mask=f start=f done=b pass=b timeout=4 fail=0 stale=0\r\n"
             self.assertEqual(assess(bl1=bl1, se_uart=begin + halt), "failure-observed")
             with patch.object(ddr, "INTERLOCK_WINDOW", ddr.digest(bl1[ddr.SE_WINDOW])):

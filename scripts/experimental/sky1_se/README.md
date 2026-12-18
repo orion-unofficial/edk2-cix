@@ -99,3 +99,31 @@ fused identity, signing authority or physical handshakes.
   monotonic deadline. There is no AP hardware binding.
   Warm reset, sleep or IRQ handoff invalidates the snapshot until cold
   initialisation. Cold priming never certifies current protection.
+
+## Independent vendor-SE control and request
+
+Use an unmodified ZIP and adjacent tester-manifest.json from the frozen
+2a64b558dad release. The lab checks both digests and the full image
+against the accepted manifest. It never updates the release. Select
+one policy per fresh private output directory.
+
+```sh
+python3 "$lab/vendor_trial.py" "$ZIP" --policy control-disabled --private-output "$PRIVATE/control"
+python3 "$lab/vendor_trial.py" "$ZIP" --policy inline-experimental --private-output "$PRIVATE/request"
+# Linux with Unicorn 2.1.4
+python3 "$lab/probe_request.py" "$ZIP"
+```
+
+Only type 3 BSET MemIEcc and its checksum change. **This is persistent
+configuration if installed.** An updater that preserves DDR settings
+may instead omit the request or prevent rollback. Neither image is for
+distribution. Require separate permission, independent full recovery
+including BSET, isolated storage, external SE UART2 capture and the
+[DDR trial checks](../../../docs/src/ddr-ecc-qualification.md). Verify
+the actual cold-boot settings and restore the disabled control afterwards.
+
+The probe supplies CDCB block lookup and modelled I/O. It executes the
+Radxa override import and priming wrapper in the same feature state.
+It does not execute the complete boot or fix the vendor's discarded
+result. Only a consistent same-boot observation may be treated as
+provisionally active. No memory admission or correction claim follows.

@@ -491,6 +491,8 @@ def vendor_inline_ecc(report: dict, capacity_gib: int | None, same_boot: bool) -
         return result("positively-failed", "source_interlock_halt")
     if stops & {"inline_halt", "bist_failure", "training_failure", "ddr_init_error"}:
         return result("failure-observed", "ddr_failure_in_capture")
+    if any(event["event"] == "IECC_DBE" for event in uart.get("events", [])):
+        return result("failure-observed", "inline_uncorrectable_in_capture")
     if any(row["raw"] & 0x4c for row in status):  # Inline UE, multiple UE or writeback failure
         return result("failure-observed", "inline_error_in_snapshot")
     if not same_boot:
