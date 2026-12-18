@@ -10,7 +10,7 @@
 External (PCIE_X8_VCC_REGULATOR, DeviceObj)
 #endif
 
-#ifdef PCIE_X4_VCC_REGULATOR
+#if PCIE_X4_VCC_SUPPLY
 External (PCIE_X4_VCC_REGULATOR, DeviceObj)
 #endif
 
@@ -54,7 +54,7 @@ Device (PRC0) { /* PCIE0 X8 */
   Name (MAPM, 3)
   Name (ASPM, 0)
 
-  Method(_INI, 0) {
+  Method(_INI, 0, Serialized) {
     // init pcie bandwidth
     Local0 = GETV(ARV_PCIE_RP_00_BANDWITCH_OFFSET)
     Local1 = 0
@@ -296,7 +296,7 @@ Device (PCP0) //PCIE PHY1
 
     Name (NUML, 8)
 
-    Method(_INI, 0) {
+    Method(_INI, 0, Serialized) {
       // init pcie bandwidth
       Local0 = GETV(ARV_PCIE_RP_00_BANDWITCH_OFFSET)
       Local1 = 0
@@ -342,7 +342,7 @@ Device (PRC1) { /* PCIE2 X4 */
   Name (MAPM, 3)
   Name (ASPM, 0)
 
-  Method(_INI, 0) {
+  Method(_INI, 0, Serialized) {
     // init pcie bandwidth
     Local0 = GETV(ARV_PCIE_RP_01_BANDWITCH_OFFSET)
     Local1 = 0
@@ -478,7 +478,7 @@ Device (PRC1) { /* PCIE2 X4 */
           Package () { "device_type", "pci" },
           Package () { "vendor-id", 0x1f6c },
           Package () { "device-id", 0x0001 },
-          Package () { "bus-range", Package () { 0x90, 0xbf } },
+          Package () { "bus-range", Package () { 0x90, 0xaf } },
           Package () { "max-link-speed", MLKS },
           Package () { "num-lanes", NUML },
           Package () { "cdns,no-inbound-bar", 0 },
@@ -570,7 +570,7 @@ Device (PCP1) //PCIE PHY1
 
     Name (NUML, 4)
 
-    Method(_INI, 0) {
+    Method(_INI, 0, Serialized) {
       // init pcie bandwidth
       Local0 = GETV(ARV_PCIE_RP_01_BANDWITCH_OFFSET)
       Local1 = 0
@@ -614,7 +614,7 @@ Device (PRC2) { /* PCIE3 X2 */
   Name (MAPM, 3)
   Name (ASPM, 0)
 
-  Method(_INI, 0) {
+  Method(_INI, 0, Serialized) {
     // init pcie bandwidth
     Local0 = GETV(ARV_PCIE_RP_02_BANDWITCH_OFFSET)
     Local1 = 0
@@ -827,7 +827,7 @@ Device (PRC3) { /* PCIE4 X1_1 */
   Name (MAPM, 3)
   Name (ASPM, 0)
 
-  Method(_INI, 0) {
+  Method(_INI, 0, Serialized) {
     // init pcie max speed
     Local0 = GETV(ARV_PCIE_RP_03_MAX_SPEED_OFFSET)
     Local1 = 0
@@ -1033,7 +1033,7 @@ Device (PRC4) { /* PCIE3 X1_0 */
   Name (MAPM, 3)
   Name (ASPM, 0)
 
-  Method(_INI, 0) {
+  Method(_INI, 0, Serialized) {
     // init pcie max speed
     Local0 = GETV(ARV_PCIE_RP_04_MAX_SPEED_OFFSET)
     Local1 = 0
@@ -1308,7 +1308,7 @@ Device (PCP2) //PCIE PHY1
 
     Name (NUML, 2)
 
-    Method(_INI, 0) {
+    Method(_INI, 0, Serialized) {
       // init pcie bandwidth
       Local0 = GETV(ARV_PCIE_RP_02_BANDWITCH_OFFSET)
       Local1 = 0
