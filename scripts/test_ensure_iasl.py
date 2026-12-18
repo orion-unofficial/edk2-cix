@@ -31,6 +31,13 @@ def write_fake_iasl(path: pathlib.Path, version: str) -> None:
 
 
 class EnsureIaslTests(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        pin = "20260930:" + "a" * 40 + ":" + "b" * 64
+        env = patch.dict(os.environ, ACPICA_IDENTITY=pin, ACPICA_VERSION="", ARTEFACT_MODE="custom")
+        env.start()
+        self.addCleanup(env.stop)
+
     def test_provisioning_keeps_stdout_machine_readable(self) -> None:
         script = SCRIPT.read_text(encoding="utf-8")
         self.assertRegex(script, r'make -C "\$\{source_root\}/generate/unix" iasl \\\n.*NOWERROR=FALSE >&2')
@@ -62,7 +69,7 @@ class EnsureIaslTests(unittest.TestCase):
     def test_accepts_the_pinned_2026_release(self) -> None:
         with tempfile.TemporaryDirectory() as tempdir:
             iasl = pathlib.Path(tempdir) / "iasl"
-            write_fake_iasl(iasl, "20260408")
+            write_fake_iasl(iasl, "20260930")
             result = subprocess.run(
                 [str(SCRIPT), "--verify", str(iasl)],
                 check=False,
@@ -85,7 +92,7 @@ class EnsureIaslTests(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("ACPICA 20200925", result.stderr)
-            self.assertIn("requires 20260408", result.stderr)
+            self.assertIn("requires 20260930", result.stderr)
 
     def test_accepts_2020_release_for_historical_replay(self) -> None:
         with tempfile.TemporaryDirectory() as tempdir:
