@@ -29,8 +29,9 @@
       SIGN = 0x50434303                     \
       FLAG = 0x00                           \
 
+// MSGP is a 768-bit field. Read its 96-byte buffer into a method local
+// before restoring MSGA or releasing MBXM, including on the CIX path.
 #define MAILBOX_SCMI_PROCESS                \
-    Name(RESP, Buffer(96) {})               \
     MSGP = BUFF                             \
     CFRE = 0                                \
     BEEL = 1                                \
@@ -47,7 +48,7 @@
         Release(MBXM)                       \
         Return(Buffer(4){ACPI_SCMI_TIMEOUT})\
     }                                       \
-    RESP = MSGP                             \
+    Local2 = MSGP                           \
     Release(MBXM)                           \
 
 #define CIX_MAILBOX_SCMI_BEGIN              \
@@ -72,7 +73,6 @@
       MSGA = CIX_SCMI_MESSAGE_ATTRIBUTES    \
 
 #define CIX_MAILBOX_SCMI_PROCESS            \
-    Name(RESP, Buffer(96) {})               \
     MSGP = BUFF                             \
     CFRE = 0                                \
     BEEL = 1                                \
@@ -89,7 +89,7 @@
         Release(MBXM)                       \
         Return(Buffer(4){ACPI_SCMI_TIMEOUT})\
     }                                       \
-    RESP = MSGP                             \
+    Local2 = MSGP                           \
     MSGA = Local1                           \
     Release(MBXM)                           \
 
@@ -346,7 +346,7 @@ Device(PMMX){
     //Process Request
     MAILBOX_SCMI_PROCESS
     //Process response
-    Return(RESP)
+    Return(Local2)
   }
 
   //Get power domain state,Arg0=power domain id
@@ -360,7 +360,7 @@ Device(PMMX){
     //Process Requests
     MAILBOX_SCMI_PROCESS
     //Process response
-    Return(RESP)
+    Return(Local2)
   }
 
   //Get performance level,Arg0=domain id, Arg1=level index
@@ -375,7 +375,7 @@ Device(PMMX){
     //Process Requests
     MAILBOX_SCMI_PROCESS
     //Process response
-    Return(RESP)
+    Return(Local2)
   }
 
   //Get Clock Rate, Arg0=ClockId
@@ -391,7 +391,7 @@ Device(PMMX){
     //Process Requests
     MAILBOX_SCMI_PROCESS
     //Process response
-    Return(RESP)
+    Return(Local2)
   }
 
   //Set Clock Rate, Arg0=ClockId, Arg1=Clock Low Word, Arg2=Clock High Word.
@@ -410,7 +410,7 @@ Device(PMMX){
     //Process Request
     MAILBOX_SCMI_PROCESS
     //Process response
-    Return(RESP)
+    Return(Local2)
   }
 
   //Clock Describe Rates, Arg0=ClockId, Arg1=Rate Index
@@ -427,7 +427,7 @@ Device(PMMX){
     //Process Request
     MAILBOX_SCMI_PROCESS
     //Process response
-    Return(RESP)
+    Return(Local2)
   }
 
 
@@ -445,7 +445,7 @@ Device(PMMX){
     //Process Request
     MAILBOX_SCMI_PROCESS
     //Process response
-    Return(RESP)
+    Return(Local2)
   }
 
   /* System Control and Management Interface (SCMI) Sensor Protocol*/
@@ -470,7 +470,7 @@ Device(PMMX){
     //Process Request
     MAILBOX_SCMI_PROCESS
     //Process response
-    Return(RESP)
+    Return(Local2)
   }
 
   //Set PM fan mode, Arg0=fan mode
@@ -485,6 +485,6 @@ Device(PMMX){
     //Process Requests
     CIX_MAILBOX_SCMI_PROCESS
     //Process response
-    Return(RESP)
+    Return(Local2)
   }
 }
