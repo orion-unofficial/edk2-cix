@@ -20,6 +20,7 @@ These rules supplement any global `AGENTS.md`. This repository builds **boot-cri
 
 - For authorised checkpoint corrections, follow the guarded `make integrate-source-release TYPE=unofficial ... ALLOW_REPLACE=1 WRITE=1` process in the maintenance docs. Preserve ancestry, source/manifest identities and original checkpoints; maintain the active line via `SOURCE_UNOFFICIAL_REF=source/unofficial/<line>/current`. No ad hoc correction refs or checkpoint-history rewrites.
 
+- Maintain fixes across the whole firmware campaign inventory, including point releases, intermediate platform lifts and retained Radxa versions. Check both directions at capability boundaries, cover every applicable composition in smoke tests and record concrete reasons for exceptions. Keep frozen historical selectors and replay inputs intact.
 - Prove inclusion with focused tree/patch comparisons (`git range-diff`, `git cherry`, diffs), not commit ancestry alone. Review each Radxa/EDK2 boundary and dependencies; use `PROPAGATE_RELEASE_BRANCHES=all` only for reviewed, validated cross-release propagation. Changes to frozen inputs, helpers or criteria require fresh qualification while retaining earlier evidence. Never weaken tests or refresh metadata merely to conceal incoherence.
 
 - **Publication (separate authorisation):** dry-run `make publish-source-update`; verify exact objects/trees, author/committer identity and remote leases; atomically publish `build` plus affected source refs, then `make check-remote-source-coherence`. `FORCE=1` bypasses only the publisher's commit-identity guard.

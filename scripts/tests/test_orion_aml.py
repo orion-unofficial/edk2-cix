@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import tarfile
 import tempfile
@@ -12,7 +13,9 @@ from unittest.mock import patch
 
 import acpica
 import validate_orion_aml as aml
-from reconstruction_common import show_file
+from ci.firmware_ci_matrix import maintained_lifts
+from integration.source_porting import git_blob_bytes_batch
+from source_lifecycle import tree_entries
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = "20260930"
@@ -91,17 +94,61 @@ class Resolution(unittest.TestCase):
 
 class OrionAml(unittest.TestCase):
     def test_maintained_producers_use_the_reviewed_tools(self):
-        for family in ("1.2.4", "1.3.3"):
-            for base in ("202208", "202611"):
-                ref = f"source/unofficial/{family}/edk2-stable{base}"
-                for file in ("scripts/acpica.py", "scripts/validate_orion_aml.py", "scripts/orion_cpu_fixture.c"):
-                    self.assertEqual(show_file(ROOT, ref, file), (ROOT / file).read_bytes(), ref)
-                flags = show_file(ROOT, ref, "src/Makefile")
-                self.assertIn(b"validate_orion_aml.py", flags)
-                for layer in ("overlay", "overlay-experimental-uefi-settings"):
-                    path = f"custom/{layer}/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/AcpiSocTables.inf"
-                    flags += show_file(ROOT, ref, path)
-                self.assertNotRegex(flags, rb"(?:^|\s)-v(?:r|w\s*\d+|a|e)\b")
+        shared = ("scripts/acpica.py", "scripts/validate_orion_aml.py", "scripts/orion_cpu_fixture.c",
+                  "scripts/orion-options.mk")
+        tables = "edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/"
+        # These fixes have a single preimage contract across platform lifts.
+        # Check the Cadence producer separately because power properties vary.
+        policy = json.loads((ROOT / "config/policies.json").read_text())["firmware_qualification_policy"]
+        common = ["custom/overlay/" + tables + f"Dsdt-{part}.asl"
+                  for part in ("AcpiRam", "Clock", "Dtpm", "Gpio", "ResLookup", "ScmiMailbox", "TrEE")]
+        common += [f"custom/overlay/edk2-platforms/Platform/Radxa/Orion/{board}/Drivers/AcpiPlatfomTables/GpioLeds.asl"
+                   for board in policy["boards"]]
+        sources = {}
+        cadence_path = "custom/overlay/" + tables + "Dsdt-CdnsPcie.asl"
+        infs = [f"custom/{layer}/{tables}AcpiSocTables.inf"
+                for layer in ("overlay", "overlay-experimental-uefi-settings")]
+        paths = (*shared, "scripts/ensure_iasl.sh", "src/Makefile", "src/scripts/generate_build_recipe.py",
+                 cadence_path, *infs, *common)
+        seen = set()
+        for family, base, ref in maintained_lifts(ROOT):
+            with self.subTest(family=family, base=base, ref=ref):
+                entries = tree_entries(ROOT, ref, paths)
+                for path in common:
+                    identity = entries[path].object_id
+                    self.assertEqual(identity, sources.setdefault(path, identity), path)
+                ids = tuple(entries[path].object_id for path in paths)
+                if ids in seen:
+                    continue
+                seen.add(ids)
+                blobs = git_blob_bytes_batch(ROOT, ids)
+                data = {path: blobs[entries[path].object_id] for path in paths}
+                for file in shared:
+                    self.assertEqual(data[file], (ROOT / file).read_bytes(), ref)
+                resolver = data["scripts/ensure_iasl.sh"]
+                self.assertIn(b'exec python3 "$script_dir/acpica.py"', resolver)
+                flags = data["src/Makefile"]
+                self.assertEqual(flags.count(b'python3 "$(REPO_ROOT)/scripts/acpica.py" --resolve'), 1)
+                self.assertIn(b'$(call BUILD_CONFIG_STAMP,%): FORCE $(ACPICA_SELECTION)', flags)
+                self.assertIn(b'ACPICA_IDENTITY=$$pin', flags)
+                self.assertIn(b'ACPICA source: %s', flags)
+                self.assertIn(b"'ACPICA_IDENTITY'", data["src/scripts/generate_build_recipe.py"])
+                tag, = re.findall(rb'build\s+-a AARCH64 -t (\w+)', flags)
+                output = b'"$$WORKSPACE/Build/$*/$(UEFI_TARGET)_' + tag + b'"'
+                gate = b'python3 "$(REPO_ROOT)/scripts/validate_orion_aml.py" --build-dir ' + output
+                self.assertLess(flags.index(gate), flags.index(b'cp -a ' + output))
+                devices = re.split(rb'Device\s*\(PRC([0-4])\)', data[cadence_path])
+                self.assertCountEqual(devices[1::2], [b"0", b"1", b"2", b"3", b"4"])
+                for device in devices[2::2]:
+                    region = device.split(b"WordBusNumber (", 1)[1].split(b")", 1)[0]
+                    region = re.sub(rb'//[^\n]*', b'', region)
+                    lo, hi, _, size = (int(v.strip(), 0) for v in region.split(b",")[-4:])
+                    self.assertEqual(hi - lo + 1, size)
+                    prop, = re.findall(rb'"bus-range",\s*Package\s*\(\)\s*\{\s*(\w+),\s*(\w+)', device)
+                    self.assertEqual((lo, hi), tuple(int(v, 0) for v in prop))
+                for file in ("src/Makefile", *infs):
+                    self.assertNotRegex(data[file], rb"(?:^|\s)-v(?:r|w\s*\d+|a|e)\b")
+        self.assertTrue(seen)
 
     def test_round_trip_checks_every_byte_after_externals(self):
         name = b"\x15\\.\x5fSB_CPB0\x04\x00"

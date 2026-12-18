@@ -13,8 +13,9 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from reconstruction_common import (
-    NATIVE_STMM_CHECKPOINT_TARGET, ReconstructionError, main_wrapper, matrix_release_branches, source_target_name,
-    release_entry, show_file, unofficial_line_policies, version_key,
+    NATIVE_STMM_CHECKPOINT_TARGET, ReconstructionError, active_unofficial_source_ref, edk2_ref_for_release,
+    main_wrapper, matrix_release_branches, release_entry, show_file, source_target_name,
+    unofficial_line_policies, unofficial_source_ref, version_key,
 )
 from build.validate_release_inputs import validate_inputs
 
@@ -34,6 +35,27 @@ def qualification_releases(policy: dict) -> tuple[list[str], list[str]]:
     edk2 = [qualification["baseline_edk2_release"], current["current_edk2_release"]]
     radxa = [qualification["retained_custom_radxa_release"], current["current_radxa_release"]]
     return list(dict.fromkeys(edk2)), list(dict.fromkeys(radxa))
+
+
+def campaign_releases(repo: Path) -> list[str]:
+    records = json.loads((repo / "config/refs-edk2.json").read_text())["releases"]
+    return sorted((r["edk2_ref"].removeprefix("edk2-stable") for r in records), key=version_key)
+
+
+def maintained_lifts(repo: Path):
+    """Use the campaign's maintained checkpoints, including the former line tip."""
+    policy = json.loads((repo / "config/policies.json").read_text())
+    qualification = policy["firmware_qualification_policy"]
+    releases = campaign_releases(repo)
+    if not set(qualification["required_edk2_releases"]) <= set(releases):
+        raise ReconstructionError("maintained EDK2 release missing from the source inventory")
+    for release in releases:
+        base = edk2_ref_for_release(release)
+        for family in qualification["stock_radxa_releases"]:
+            # As in check_source_build_inputs.effective_source_refs, use the
+            # versioned checkpoint even where the ordinary name replays history.
+            ref = active_unofficial_source_ref(repo, family, base) or unofficial_source_ref(repo, family, base)
+            yield family, release, ref
 
 
 def stock_matrix(targets: list[str], policy: dict) -> dict:
@@ -201,8 +223,7 @@ def main() -> None:
     branches, _ = matrix_release_branches(ROOT)
     targets = [source_target_name(branch) for branch in branches]
     if args.edk2_release:
-        records = json.loads((ROOT / "config/refs-edk2.json").read_text())["releases"]
-        supported = sorted((r["edk2_ref"].removeprefix("edk2-stable") for r in records), key=version_key)
+        supported = campaign_releases(ROOT)
         matrix = campaign_shard(targets, policy, supported, args.edk2_release)
     elif args.stock:
         matrix = stock_matrix(targets, policy)

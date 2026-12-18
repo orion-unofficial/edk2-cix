@@ -19,6 +19,15 @@ obsolete, superseded or genuinely absent. Preserve imported vendor/component
 bytes, checkpoint ancestry, required refs and protected compatibility tags.
 See root `AGENTS.md` and `MAINTENANCE.md` for the ref and publication rules.
 
+Use the campaign inventory for every fix. Check retained Radxa sources
+against each supported EDK2 base, including point releases. Exercise
+`maintained_lifts` in focused tests, deduplicating equivalent inputs after
+resolving overlays. The former line tip uses the maintained checkpoint
+selector for these checks. Preserve its historical selector separately.
+Prefer shared fixes and test actual capabilities on both sides of transitions.
+Retain an exception only while its implementation or replay contract requires it.
+A smoke test of every lift complements signed builds at affected boundaries.
+
 ## Overlay completeness
 
 EDK2 can resolve an INF from `src/` but select its module directory from a custom

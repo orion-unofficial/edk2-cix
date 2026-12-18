@@ -140,6 +140,18 @@ class FirmwareReconfigurationTests(unittest.TestCase):
             self.assertNotIn("UNEXPECTED CONTINUATION\n", result.stdout)
             self.assertFalse((final / "bl33-layout.json").exists())
 
+    def test_compiler_identity_invalidates_the_board_cache(self):
+        for board in ("O6", "O6N"):
+            output, initial = self.configure(board=board)
+            pin = self.base["ACPICA_IDENTITY"]
+            self.assertEqual(initial["ACPICA_IDENTITY"], pin)
+            stale = output / "cix_flash_all.bin"
+            stale.write_bytes(b"previous")
+            replacement = pin[:-1] + "c"
+            _, updated = self.configure({"ACPICA_IDENTITY": replacement}, board=board)
+            self.assertEqual(updated["ACPICA_IDENTITY"], replacement)
+            self.assertFalse(stale.exists())
+
     def test_driver_selections_invalidate_the_board_cache_and_resolve_auto(self):
         for board, default in (("O6", "TRUE"), ("O6N", "FALSE")):
             output, initial = self.configure(board=board)
