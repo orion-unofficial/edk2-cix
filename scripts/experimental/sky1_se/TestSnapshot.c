@@ -199,6 +199,8 @@ static void Mailbox(const uint8_t *Digest, const uint8_t *Boot, const uint8_t *C
   }
 }
 
+void TestAp(ORION_READER Initial, const uint8_t *First, const uint8_t *Second);
+
 int main(void) {
   uint8_t Digest[32], Boot[16], Cdob[24], First[124], Second[124];
   const uint8_t A[16] = {0x33, 0x22, 0x11, 0, 0x77, 0x66, 0x55, 0x44, 0xbb, 0xaa, 0x99, 0x88, 0xff, 0xee, 0xdd, 0xcc};
@@ -217,6 +219,7 @@ int main(void) {
   Bad = (ORION_READER){0};
   assert(!OrionOpen(&Bad, Digest, Boot, Cdob, 24, 16));
   assert(OrionOpen(&L.Reader, Digest, Boot, Cdob, 24, 32));
+  TestAp(L.Reader, First, Second);
   ORION_COLD_STATE Expected = L.Reader.Inline ? OrionColdPrimed : OrionDisabled;
   Mailbox(Digest, Boot, Cdob, First, Second, A, B, Expected);
   memcpy(L.Data, First, 124);

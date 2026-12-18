@@ -93,12 +93,42 @@ fused identity, signing authority or physical handshakes.
   `OrionReadMailbox` follows the retained MailBoxLib register sequence
   with ordered callbacks, checks idle and fresh completion, and compares
   two copies before release. An ambiguous transaction quarantines the
-  channel instead of forcing ready on timeout. The lab uses a synthetic
-  register peer. A real AP owner must arbitrate the entire AP2SE REE
-  block, supply independent nonces, a trusted SE measurement and a
-  monotonic deadline. There is no AP hardware binding.
-  Warm reset, sleep or IRQ handoff invalidates the snapshot until cold
-  initialisation. Cold priming never certifies current protection.
+  channel instead of forcing ready on timeout.
+
+## AP integration boundary
+
+`OrionAp.c` consumes an exclusive, clocked Device mapping supplied
+by its owner. Only DSMC tx4, MBX0 UID 0, channel 10, with message RAM at
+the start of the complete resource is accepted. The software test uses
+RAM and the pinned SE register ISR with captured service replies. IRQ
+delivery, register side effects, power management and ownership are
+simulated. There is no device registration in ordinary builds.
+
+On Linux use the CIX mailbox provider and firmware-node references.
+Validate the effective resources, claim the entire block against other
+clients, retain request storage until retirement and copy both views of
+the same 31 words before completing TX or dispatching another request.
+The provider must drain its own TX IRQ and quarantine ambiguous requests.
+Use kernel I/O accessors in Linux. Keep MBX1 FIFO9, SCMI UIDs 6/7,
+DCT interrupts and DDR acknowledgements outside this transaction.
+Do not submit the query to a vendor SE. A firmware version string or
+successful TX alone cannot identify or qualify the responder.
+
+An early AP owner may pass the first validated v1 frame to a later
+consumer without a runtime mailbox. `OrionImportBoot` requires a trusted
+digest and challenge obtained independently of the frame, a measured
+SE, a matching boot discriminator and an unbroken cold epoch. Seal the
+immutable copy before publishing it, never the entropy. No safe unused
+slot in SocInfo or CDOB is assumed. Reserving memory and authenticating
+the independent context still require a platform producer. This path
+needs one early response. With no mailbox at any stage a new signed SE
+producer and an agreed handoff allocation would be required.
+
+Invalidate the session before reset, suspend or ownership loss. Require
+fresh independent nonces throughout a boot. Preserve the separate pre-ACK
+Inline and Link masks and the shared saturating count per controller.
+Repeated reads cannot supply EDAC error counts, physical addresses or
+proof of returned-data correction. No permanent ABI is assigned.
 
 ## Independent vendor-SE control and request
 

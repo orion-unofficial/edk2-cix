@@ -209,13 +209,28 @@ def check_trace(status, output, version, o6n, inline, suite):
         raise ValueError(f"unexpected phases {list(phases)}")
 
 
-def check_reader(digest, boot, cdob, first, second):
+def check_reader(digest, boot, cdob, first, second, *, source=None):
     """Run the freestanding consumer on the same replies as the Python decoder."""
     here = Path(__file__).resolve().parent
     with TemporaryDirectory() as directory:
         exe = Path(directory) / "reader"
-        subprocess.run(["cc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-UNDEBUG",
-                        here / "OrionSnapshot.c", here / "TestSnapshot.c", "-o", exe], check=True)
+        flags = ["-DORION_TEST_RAM"]
+        if source:
+            # The original ISR and type definitions have no platform dependencies
+            # beyond the real client header and the lab shims in TestAp.c.
+            driver = (source / "driver/mailbox.c").read_bytes()
+            header = (source / "include/mailbox.h").read_bytes()
+            if (sha256(driver).hexdigest() != "2e9b2ab3f7f8cfccb0314bd53999e6154ddb19e6dc39ee320953279bb9382549"
+                    or sha256(header).hexdigest() != "19ae8ce228eab5688be53d98b426915978fd816398a35e3d290f261940744aba"):
+                raise ValueError("unreviewed SE mailbox implementation")
+            start = driver.index(b"#define MBOX_TX_TRIGGER")
+            end = driver.index(b"\n}", driver.index(b"static void cix_mbox_isr(")) + 2
+            (exe.parent / "isr.inc").write_bytes(driver[start:end] + b"\n")
+            (exe.parent / "mailbox.h").write_bytes(header)
+            flags += ["-DORION_ISR", "-I", exe.parent]
+        subprocess.run(["cc", *flags, "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-UNDEBUG",
+                        here / "OrionSnapshot.c", here / "TestSnapshot.c",
+                        here / "OrionAp.c", here / "TestAp.c", "-o", exe], check=True)
         subprocess.run([exe], input=digest + boot + cdob + first + second, timeout=10, check=True)
 
 
@@ -253,7 +268,7 @@ def simulate(lab, cix, flash, bl1_dir, policy):
         samples = re.findall(r"^snapshot=([0-9a-f]{248})$", output, re.M)
         if len(samples) != 2 or any(s[56:88] != tag for s in samples) or f"ok policy={policy} " not in output:
             raise ValueError("invalid mailbox identity or policy")
-        check_emulation(payload, output, reader=check_reader)
+        check_emulation(payload, output, reader=lambda *args: check_reader(*args, source=lab / "firmware/se"))
         print(output, end="", flush=True)
         if policy:
             subprocess.run([*command, "--orion-prime"], check=True, timeout=600)

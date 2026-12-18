@@ -34,7 +34,7 @@ typedef struct {
 typedef struct {
   uint8_t Tag[16], Boot[16], Previous[16];
   uint32_t Total, Aggregate, Flags, Inline;
-  uint64_t LastTime;
+  uint64_t LastTime, ColdEpoch;
   int Ready, Busy, Invalid, Failed;
   ORION_OBSERVATION Record;
 } ORION_READER;
