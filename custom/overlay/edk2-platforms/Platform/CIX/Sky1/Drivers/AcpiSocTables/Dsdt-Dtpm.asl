@@ -32,7 +32,7 @@ Device (DTPM) {
   Name (PKG2, Package (2) { Zero, Zero })
   Name (PKG3, Package (3) { Zero, Zero, Zero })
 
-  Function(_DSM,{IntObj,BuffObj},{BuffObj, IntObj, IntObj, PkgObj})
+  Method(_DSM, 4, Serialized, 0, {IntObj,BuffObj}, {BuffObj, IntObj, IntObj, PkgObj})
   {
     If(LEqual(Arg0, ToUUID ("3dddfaa6-361b-4eb4-a424-8d10089d1653")))
     {
