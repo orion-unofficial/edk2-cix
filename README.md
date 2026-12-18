@@ -23,11 +23,34 @@ From the root of the `build` checkout, a bare `make` reproduces the
 selected Radxa release for O6. Use [the custom build instructions](docs/src/build.md)
 to build Unofficial firmware.
 
+## Testing status
+
+The [ordinary tester baseline](https://github.com/orion-unofficial/edk2-cix/commit/2a64b558dadd964f72f8c98cd1cbbb5a3e8ba9dc)
+covers both boards, Radxa 1.2.4 and 1.3.3, and EDK2 202208 and 202611.
+Its eight packages passed hosted checks. They retain vendor early firmware,
+trusted firmware, StandaloneMM and Realtek UNDI. Inline ECC defaults to
+disabled. Check the [qualification guidance](docs/src/release-qualification.md)
+for the distinction between a verified build and a physical board test.
+Use independent recovery for tester images.
+
 ## Repository maintenance
 
 Contributors can start with [`MAINTENANCE.md`](MAINTENANCE.md).
 Firmware developers and qualification engineers can use the
 [engineering reference](docs/src/engineering.md).
+
+## Acknowledgements
+
+Thanks to Radxa and CIX for the board and Sky1 platform sources, to the
+TianoCore and ACPICA contributors for EDK2 and the [ACPI tools](docs/src/custom-acpi-overlays.md),
+and to the Orion community for hardware testing and recovery feedback.
+
+HeyMeco’s edk2-cix-sky1 project provides the [Sky1 emulator](config/firmware-emulator.json)
+and the basis for the [experimental SE work](scripts/experimental/sky1_se/README.md).
+See the [upstream notice](LICENSES/HeyMeco-edk2-cix-sky1.txt).
+The [experimental RTL8126 driver](scripts/experimental/rtl8126/README.md)
+draws on Kevin Lo’s OpenBSD rge driver. Its [component notices](scripts/experimental/rtl8126/rge-license)
+also cover the Realtek firmware data.
 
 ## Licensing
 
