@@ -24,19 +24,17 @@ Device (REST) { /* resource table */
     Package() {0xcde08000, 0x100000, "no-map", \_SB.DSP},
   })
 
+  // Empty supplier lists are part of the resource lookup ABI.
   // reset lookup table
-  Name (RSTL, Package() {
     // format: <provider,ref>, <index>, <user,ref>, [<con-id>]
-  })
+  __EXPECT__(2095) Name (RSTL, Package () {})
 
   // resource name lookup table
-  Name (IRQL, Package() {
     // format: <provider,ref>, <type>, <index>, <name>
     // type: include/linux/ioport.h
-  })
+  __EXPECT__(2095) Name (IRQL, Package () {})
 
   // device link lookup table
-  Name (DLKL, Package() {
     // format: <supplier,ref>, <consumer,ref>, <flags>
-  })
+  __EXPECT__(2095) Name (DLKL, Package () {})
 }
