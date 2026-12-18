@@ -18,6 +18,8 @@ Device (TREE) {
   Method (_CRS, 0x0, NotSerialized) {
     Return (__EXPECT__(3150) ResourceTemplate () {})
   }
+  // Vendor service UUIDs are outside iASL's registry. Empty dependency
+  // packages are required positional fields in each service descriptor.
   Name(SVCS, Package()
   {
       // Data Format Version Information
@@ -26,29 +28,29 @@ Device (TREE) {
       Package()
       {
           // ID FTPM Service Version
-          ToUUID("36deaa79-c5dd-447c-95e6-b3859589291a"),
+          __EXPECT__(2184) ToUUID("36deaa79-c5dd-447c-95e6-b3859589291a"),
           // Major Version
           1,
           // Minor Version
           0,
           // OS Dependencies
-          Package() {},
+          __EXPECT__(2095) Package() {},
           // Secure Resource Dependencies
-          Package() {}
+          __EXPECT__(2095) Package() {}
       },
       // Service 2
       Package()
       {
           // ID helloworld Test Service
-          ToUUID("B1CC44AE-B9AF-4AAA-8BC1-54C49B24D5AD"),
+          __EXPECT__(2184) ToUUID("B1CC44AE-B9AF-4AAA-8BC1-54C49B24D5AD"),
           // Major Version
           1,
           // Minor Version
           0,
           // OS Dependencies
-          Package() {},
+          __EXPECT__(2095) Package() {},
           // Secure Resource Dependencies
-          Package() {}
+          __EXPECT__(2095) Package() {}
       },
       //Service 3
       // Package()
@@ -65,9 +67,9 @@ Device (TREE) {
       //     Package() {}
       // }
     })
-  Function(_DSM,{IntObj,BuffObj},{BuffObj, IntObj, IntObj, PkgObj})
+  Method(_DSM, 4, Serialized, 0, {IntObj,BuffObj}, {BuffObj, IntObj, IntObj, PkgObj})
   {
-    If(LEqual(Arg0,ToUUID("418E2DA4-7089-4DDB-AACA-A7E2377DBECE"))){
+    If(LEqual(Arg0,__EXPECT__(2184) ToUUID("418E2DA4-7089-4DDB-AACA-A7E2377DBECE"))){
       switch(ToInteger(Arg2))
       {
           // Function 0: Return supported functions, based on revision
