@@ -10,7 +10,6 @@
 
 External (\_SB.GPI4, DeviceObj)
 External (\_SB.GPI5, DeviceObj)
-External (\_SB.MUX1, DeviceObj)
 
 Device (LEDS)
 {
