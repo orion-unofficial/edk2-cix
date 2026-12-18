@@ -62,19 +62,14 @@ static int Current(void *Context, uint64_t Epoch) {
   return (Epoch == 17 || Epoch == 18) && !(L->Fault == Sleep && L->Tick);
 }
 
-static volatile uint32_t *Claim(void *Context, uint64_t Deadline, ORION_ROUTE *Route) {
+static volatile uint32_t *Claim(void *Context, uint64_t Deadline, const ORION_ROUTE *Route) {
   LAB *L = Context;
   assert(!L->Held && L->Tick < Deadline);
   ++L->Claims;
   if (L->Fault == Refused) {
     return NULL;
   }
-  *Route = (ORION_ROUTE){"PRP0001", "cix,cix_se2ap_mbox", "tx4", "CIXHA001",
-                        0x11, 3, 0, 15, 0, 1, 10, 0x05060000, 0x10000};
-  if (L->Fault == Scmi) { Route->ProviderUid = 6; }
-  if (L->Fault == ShortMap) { Route->Base += 128; Route->Size -= 128; }
-  if (L->Fault == Fifo) { Route->Index = 9; }
-  if (L->Fault == WrongClient) { Route->Name = "rx4"; }
+  assert(Route->Index == 10 && !Route->ProviderUid && Route->Base == 0x05060000);
   L->Held = 1;
   return L->Reg;
 }
@@ -117,18 +112,28 @@ void TestAp(ORION_READER Initial, const uint8_t *First, const uint8_t *Second) {
   ORION_COLD_STATE State = Initial.Inline ? OrionColdPrimed : OrionDisabled;
   ORION_BOOT_FRAME Frame;
   LAB L;
-  ORION_PROVIDER Owner = {&L, Now, Claim, Current, Pause, Finish};
+  const ORION_ROUTE Tx = {"PRP0001", "cix,cix_se2ap_mbox", "tx4", "CIXHA001",
+                          0x11, 3, 0, 15, 0, 1, 10, 0x05060000, 0x10000};
+  ORION_ROUTE Route;
+  ORION_PROVIDER Owner = {&L, Now, &Route, Claim, Current, Pause, Finish};
   for (unsigned I = Scmi; I <= Timeout; ++I) {
+    Route = Tx;
+    if (I == Scmi) { Route.ProviderUid = 6; Route.Base = 0x06590000; }
+    if (I == ShortMap) { Route.Base += 128; Route.Size -= 128; }
+    if (I == Fifo) { Route.Index = 9; }
+    if (I == WrongClient) { Route.Name = "rx4"; }
     L = (LAB){.Fault = I, .Reply = First};
     L.Reg[33] = I == BadAck ? 3 : 1;
     ORION_READER R = Initial;
     memset(&Frame, 0xff, sizeof(Frame));
     assert(OrionQueryAp(&R, &Owner, 17, A, 7, &Frame) == OrionUnknown);
-    assert(R.Invalid && !L.Held && L.Quarantined == (I != Refused));
+    assert(R.Invalid && !L.Held && L.Quarantined == (I >= BadAck && I != Refused));
+    assert(I >= BadAck || (!L.Claims && !L.Finished));
     assert(!memcmp(&Frame, (uint8_t[124]){0}, 124));
     assert(I > Refused || (!L.Reg[0] && !L.Reg[32]));
-    assert(OrionQueryAp(&R, &Owner, 17, B, 8, NULL) == OrionUnknown && L.Claims == 1);
+    assert(OrionQueryAp(&R, &Owner, 17, B, 8, NULL) == OrionUnknown && L.Claims == (I >= BadAck));
   }
+  Route = Tx;
   L = (LAB){.Reply = First};
   L.Reg[33] = 1;
   ORION_READER R = Initial;

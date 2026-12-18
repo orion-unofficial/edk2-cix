@@ -6,7 +6,7 @@
 #include "OrionSnapshot.h"
 
 // Parsed by the resource owner from DSMC and resolved tx4 provider.
-// Resources, mapping and lifecycle must be pinned together under the same lease.
+// Pin this immutable binding for the provider lifetime and verify it under lease.
 typedef struct {
   const char *ClientHid, *Compatible, *Name, *ProviderHid;
   uint32_t ClientUid, ClientSta, ProviderUid, ProviderSta, Direction, Cells, Index;
@@ -16,10 +16,11 @@ typedef struct {
 typedef struct {
   void *Context;
   uint64_t (*Now)(void *);
+  const ORION_ROUTE *Route;
   // Claim the entire clocked block exclusively, including TX IRQ handling.
   // Return its Device mapping at byte zero, never an ordinary memory alias.
   // A failed claim leaves no ownership. The provider handles its own IRQ.
-  volatile uint32_t *(*Claim)(void *, uint64_t Deadline, ORION_ROUTE *Route);
+  volatile uint32_t *(*Claim)(void *, uint64_t Deadline, const ORION_ROUTE *Expected);
   // Cold epoch must have been bound when opening the reader and permanently
   // expire before suspend, reset, ownership loss or provider discontinuity.
   int (*Current)(void *, uint64_t Epoch);

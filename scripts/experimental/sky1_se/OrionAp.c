@@ -46,15 +46,14 @@ static int Current(QUERY *Q) {
 
 static int Claim(void *Context, uint64_t Deadline) {
   QUERY *Q = Context;
-  ORION_ROUTE Route = {0};
   if (!Current(Q)) {
     return 0;
   }
-  Q->Bank = Q->Owner->Claim(Q->Owner->Context, Deadline, &Route);
+  Q->Bank = Q->Owner->Claim(Q->Owner->Context, Deadline, Q->Owner->Route);
   if (!Q->Bank) {
     return 0;
   }
-  if (!Match(&Route) || ((uintptr_t)Q->Bank & 3) || !Current(Q)) {
+  if (((uintptr_t)Q->Bank & 3) || !Current(Q)) {
     Q->Owner->Finish(Q->Owner->Context, 1, Deadline);
     return 0;
   }
@@ -116,7 +115,7 @@ ORION_COLD_STATE OrionQueryAp(ORION_READER *R, const ORION_PROVIDER *P,
     *Copy = (ORION_BOOT_FRAME){0};
   }
   if (!R || !P || !P->Now || !P->Claim || !P->Current || !P->Pause || !P->Finish ||
-      !Epoch || (R->ColdEpoch && R->ColdEpoch != Epoch) || (Copy && R->Flags)) {
+      !P->Route || !Match(P->Route) || !Epoch || (R->ColdEpoch && R->ColdEpoch != Epoch) || (Copy && R->Flags)) {
     return Stop(R);
   }
   R->ColdEpoch = Epoch;
