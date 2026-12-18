@@ -34,7 +34,7 @@ def recipe(config: dict[str, str], release: str, board: str, product: str,
         if config.get(key, 'auto') != 'auto':
             args[key] = config[key]
     # These overrides affect the stored image and are accepted by the source builder.
-    for key in ('BUILD_DATE', 'SOURCE_DATE_EPOCH', 'PM_CONFIG_SOURCE_DATE_EPOCH',
+    for key in ('ACPICA_IDENTITY', 'BUILD_DATE', 'SOURCE_DATE_EPOCH', 'PM_CONFIG_SOURCE_DATE_EPOCH',
                 'FIRMWARE_VERSION', 'MEM_CFG_MEMFREQ', 'O6_SMBIOS_BASEBOARD_ASSET_TAG',
                 'O6_SMBIOS_CHASSIS_ASSET_TAG', 'SIGNING_CERT_SOURCE_DIR', 'REQUIRE_SIGNING_CERT_SOURCE'):
         if config.get(key):
