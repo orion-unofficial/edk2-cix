@@ -5,9 +5,14 @@ set -euo pipefail
 script_dir="$(cd -- "$(dirname -- "$0")" && pwd -P)"
 repo_root="$(dirname -- "$script_dir")"
 
+# Historical bootstrap for old trees and upstream diagnostics. Exact replay
+# keeps its own compiler in the frozen replay image.
+if [[ "${ARTEFACT_MODE:-custom}" == custom && "${ORION_LEGACY_ACPICA:-0}" != 1 && "${1:---print-path}" == --print-path ]]; then
+    exec python3 "$script_dir/acpica.py" "${1:---print-path}"
+fi
 acpica_release="20260408"
 source_name="acpica-unix-${acpica_release}.tar.gz"
-source_url="https://github.com/acpica/acpica/releases/download/${acpica_release}/${source_name}"
+source_url="https://github.com/open-acpica/acpica/releases/download/${acpica_release}/${source_name}"
 source_sha256="e66ceb26d6d514ce164fe22f5a4f7ca165cc38349d7a97f41a21f19b364647a2"
 cache_root="${EDK2_CIX_ACPICA_CACHE_ROOT:-${repo_root}/build-cache/acpica}"
 platform_key="$(uname -s)-$(uname -m)"
@@ -20,7 +25,7 @@ usage() {
     cat <<'EOF'
 usage: scripts/ensure_iasl.sh [--print-path] [--verify <iasl-path>]
 
-Resolve or provision the repository-pinned ACPICA iasl compiler.
+Resolve or provision the selected ACPICA iasl compiler.
 EOF
 }
 
@@ -187,6 +192,10 @@ while (( $# > 0 )); do
 done
 
 if [[ "$mode" == "verify" ]]; then
+    if [[ "${ARTEFACT_MODE:-custom}" == custom ]]; then
+        pin="$(python3 "$script_dir/acpica.py" --resolve)"
+        acpica_release="${pin%%:*}"
+    fi
     print_verified_path "$(resolve_path_candidate "$verify_path")"
     exit 0
 fi

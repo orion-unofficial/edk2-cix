@@ -23,6 +23,8 @@ Field (S5R1, DWordAcc, NoLock, Preserve) {
     MSK0, 32,
 }
 
+// These serialized helpers compute the region address per invocation.
+// A module-level OperationRegion would capture a different address.
 Method(GETV,1,Serialized)
 {
     if(LGreaterEqual(Arg0, ARV_VARIABLE_TABLE_TOTAL_SIZE)){
@@ -30,7 +32,7 @@ Method(GETV,1,Serialized)
     }
 
     Add(Arg0,GNVA,Local0)
-    OperationRegion(GPNV,SystemMemory,Local0,1)
+    __EXPECT__(2173) OperationRegion(GPNV,SystemMemory,Local0,1)
     Field(GPNV,ByteAcc,NoLock,Preserve)
     {
         VARV,8
@@ -69,7 +71,7 @@ Method(DMRP, 4, Serialized)
     Debug = Arg2
     Debug = Arg3
     if(Arg0 && \_SB.MVCK(Arg1)) {
-        OperationRegion(PDRG, SystemMemory, Arg2, 0x20)
+        __EXPECT__(2173) OperationRegion(PDRG, SystemMemory, Arg2, 0x20)
         Field (PDRG, DWordAcc, NoLock, Preserve) {
             offset (0x10),
             PASS, 32,
@@ -131,7 +133,7 @@ Method(TGSP, 2, Serialized)
     Local0 = HW_SPINLOCK_BASE + HWSPINLOCK_OFFSET(Arg0)
     Local1 = Arg1
 
-    OperationRegion(HMEM, SystemMemory, Local0, 0x4)
+    __EXPECT__(2173) OperationRegion(HMEM, SystemMemory, Local0, 0x4)
     Field (HMEM, DWordAcc, NoLock, Preserve) {
         HLCK, 32,
     }
@@ -165,7 +167,7 @@ Method(RLSP, 1, Serialized)
     }
 
     Local0 = HW_SPINLOCK_BASE + HWSPINLOCK_OFFSET(Arg0)
-    OperationRegion(HMEM, SystemMemory, Local0, 0x4)
+    __EXPECT__(2173) OperationRegion(HMEM, SystemMemory, Local0, 0x4)
     Field (HMEM, DWordAcc, NoLock, Preserve) {
         HLCK, 32,
     }
