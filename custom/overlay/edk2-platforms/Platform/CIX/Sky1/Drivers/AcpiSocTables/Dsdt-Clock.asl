@@ -12,8 +12,8 @@ Device (CCLK) {
     Name (_UID, 0)
     Name (_STA, 0xF)
     //For linux clock framework
-    Name (CLKT, Package(){
-    })
+    // The clock provider has no input clocks. Keep its empty lookup table.
+    __EXPECT__(2095) Name (CLKT, Package () {})
 
     /*get clock method*/
     Method (GCLK, 1, Serialized)
