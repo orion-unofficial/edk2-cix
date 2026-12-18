@@ -562,7 +562,10 @@ class BuildboxLockTests(unittest.TestCase):
         (self.workspace / 'Makefile').touch()
         engine = fake_buildbox_engine(self.root)
         log = engine.with_name('engine.jsonl')
-        historical = 'source/unofficial/1.2.1/edk2-stable202302'
+        # Keep exercising the bare-PATH preimage after the maintained
+        # checkpoint gains its own resolver.
+        historical = '950cad42a2da5eae0b4515e01e611e3c51075e93'
+        migrated = 'source/unofficial/1.2.1/edk2-stable202302'
         modern = 'source/unofficial/1.3.1/edk2-stable202611'
         argument = 'argument with spaces and $ punctuation'
 
@@ -581,8 +584,12 @@ class BuildboxLockTests(unittest.TestCase):
         self.assertTrue(baseline[baseline.index('-lc') + 1].startswith(
             '\nset -euo pipefail\nmirror_stdout=/proc/1/fd/1\n'))
         recipe = self.workspace / 'src/Makefile'
-        recipe.write_bytes(show_file(ROOT, modern, 'src/Makefile'))
-        self.assertEqual(delegate('firmware'), baseline)
+        for ref in (modern, migrated):
+            recipe.write_bytes(show_file(ROOT, ref, 'src/Makefile'))
+            self.assertIn(b'IASL_RESOLVER :=', recipe.read_bytes())
+            for profile in ('firmware', 'packaging'):
+                with self.subTest(ref=ref, profile=profile):
+                    self.assertEqual(delegate(profile), baseline)
         recipe.write_bytes(show_file(ROOT, historical, 'src/Makefile'))
         self.assertEqual(delegate('replay'), baseline)
         for profile in ('firmware', 'packaging'):
