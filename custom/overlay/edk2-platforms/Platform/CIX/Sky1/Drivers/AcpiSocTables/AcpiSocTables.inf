@@ -40,9 +40,6 @@
   Silicon/CIX/Sky1/CixPkg.dec
   Platform/CIX/Sky1/Sky1.dec
 
-[BuildOptions]
-  GCC:*_*_*_ASL_FLAGS           = -vw2095 -vw2184
-
 [FixedPcd]
   gArmPlatformTokenSpaceGuid.PcdClusterCount
   gArmPlatformTokenSpaceGuid.PcdCoreCount
