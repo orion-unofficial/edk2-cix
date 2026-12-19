@@ -1,5 +1,5 @@
 /** @file
-  Quiesce only an idle NVMe controller still owned by this driver at OS handoff.
+  Quiesce only an idle NVMe controller still owned by this driver at reset or OS handoff.
 
   SPDX-License-Identifier: BSD-2-Clause-Patent
 **/
@@ -13,6 +13,13 @@
 
 #define NVME_HANDOFF_POLL_US  1000
 #define NVME_HANDOFF_POLLS    10000
+// Preserve the CIX reset allowance of 45 seconds, shared across controllers.
+#define NVME_RESET_POLLS      (45000000 / NVME_HANDOFF_POLL_US)
+
+STATIC UINTN    mBindings;
+STATIC BOOLEAN  mRegistered;
+STATIC BOOLEAN  mResetting;
+STATIC BOOLEAN  mExiting;
 
 // ArmPciCpuIo2Dxe requires DWORD-aligned transfer buffers. The industry
 // standard NVME_CC and NVME_CSTS definitions themselves are packed.
@@ -110,10 +117,25 @@ WaitForController (
   }
 }
 
+BOOLEAN
+OrionNvmeQueuesIdle (
+  IN NVME_CONTROLLER_PRIVATE_DATA  *Private
+  )
+{
+  // The synchronous queues have two entries each. Also check the async tail
+  // in case request bookkeeping failed after writing the submission doorbell.
+  return (BOOLEAN)(IsListEmpty (&Private->AsyncPassThruQueue) &&
+                   IsListEmpty (&Private->UnsubmittedSubtasks) &&
+                   (Private->SqTdbl[0].Sqt == Private->CqHdbl[0].Cqh) &&
+                   (Private->SqTdbl[1].Sqt == Private->CqHdbl[1].Cqh) &&
+                   (Private->SqTdbl[2].Sqt == Private->AsyncSqHead));
+}
+
 STATIC
 EFI_STATUS
-QuiesceController (
-  IN ORION_NVME_CONTROLLER  *Controller
+RequestShutdown (
+  IN ORION_NVME_CONTROLLER  *Controller,
+  IN BOOLEAN                Reset
   )
 {
   EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL  *Root;
@@ -125,22 +147,13 @@ QuiesceController (
   ORION_NVME_REGISTER              ConfigReg;
   ORION_NVME_REGISTER              StatusReg;
   UINT16                           Command;
-  UINT16                           ReadBack;
-  UINTN                            Remaining;
 
   Private = &Controller->Private;
   Root    = Controller->Root;
   Bar     = Controller->Bar;
 
-  // Timers have stopped. Never wait on, cancel or signal a firmware request.
-  // The synchronous queues have two entries each. Also check the async tail
-  // in case request bookkeeping failed after writing the submission doorbell.
-  if (!IsListEmpty (&Private->AsyncPassThruQueue) ||
-      !IsListEmpty (&Private->UnsubmittedSubtasks) ||
-      (Private->SqTdbl[0].Sqt != Private->CqHdbl[0].Cqh) ||
-      (Private->SqTdbl[1].Sqt != Private->CqHdbl[1].Cqh) ||
-      (Private->SqTdbl[2].Sqt != Private->AsyncSqHead))
-  {
+  // Never wait on, cancel or signal a firmware request.
+  if (!OrionNvmeQueuesIdle (Private)) {
     return EFI_NOT_READY;
   }
 
@@ -153,9 +166,9 @@ QuiesceController (
   if (EFI_ERROR (Root->Mem.Read (Root, EfiPciWidthUint32, Bar + NVME_VER_OFFSET, 1, &Version)) ||
       (((Version >> 16) != 1) && ((Version >> 16) != 2)) ||
       EFI_ERROR (Root->Mem.Read (Root, EfiPciWidthUint32, Bar + NVME_CC_OFFSET, 1, &ConfigReg.Data)) ||
-      !ConfigReg.Cc.En || (ConfigReg.Cc.Shn != 0) ||
+      !ConfigReg.Cc.En || (!Reset && (ConfigReg.Cc.Shn != 0)) ||
       EFI_ERROR (Root->Mem.Read (Root, EfiPciWidthUint32, Bar + NVME_CSTS_OFFSET, 1, &StatusReg.Data)) ||
-      !StatusReg.Csts.Rdy || StatusReg.Csts.Cfs || (StatusReg.Csts.Shst != 0) ||
+      !StatusReg.Csts.Rdy || StatusReg.Csts.Cfs || (!Reset && (StatusReg.Csts.Shst != 0)) ||
       EFI_ERROR (Root->Mem.Read (Root, EfiPciWidthUint32, Bar + NVME_ASQ_OFFSET, 4, Queues)) ||
       (Queues[0] != (UINTN)Private->SqBufferPciAddr[0]) ||
       (Queues[1] != (UINTN)Private->CqBufferPciAddr[0]))
@@ -163,16 +176,47 @@ QuiesceController (
     return EFI_NOT_READY;
   }
 
-  // Share a ten-second polling budget across both transitions. Do not
-  // escalate a timeout or failed read to a reset or a bus-master change.
-  Remaining        = NVME_HANDOFF_POLLS;
+  // Only reset may join an existing normal shutdown. Never rewrite SHN
+  // or infer permission to disable a controller from someone else's request.
+  if (Reset && (ConfigReg.Cc.Shn == NVME_CC_SHN_NORMAL_SHUTDOWN) &&
+      (StatusReg.Csts.Shst <= NVME_CSTS_SHST_SHUTDOWN_OCCURRING))
+  {
+    return EFI_SUCCESS;
+  }
+
+  if ((ConfigReg.Cc.Shn != 0) || (StatusReg.Csts.Shst != 0)) {
+    return EFI_NOT_READY;
+  }
+
   ConfigReg.Cc.Shn = NVME_CC_SHN_NORMAL_SHUTDOWN;
-  Status           = Root->Mem.Write (Root, EfiPciWidthUint32, Bar + NVME_CC_OFFSET, 1, &ConfigReg.Data);
+  return Root->Mem.Write (Root, EfiPciWidthUint32, Bar + NVME_CC_OFFSET, 1, &ConfigReg.Data);
+}
+
+STATIC
+EFI_STATUS
+QuiesceController (
+  IN ORION_NVME_CONTROLLER  *Controller
+  )
+{
+  EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL  *Root;
+  EFI_STATUS                       Status;
+  ORION_NVME_REGISTER              ConfigReg;
+  UINT64                           Bar;
+  UINT16                           Command;
+  UINT16                           ReadBack;
+  UINTN                            Remaining;
+
+  Root   = Controller->Root;
+  Bar    = Controller->Bar;
+  Status = RequestShutdown (Controller, FALSE);
   if (EFI_ERROR (Status)) {
     return Status;
   }
 
-  Status = WaitForController (Controller, TRUE, &Remaining);
+  // Share a ten-second polling budget across both transitions. Do not
+  // escalate a timeout or failed read to a reset or a bus-master change.
+  Remaining = NVME_HANDOFF_POLLS;
+  Status    = WaitForController (Controller, TRUE, &Remaining);
   if (EFI_ERROR (Status)) {
     return Status;
   }
@@ -231,6 +275,7 @@ OrionNvmeExitBootServices (
     return;
   }
 
+  mExiting              = TRUE;
   Controller->Attempted = TRUE;
   Status                = QuiesceController (Controller);
   if (EFI_ERROR (Status)) {
@@ -312,8 +357,9 @@ OrionNvmeArmHandoff (
   EFI_STATUS             Status;
   EFI_EVENT              Event;
 
-  Controller = (ORION_NVME_CONTROLLER *)Private;
-  Status     = PrepareController (Controller);
+  Controller           = (ORION_NVME_CONTROLLER *)Private;
+  Status               = PrepareController (Controller);
+  Controller->Prepared = (BOOLEAN)!EFI_ERROR (Status);
   if (!EFI_ERROR (Status)) {
     Status = gBS->CreateEvent (
                     EVT_SIGNAL_EXIT_BOOT_SERVICES,
@@ -340,15 +386,253 @@ OrionNvmeDisarmHandoff (
   EFI_STATUS             Status;
 
   Controller = (ORION_NVME_CONTROLLER *)Private;
-  if (Controller->ExitEvent == NULL) {
-    return EFI_SUCCESS;
+  if (mResetting) {
+    return EFI_ACCESS_DENIED;
   }
 
-  Status = gBS->CloseEvent (Controller->ExitEvent);
-  if (!EFI_ERROR (Status)) {
+  if (Controller->ExitEvent != NULL) {
+    Status = gBS->CloseEvent (Controller->ExitEvent);
+    if (EFI_ERROR (Status)) {
+      return Status;
+    }
+
     Controller->ExitEvent = NULL;
   }
 
+  Controller->Prepared = FALSE;
+  return EFI_SUCCESS;
+}
+
+BOOLEAN
+OrionNvmeOwnsPassThru (
+  IN EFI_HANDLE                         Handle,
+  IN EFI_NVM_EXPRESS_PASS_THRU_PROTOCOL  *PassThru
+  )
+{
+  NVME_CONTROLLER_PRIVATE_DATA  *Private;
+
+  // A pass-through protocol can belong to another image. Never apply CR
+  // to an arbitrary interface, even on a PCI handle we have opened.
+  if ((PassThru == NULL) || (PassThru->PassThru != NvmExpressPassThru)) {
+    return FALSE;
+  }
+
+  Private = BASE_CR (PassThru, NVME_CONTROLLER_PRIVATE_DATA, Passthru);
+  return (BOOLEAN)((Private->Signature == NVME_CONTROLLER_PRIVATE_DATA_SIGNATURE) &&
+                   (Private->ControllerHandle == Handle) &&
+                   (Private->DriverBindingHandle == gNvmExpressDriverBinding.DriverBindingHandle) &&
+                   (PassThru->Mode == &Private->PassThruMode));
+}
+
+STATIC
+ORION_NVME_CONTROLLER *
+ResetTarget (
+  IN EFI_HANDLE  Handle
+  )
+{
+  EFI_OPEN_PROTOCOL_INFORMATION_ENTRY  *Info;
+  EFI_NVM_EXPRESS_PASS_THRU_PROTOCOL   *PassThru;
+  NVME_CONTROLLER_PRIVATE_DATA         *Private;
+  ORION_NVME_CONTROLLER                *Controller;
+  EFI_STATUS                           Status;
+  UINTN                                Index;
+  UINTN                                Count;
+  BOOLEAN                              Owned;
+
+  Info   = NULL;
+  Owned  = FALSE;
+  Status = gBS->OpenProtocolInformation (Handle, &gEfiPciIoProtocolGuid, &Info, &Count);
+  if (EFI_ERROR (Status)) {
+    return NULL;
+  }
+
+  for (Index = 0; Index < Count; Index++) {
+    if (((Info[Index].Attributes & EFI_OPEN_PROTOCOL_BY_DRIVER) != 0) &&
+        (Info[Index].AgentHandle == gNvmExpressDriverBinding.DriverBindingHandle) &&
+        (Info[Index].ControllerHandle == Handle))
+    {
+      Owned = TRUE;
+      break;
+    }
+  }
+
+  if (Info != NULL) {
+    FreePool (Info);
+  }
+
+  if (!Owned) {
+    return NULL;
+  }
+
+  Status = gBS->OpenProtocol (
+                  Handle,
+                  &gEfiNvmExpressPassThruProtocolGuid,
+                  (VOID **)&PassThru,
+                  NULL,
+                  NULL,
+                  EFI_OPEN_PROTOCOL_GET_PROTOCOL
+                  );
+  if (EFI_ERROR (Status) || !OrionNvmeOwnsPassThru (Handle, PassThru)) {
+    return NULL;
+  }
+
+  Private    = NVME_CONTROLLER_PRIVATE_DATA_FROM_PASS_THRU (PassThru);
+  Controller = (ORION_NVME_CONTROLLER *)Private;
+  return (Controller->Prepared && !Controller->Attempted) ? Controller : NULL;
+}
+
+// ResetSystemRuntimeDxe invokes this synchronously before platform reset.
+// Discovery is boot-only. Keep binding changes masked at TPL_CALLBACK and
+// exclude the TPL_NOTIFY queue timer only during the idle check and SHN write.
+STATIC
+VOID
+EFIAPI
+OrionNvmeReset (
+  IN EFI_RESET_TYPE  ResetType,
+  IN EFI_STATUS      ResetStatus,
+  IN UINTN           DataSize,
+  IN VOID            *ResetData OPTIONAL
+  )
+{
+  EFI_TPL                OldTpl;
+  EFI_TPL                QueueTpl;
+  EFI_STATUS             Status;
+  EFI_HANDLE             *Handles;
+  ORION_NVME_CONTROLLER  *Controller;
+  ORION_NVME_CONTROLLER  **Pending;
+  UINTN                  Count;
+  UINTN                  Index;
+  UINTN                  Issued;
+  UINTN                  Remaining;
+
+  if (mExiting || mResetting || (mBindings == 0) || (EfiGetCurrentTpl () > TPL_CALLBACK)) {
+    return;
+  }
+
+  OldTpl     = gBS->RaiseTPL (TPL_CALLBACK);
+  mResetting = TRUE;
+  Status     = gBS->LocateHandleBuffer (
+                      ByProtocol,
+                      &gEfiNvmExpressPassThruProtocolGuid,
+                      NULL,
+                      &Count,
+                      &Handles
+                      );
+  if (EFI_ERROR (Status)) {
+    DEBUG ((DEBUG_WARN, "NVMe reset: discovery failed (%r)\n", Status));
+    goto Done;
+  }
+
+  // Only this invocation owns the work list. Notify every eligible drive
+  // before waiting so a single unresponsive drive cannot starve the others.
+  Pending = (Count > MAX_UINTN / sizeof (*Pending)) ? NULL : AllocatePool (Count * sizeof (*Pending));
+  if (Pending != NULL) {
+    Issued = 0;
+    for (Index = 0; Index < Count; Index++) {
+      Controller = ResetTarget (Handles[Index]);
+      if (Controller == NULL) {
+        continue;
+      }
+
+      QueueTpl = gBS->RaiseTPL (TPL_NOTIFY);
+      Status   = RequestShutdown (Controller, TRUE);
+      gBS->RestoreTPL (QueueTpl);
+      if (!EFI_ERROR (Status)) {
+        Pending[Issued++] = Controller;
+      } else {
+        DEBUG ((DEBUG_WARN, "NVMe reset PCI %08x: SHN skipped (%r)\n", (UINT32)Controller->Config, Status));
+      }
+    }
+
+    Remaining = NVME_RESET_POLLS;
+    for (Index = 0; Index < Issued; Index++) {
+      Status = WaitForController (Pending[Index], TRUE, &Remaining);
+      if (EFI_ERROR (Status)) {
+        DEBUG ((DEBUG_WARN, "NVMe reset PCI %08x: shutdown incomplete (%r)\n", (UINT32)Pending[Index]->Config, Status));
+      }
+    }
+
+    FreePool (Pending);
+  } else {
+    DEBUG ((DEBUG_WARN, "NVMe reset: no memory for shutdown requests\n"));
+  }
+
+  FreePool (Handles);
+Done:
+  mResetting = FALSE;
+  gBS->RestoreTPL (OldTpl);
+}
+
+VOID
+OrionNvmeBindingStarted (
+  VOID
+  )
+{
+  EFI_RESET_NOTIFICATION_PROTOCOL  *Notify;
+  EFI_STATUS                       Status;
+
+  // Registration can fail independently of a successful controller start.
+  // Retry on the next binding without double-registering on namespace starts.
+  mBindings++;
+  if (!mRegistered) {
+    Status = gBS->LocateProtocol (&gEfiResetNotificationProtocolGuid, NULL, (VOID **)&Notify);
+    if (!EFI_ERROR (Status)) {
+      Status      = Notify->RegisterResetNotify (Notify, OrionNvmeReset);
+      mRegistered = (BOOLEAN)((Status == EFI_SUCCESS) || (Status == EFI_ALREADY_STARTED));
+      if (!mRegistered) {
+        DEBUG ((DEBUG_WARN, "NVMe reset notification unavailable (%r)\n", Status));
+      }
+    }
+  }
+}
+
+EFI_STATUS
+OrionNvmePrepareUnload (
+  VOID
+  )
+{
+  EFI_RESET_NOTIFICATION_PROTOCOL  *Notify;
+  EFI_STATUS                       Status;
+
+  if (mResetting || (mBindings != 0)) {
+    return EFI_ACCESS_DENIED;
+  }
+
+  if (!mRegistered) {
+    return EFI_SUCCESS;
+  }
+
+  Status = gBS->LocateProtocol (&gEfiResetNotificationProtocolGuid, NULL, (VOID **)&Notify);
+  if (!EFI_ERROR (Status)) {
+    Status = Notify->UnregisterResetNotify (Notify, OrionNvmeReset);
+    if (!EFI_ERROR (Status)) {
+      mRegistered = FALSE;
+    }
+  }
+
   return Status;
+}
+
+VOID
+OrionNvmeBindingStopped (
+  VOID
+  )
+{
+  EFI_STATUS  Status;
+
+  ASSERT (mBindings != 0);
+  if (mBindings == 0) {
+    return;
+  }
+
+  mBindings--;
+  if (mBindings == 0) {
+    // The binding is already gone. Keep the image resident on failure
+    // and retry unregistration before uninstalling its entry points.
+    Status = OrionNvmePrepareUnload ();
+    if (EFI_ERROR (Status)) {
+      DEBUG ((DEBUG_WARN, "NVMe reset notification retained (%r)\n", Status));
+    }
+  }
 }
 #endif
