@@ -19,8 +19,35 @@ typedef struct {
   UINT64                              Config;
   UINT64                              Bar;
   UINT32                              Id;
+  BOOLEAN                             Prepared;
   BOOLEAN                             Attempted;
 } ORION_NVME_CONTROLLER;
+
+BOOLEAN
+OrionNvmeQueuesIdle (
+  IN NVME_CONTROLLER_PRIVATE_DATA  *Private
+  );
+
+BOOLEAN
+OrionNvmeOwnsPassThru (
+  IN EFI_HANDLE                         Handle,
+  IN EFI_NVM_EXPRESS_PASS_THRU_PROTOCOL  *PassThru
+  );
+
+VOID
+OrionNvmeBindingStarted (
+  VOID
+  );
+
+VOID
+OrionNvmeBindingStopped (
+  VOID
+  );
+
+EFI_STATUS
+OrionNvmePrepareUnload (
+  VOID
+  );
 
 VOID
 OrionNvmeArmHandoff (
