@@ -414,6 +414,10 @@ UnregisterNvmeNamespace (
   BOOLEAN                                IsEmpty;
   EFI_TPL                                OldTpl;
   VOID                                   *DummyInterface;
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+  // Keep the binding intact if asynchronous work stops making progress.
+  UINTN  Polls = NVME_GENERIC_TIMEOUT / EFI_TIMER_PERIOD_MICROSECONDS (100);
+#endif
 
   BlockIo = NULL;
 
@@ -443,6 +447,13 @@ UnregisterNvmeNamespace (
       break;
     }
 
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+    if (Polls == 0) {
+      return EFI_DEVICE_ERROR;
+    }
+
+    Polls--;
+#endif
     gBS->Stall (100);
   }
 
@@ -932,6 +943,9 @@ NvmExpressDriverBindingStart (
   EFI_PHYSICAL_ADDRESS                MappedAddr;
   UINTN                               Bytes;
   EFI_NVM_EXPRESS_PASS_THRU_PROTOCOL  *Passthru;
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+  BOOLEAN                             OpenedPath;
+#endif
 
   DEBUG ((DEBUG_INFO, "NvmExpressDriverBindingStart: start\n"));
 
@@ -951,6 +965,9 @@ NvmExpressDriverBindingStart (
     return Status;
   }
 
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+  OpenedPath = (BOOLEAN)(Status != EFI_ALREADY_STARTED);
+#endif
   Status = gBS->OpenProtocol (
                   Controller,
                   &gEfiPciIoProtocolGuid,
@@ -961,7 +978,11 @@ NvmExpressDriverBindingStart (
                   );
 
   if (EFI_ERROR (Status) && (Status != EFI_ALREADY_STARTED)) {
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+    goto ClosePath;
+#else
     return Status;
+#endif
   }
 
   //
@@ -991,7 +1012,11 @@ NvmExpressDriverBindingStart (
                       );
 
     if (EFI_ERROR (Status)) {
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+      goto Exit;
+#else
       return Status;
+#endif
     }
 
     //
@@ -1041,6 +1066,12 @@ NvmExpressDriverBindingStart (
                       );
 
     if (EFI_ERROR (Status) || (Bytes != EFI_PAGES_TO_SIZE (6))) {
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+      if (!EFI_ERROR (Status)) {
+        Status = EFI_DEVICE_ERROR;
+      }
+
+#endif
       goto Exit;
     }
 
@@ -1099,9 +1130,11 @@ NvmExpressDriverBindingStart (
       goto Exit;
     }
 
-    NvmeRegisterShutdownNotification ();
 #if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
     OrionNvmeArmHandoff (Private);
+    OrionNvmeBindingStarted ();
+#else
+    NvmeRegisterShutdownNotification ();
 #endif
   } else {
     Status = gBS->OpenProtocol (
@@ -1112,10 +1145,22 @@ NvmExpressDriverBindingStart (
                     Controller,
                     EFI_OPEN_PROTOCOL_GET_PROTOCOL
                     );
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+    // EFI_ALREADY_STARTED borrowed the existing binding's protocol opens.
+    if (EFI_ERROR (Status) || !OrionNvmeOwnsPassThru (Controller, Passthru)) {
+      if (!EFI_ERROR (Status)) {
+        Status = EFI_DEVICE_ERROR;
+      }
+
+      goto ClosePath;
+    }
+
+#else
     if (EFI_ERROR (Status)) {
       goto Exit;
     }
 
+#endif
     Private = NVME_CONTROLLER_PRIVATE_DATA_FROM_PASS_THRU (Passthru);
   }
 
@@ -1175,12 +1220,20 @@ Exit:
          Controller
          );
 
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+ClosePath:
+  if (OpenedPath) {
+    gBS->CloseProtocol (Controller, &gEfiDevicePathProtocolGuid, This->DriverBindingHandle, Controller);
+  }
+
+#else
   gBS->CloseProtocol (
          Controller,
          &gEfiDevicePathProtocolGuid,
          This->DriverBindingHandle,
          Controller
          );
+#endif
 
   DEBUG ((DEBUG_INFO, "NvmExpressDriverBindingStart: end with %r\n", Status));
 
@@ -1229,6 +1282,10 @@ NvmExpressDriverBindingStop (
   EFI_NVM_EXPRESS_PASS_THRU_PROTOCOL  *PassThru;
   BOOLEAN                             IsEmpty;
   EFI_TPL                             OldTpl;
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+  // Keep the binding intact if asynchronous work stops making progress.
+  UINTN  Polls = NVME_GENERIC_TIMEOUT / EFI_TIMER_PERIOD_MICROSECONDS (100);
+#endif
 
   if (NumberOfChildren == 0) {
     Status = gBS->OpenProtocol (
@@ -1245,6 +1302,10 @@ NvmExpressDriverBindingStop (
       return Status;
     }
 
+    if (!OrionNvmeOwnsPassThru (Controller, PassThru)) {
+      return EFI_DEVICE_ERROR;
+    }
+
 #endif
     if (!EFI_ERROR (Status)) {
       Private = NVME_CONTROLLER_PRIVATE_DATA_FROM_PASS_THRU (PassThru);
@@ -1254,14 +1315,25 @@ NvmExpressDriverBindingStop (
       //
       while (TRUE) {
         OldTpl  = gBS->RaiseTPL (TPL_NOTIFY);
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+        IsEmpty = OrionNvmeQueuesIdle (Private);
+#else
         IsEmpty = IsListEmpty (&Private->AsyncPassThruQueue) &&
                   IsListEmpty (&Private->UnsubmittedSubtasks);
+#endif
         gBS->RestoreTPL (OldTpl);
 
         if (IsEmpty) {
           break;
         }
 
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+        if (Polls == 0) {
+          return EFI_DEVICE_ERROR;
+        }
+
+        Polls--;
+#endif
         gBS->Stall (100);
       }
 
@@ -1319,7 +1391,11 @@ NvmExpressDriverBindingStop (
            Controller
            );
 
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+    OrionNvmeBindingStopped ();
+#else
     NvmeUnregisterShutdownNotification ();
+#endif
 
     return EFI_SUCCESS;
   }
@@ -1404,6 +1480,13 @@ NvmExpressUnload (
     }
   }
 
+#if FixedPcdGetBool (PcdCustomFirmwareFixesEnable)
+  Status = OrionNvmePrepareUnload ();
+  if (EFI_ERROR (Status)) {
+    goto EXIT;
+  }
+
+#endif
   //
   // Uninstall all the protocols installed in the driver entry point
   //
