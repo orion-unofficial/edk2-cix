@@ -46,8 +46,12 @@ class NvmeHandoffTests(unittest.TestCase):
                 self.assertIn("OrionNvmeHandoff.c", inf)
                 self.assertIn("gCixTokenSpaceGuid.PcdCustomFirmwareFixesEnable", inf)
                 source = (driver / "NvmExpress.c").read_text()
-                self.assertLess(source.index("NvmeRegisterShutdownNotification ();"),
-                                source.index("OrionNvmeArmHandoff (Private);"))
+                # Run the full Start, Stop and Unload bodies with the real notification code.
+                begin = source.index("EFI_STATUS\nEFIAPI\nNvmExpressDriverBindingStart (")
+                end = source.index("/**\n  The entry point for Nvm Express driver", begin)
+                child = source.index("EFI_STATUS\nUnregisterNvmeNamespace (")
+                child_end = source.index("\n}", child) + 2
+                (tmp / "binding.inc").write_text(source[child:child_end] + "\n" + source[begin:end])
                 stop = source[source.index("NvmExpressDriverBindingStop ("):]
                 self.assertLess(stop.index("OrionNvmeDisarmHandoff"), stop.index("FreePool (Private);"))
                 self.assertIn("OrionNvmeArmHandoff (Private);", stop)
@@ -64,7 +68,7 @@ class NvmeHandoffTests(unittest.TestCase):
                 self.assertNotIn(b"OrionNvmeExitBootServices", preprocess(driver / "OrionNvmeHandoff.c"))
                 cc.append("-D_PCD_VALUE_PcdCustomFirmwareFixesEnable=1U")
                 subprocess.run(cc + ["-fsyntax-only", str(driver / "NvmExpress.c")], check=True)
-                (tmp / "test.c").write_text(HARNESS)
+                (tmp / "test.c").write_text(HARNESS + Path(__file__).with_name("orion_nvme_reset.c").read_text())
                 subprocess.run(cc + [str(tmp / "test.c"), "-o", str(tmp / "test")], check=True)
                 subprocess.run([str(tmp / "test")], check=True, timeout=10)
 
@@ -72,6 +76,7 @@ class NvmeHandoffTests(unittest.TestCase):
 HARNESS = r'''
 #include <assert.h>
 #include <string.h>
+#include <stdlib.h>
 #undef NULL
 #include "OrionNvmeHandoff.c"
 
@@ -89,14 +94,32 @@ typedef struct {
 } FIXTURE;
 
 static FIXTURE a, b, *binding;
-static int exiting;
+static int exiting, resetting, lateReadError, delayed, depth;
+static EFI_TPL tpl = TPL_APPLICATION;
+static unsigned pools, poolFail;
+static void resetTests(void);
 EFI_GUID gEfiPciRootBridgeIoProtocolGuid;
 
 UINT64 EFIAPI LShiftU64(UINT64 n, UINTN shift) { return n << shift; }
 BOOLEAN EFIAPI IsListEmpty(CONST LIST_ENTRY *head) { return head->ForwardLink == head; }
-VOID EFIAPI FreePool(VOID *p) { assert(!exiting && p == &binding->Descriptor); }
+VOID *EFIAPI AllocatePool(UINTN bytes) {
+  if (poolFail) return NULL;
+  pools++;
+  return malloc(bytes);
+}
+VOID EFIAPI FreePool(VOID *p) {
+  assert(!exiting && p);
+  if (p == &binding->Descriptor || p == &binding->Controller || p == binding) return;
+  assert(pools); pools--; free(p);
+}
 UINTN EFIAPI MicroSecondDelay(UINTN us) {
-  assert(exiting && us == 1000 && ++binding->Delay <= 10000);
+  assert(us == 1000);
+  if (resetting) {
+    assert(tpl == TPL_CALLBACK && ++binding->Delay <= NVME_RESET_POLLS);
+    if (delayed && binding->Delay == 2) binding->Csts=9;
+  } else {
+    assert(exiting && ++binding->Delay <= 10000);
+  }
   return us;
 }
 
@@ -117,16 +140,21 @@ static EFI_STATUS EFIAPI locate(EFI_GUID *g, EFI_DEVICE_PATH_PROTOCOL **path, EF
   *h=&binding->Root; return EFI_SUCCESS;
 }
 static EFI_STATUS EFIAPI handle(EFI_HANDLE h, EFI_GUID *g, VOID **out) {
+  if (g==&gEfiComponentNameProtocolGuid || g==&gEfiComponentName2ProtocolGuid) return EFI_NOT_FOUND;
   assert(!exiting && g==&gEfiPciRootBridgeIoProtocolGuid && h==&binding->Root);
   *out=h; return EFI_SUCCESS;
 }
 static EFI_STATUS EFIAPI create(UINT32 type, EFI_TPL tpl, EFI_EVENT_NOTIFY notify, VOID *ctx, EFI_EVENT *out) {
+  if (type==(EVT_TIMER | EVT_NOTIFY_SIGNAL)) {
+    assert(tpl==TPL_NOTIFY); *out=&binding->Pci; return EFI_SUCCESS;
+  }
   assert(!exiting && type==EVT_SIGNAL_EXIT_BOOT_SERVICES && tpl==TPL_NOTIFY && !binding->Notify);
   *out=(VOID *)1;
   if (binding->FailEvent) return EFI_OUT_OF_RESOURCES;
   binding->Notify=notify; binding->Context=ctx; *out=binding; return EFI_SUCCESS;
 }
 static EFI_STATUS EFIAPI closeEvent(EFI_EVENT ev) {
+  if (ev==&binding->Pci) return EFI_SUCCESS;
   assert(!exiting && ev==binding && binding->Notify);
   if (binding->FailClose) return EFI_INVALID_PARAMETER;
   binding->Notify=NULL; return EFI_SUCCESS;
@@ -139,8 +167,12 @@ EFI_BOOT_SERVICES *gBS=&bs;
 #define ROOT_ARGS EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL *r, EFI_PCI_ROOT_BRIDGE_IO_PROTOCOL_WIDTH w, UINT64 addr, UINTN n, VOID *out
 static UINT64 config(void) { return binding==&a ? 0x61010200 : 0x92010200; }
 static EFI_STATUS EFIAPI cfgRead(ROOT_ARGS) {
+  if (resetting) {
+    assert(tpl==TPL_NOTIFY);
+    binding=r==&a.Root ? &a : &b;
+  }
   assert(r==&binding->Root);
-  if (exiting) binding->ConfigReads++;
+  if (exiting || resetting) binding->ConfigReads++;
   if (addr==config()) {
     assert(w==EfiPciWidthUint32 && n==6);
     memcpy(out, binding->Header, 24);
@@ -157,9 +189,11 @@ static EFI_STATUS EFIAPI cfgWrite(ROOT_ARGS) {
   return EFI_SUCCESS;
 }
 static EFI_STATUS EFIAPI memRead(ROOT_ARGS) {
+  if (resetting) binding=r==&a.Root ? &a : &b;
   FIXTURE *x=binding;
   assert(((UINTN)out & 3) == 0);
-  assert(exiting && r==&x->Root && w==EfiPciWidthUint32);
+  assert((exiting || resetting) && r==&x->Root && w==EfiPciWidthUint32);
+  if (resetting && tpl==TPL_CALLBACK && lateReadError) return EFI_DEVICE_ERROR;
   x->Reads++;
   if (x->FailRead) return EFI_DEVICE_ERROR;
   if (addr==x->Controller.Bar + NVME_ASQ_OFFSET) {
@@ -177,7 +211,7 @@ static EFI_STATUS EFIAPI memRead(ROOT_ARGS) {
 static EFI_STATUS EFIAPI memWrite(ROOT_ARGS) {
   FIXTURE *x=binding;
   assert(((UINTN)out & 3) == 0);
-  assert(exiting && r==&x->Root && w==EfiPciWidthUint32 && n==1 && addr==x->Controller.Bar+NVME_CC_OFFSET);
+  assert((exiting || (resetting && tpl==TPL_NOTIFY)) && r==&x->Root && w==EfiPciWidthUint32 && n==1 && addr==x->Controller.Bar+NVME_CC_OFFSET);
   memcpy(&x->Cc,out,4);
   x->Writes++;
   assert(x->Writes<=2 && x->Cc==(x->Writes==1 ? 0x460001U|BIT14 : 0x460000U|BIT14));
@@ -219,6 +253,7 @@ static void signalExit(FIXTURE *x) {
 
 #define SKIP(change) do { init(&a); arm(&a); change; signalExit(&a); assert(!a.Writes); } while (0)
 int main(void) {
+  resetTests();
   init(&a); init(&b); arm(&a); arm(&b);
   assert(a.Notify && b.Notify && a.Context!=b.Context);
   a.Notify(&b,a.Context); assert(!a.Controller.Attempted);
@@ -254,6 +289,8 @@ int main(void) {
   }
   init(&a); arm(&a); a.IgnoreBme=1; exiting=1;
   assert(EFI_ERROR(QuiesceController(&a.Controller)));
+  gBS=NULL;
+  OrionNvmeReset(EfiResetCold,0,0,NULL);
   return 0;
 }
 '''
