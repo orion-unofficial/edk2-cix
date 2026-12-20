@@ -100,6 +100,33 @@ class PayloadTests(unittest.TestCase):
     def inspect(self):
         return inspect_stage(self.wt, self.stage, self.options, self.report)
 
+    def test_explicit_ecc_needs_matching_full_image_without_ota(self):
+        self.options.update(ENABLE_INLINE_ECC="true")
+        self.rel = self.rel.with_name("fixes+inline_ecc_true")
+        self.source = self.stage / self.rel
+        self.stage_build()
+        with self.assertRaisesRegex(ReconstructionError, "cannot include OTA"):
+            self.inspect()
+        for folder in (self.raw, self.source):
+            (folder / OTA).unlink()
+            self.write(folder / "inline-ecc.json", b'{"MemIEcc":1}')
+        self.write(self.raw / "Firmwares/memory_config.bin", b"config")
+        self.report["images"] = [r for r in self.report["images"] if Path(r["path"]).name == FULL]
+        with patch("inline_ecc.verify", return_value={"MemIEcc": 1}) as verify:
+            src, rel, files, offline = self.inspect()
+            verify.assert_called_once_with((self.raw / FULL).read_bytes(), "true", b"config")
+            self.assertFalse(offline)
+            self.assertNotIn(OTA, files)
+            deliver(src, self.dest, rel, {"sha256": files, "options": self.options}, False)
+            self.assertTrue((self.dest / rel / "inline-ecc.json").is_file())
+            self.write(self.source / OTA, b"stale")
+            with self.assertRaisesRegex(ReconstructionError, "unexpected"):
+                self.inspect()
+            (self.source / OTA).unlink()
+            self.write(self.source / "inline-ecc.json", b"{}")
+            with self.assertRaisesRegex(ReconstructionError, "provenance"):
+                self.inspect()
+
     def test_acpi_only_install_checks_the_final_image_and_layout(self):
         self.options.update(ENABLE_DEVICETREE="false")
         self.rel = self.rel.with_name("fixes+acpi_only")

@@ -133,6 +133,10 @@ class FirmwareEvidenceTests(unittest.TestCase):
         with self.assertRaises(ReconstructionError):
             self.validate()
         self.assertEqual(check()["sha256"], meta["sha256"][evidence.FULL_IMAGE])
+        for key, value in (("ENABLE_INLINE_ECC", "true"), ("RTL8126_DRIVER", "snp")):
+            manifest.write_text(json.dumps(dict(meta, options=dict(meta["options"], **{key: value}))))
+            with self.assertRaisesRegex(ReconstructionError, key):
+                check()
         for field in ("release", "render_commit", "build_commit", "payload"):
             manifest.write_text(json.dumps(dict(meta, **{field: "other"})))
             with self.assertRaisesRegex(ReconstructionError, "installed "):
@@ -194,6 +198,10 @@ class FirmwareEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ReconstructionError, "outside"):
             evidence.validate(self.output, RELEASE, BOARD, *self.flags, acpi_only=True)
         options = self.options.read_text()
+        self.options.write_text(options.replace("{", "{'ORION_NATIVE_SNP': 'TRUE', ", 1))
+        with self.assertRaisesRegex(ReconstructionError, "native RTL8126"):
+            evidence.validate_build_options(self.options, BOARD, "1.2.4+fixes", True, False)
+        self.options.write_text(options)
         expected = {"ORION_ACPI_ONLY": "TRUE"}
         with self.assertRaisesRegex(ReconstructionError, "ORION_ACPI_ONLY"):
             evidence.validate_build_options(self.options, BOARD, "1.2.4+fixes", True, False, selectors=expected)

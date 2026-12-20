@@ -134,6 +134,7 @@ def validate_build_options(path: Path, board: str, version: str, fixes: bool, ex
     for key, expected in required_defines.items():
         require(defines.get(key) == expected,
                 f"BuildOptions mismatch: {key}={defines.get(key)!r}, expected {expected!r}")
+    require("ORION_NATIVE_SNP" not in defines, "unexpected native RTL8126 driver in ordinary CI")
     require(defines.get("ORION_ACPI_ONLY") == (selectors or {}).get("ORION_ACPI_ONLY"),
             "BuildOptions mismatch: ORION_ACPI_ONLY")
     if selectors is not None:
@@ -259,6 +260,8 @@ def validate_install(root: Path, report: dict, source: dict, board: str, version
         relative = relative.with_name(relative.name + "+ext4")
     if acpi_only:
         relative = relative.with_name(relative.name + "+acpi_only")
+    for key in ("ENABLE_INLINE_ECC", "RTL8126_DRIVER"):
+        require(data["options"].get(key, "") in ("", "auto"), f"unexpected installed {key}")
     require(data["options"].get("ENABLE_DEVICETREE", "") in ({"false"} if acpi_only else {"", "true"}),
             "installed Device Tree selection differs from the requested build")
     require(data["options"].get("ENABLE_EXT4", "") in ({"true"} if ext4 else {"", "false"}),

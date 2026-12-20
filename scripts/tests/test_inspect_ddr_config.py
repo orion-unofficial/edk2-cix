@@ -10,7 +10,9 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from build import validate_bootloader1 as bl1
 from diagnostics import inspect_ddr_config as ddr
+from inline_ecc import verify as verify_request
 from experimental.sky1_se.vendor_trial import request
 from reconstruction_common import ReconstructionError
 
@@ -56,6 +58,30 @@ class DecoderTests(unittest.TestCase):
         invalid[ddr.memory_config(original)["bset"]["offset"] + 10] ^= 1
         with self.assertRaisesRegex(ValueError, "checksum"):
             request(invalid, 1)
+
+    def test_full_image_request_needs_vendor_se_and_unambiguous_directory(self):
+        original = bytes(cdc_fixture())
+        directory, boot = 0x100000, 0x188000
+        for version, address in (("1.2.4", 0x3f8000), ("1.3.3", 0x400000)):
+            vendor = bl1.git_bytes(bl1.ROOT, f"source/vendor/radxa/{version}/edk2-stable202208", bl1.STOCK)
+            image = bytearray(0x800000)
+            image[boot:boot + len(vendor)] = vendor
+            struct.pack_into("<12I", image, directory, 0x55aa55aa, 1, 2, 0,
+                             1, boot, len(vendor), 0, 3, address, len(original), 0)
+            for value, selection in enumerate(("false", "true")):
+                image[address:address + len(original)] = request(original, value)
+                receipt = verify_request(image, selection, original)
+                self.assertEqual(receipt, verify_request(image, selection))
+                self.assertEqual((receipt["MemIEcc"], receipt["priming"], receipt["protection"]),
+                                 (value, "unknown", "unknown"))
+                with self.assertRaisesRegex(ValueError, "request mismatch"):
+                    verify_request(image, ("true", "false")[value], original)
+                for offset, error in ((directory + 32, "SPI entry"), (directory + 36, "location"),
+                                      (boot + 0x1000, "vendor SE"), (address + 0x7a, "checksum")):
+                    corrupt = image.copy()
+                    corrupt[offset] ^= 2 if offset == directory + 32 else 1
+                    with self.assertRaisesRegex(ValueError, error):
+                        verify_request(corrupt, selection, original)
 
     def test_cdcb_profiles_and_corruption(self):
         data = cdc_fixture()
