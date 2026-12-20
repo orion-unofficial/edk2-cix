@@ -73,9 +73,12 @@ windows that are present in the vendor Device Tree and in the alternate
 the whole ECAM aperture even though each PCI root bridge already reserves its
 own ECAM range through the normal MCFG/host-bridge path.
 
-With `ENABLE_FIRMWARE_FIXES=true`, the standard PCIe root bridges gain the
-missing `DWordIO` apertures and their adjacent 32-bit memory windows are
-tightened so the ranges do not overlap. The `PNP0C02` reservation exposes five exact ECAM windows, leaving their
+With `ENABLE_FIRMWARE_FIXES=true`, the generic bridges retain the full low
+memory apertures programmed by firmware. They advertise no PCI I/O window.
+The allocator skips unsupported I/O BARs while retaining usable MMIO devices.
+Use memory-only network drivers. The alternative Cadence model has its own
+routing requirements. No working port I/O or positive bridge closure is inferred.
+The `PNP0C02` reservation exposes five exact ECAM windows, leaving their
 intervening holes available. Kernels must recognise exact duplicate ownership
 by the host bridges (the maintained kernel includes this handling).
 
