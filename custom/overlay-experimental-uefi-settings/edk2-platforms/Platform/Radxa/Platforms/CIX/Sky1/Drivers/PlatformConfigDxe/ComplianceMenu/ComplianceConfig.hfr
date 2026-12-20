@@ -10,7 +10,9 @@ form formid = COMPLIANCE_CONFIG_FORM_ID,
   title  = STRING_TOKEN(STR_COMPLIANCE_FORM_SET_TITLE);
   subtitle text = STRING_TOKEN(STR_EMPTY_STRING);
 
+#ifndef ORION_ACPI_ONLY
 suppressif ideqval DtAcpiPref.Pref == DT_ACPI_SELECT_DT;
+#endif
   oneof varid   = ConsolePref.Console,
     prompt      = STRING_TOKEN(STR_COMPLIANCE_CONSOLE_PREF),
     help        = STRING_TOKEN(STR_COMPLIANCE_CONSOLE_PREF_HELP),
@@ -19,7 +21,9 @@ suppressif ideqval DtAcpiPref.Pref == DT_ACPI_SELECT_DT;
     option text = STRING_TOKEN(STR_COMPLIANCE_CONSOLE_PREF_SERIAL),    value = CONSOLE_PREF_SERIAL,    flags = RESET_REQUIRED;
     option text = STRING_TOKEN(STR_COMPLIANCE_CONSOLE_PREF_GRAPHICAL), value = CONSOLE_PREF_GRAPHICAL, flags = RESET_REQUIRED;
   endoneof;
+#ifndef ORION_ACPI_ONLY
 endif;
+#endif
 
 #if (EXPERIMENTAL_UEFI_SETTINGS_UI_ENABLE == TRUE)
   oneof varid   = ExperimentalConsoleModeSetupVar.SetupTextMode,
@@ -62,11 +66,13 @@ endif;
 
   subtitle text = STRING_TOKEN(STR_EMPTY_STRING);
   subtitle text = STRING_TOKEN(STR_COMPLIANCE_VENTOY_WARNING);
+#ifndef ORION_ACPI_ONLY
 suppressif ideqval DtAcpiPref.Pref == DT_ACPI_SELECT_ACPI;
     text
       help  = STRING_TOKEN(STR_ACPI_FEATURE_HELP),
       text  = STRING_TOKEN(STR_ACPI_FEATURE_STRING);
 endif;
+#endif
 
   subtitle text = STRING_TOKEN(STR_EMPTY_STRING);
   subtitle text = STRING_TOKEN(STR_EMPTY_STRING);
