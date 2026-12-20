@@ -20,7 +20,11 @@
   INF Platform/Radxa/Platforms/CIX/Sky1/Drivers/FirmwareConfigUpdateDxe/FirmwareConfigUpdateDxe.inf
 !endif
   INF Platform/Radxa/Platforms/CIX/Sky1/Drivers/SeConfigUpdateDxe/SeConfigUpdateDxe.inf
+!if $(ORION_ACPI_ONLY) == TRUE
+  INF Platform/Radxa/Drivers/OrionAcpiDxe/OrionAcpiDxe.inf
+!else
   INF EmbeddedPkg/Drivers/DtPlatformDxe/DtPlatformDxe.inf
+!endif
 
 !if $(VARIABLE_SUPPORT) == "SPI" && $(STMM_SUPPORT) == TRUE
   INF MdeModulePkg/Application/VariableInfo/VariableInfo.inf
