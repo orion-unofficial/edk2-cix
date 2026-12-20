@@ -148,7 +148,9 @@ READ_LOCK_STATUS   = TRUE
 # please put xxx.inf to Sky1Common.fdf.inc
 !include Platform/CIX/Sky1/Sky1Common.fdf.inc
 !include Platform/Radxa/Platforms/CIX/Sky1/Sky1Common.fdf.inc
+!if $(ORION_ACPI_ONLY) != TRUE
   INF Platform/CIX/Sky1/Drivers/DtbUpdateDxeSi/DtbUpdateDxe.inf
+!endif
 
 !if $(ACPI_ENABLE) == TRUE
   INF RuleOverride = ACPITABLE2 Platform/Radxa/Orion/O6N/Drivers/AcpiPlatfomTables/AcpiPlatfomTables.inf
@@ -171,6 +173,9 @@ READ_LOCK_STATUS   = TRUE
 
 !if $(ORION_INCLUDE_RTL8126_UNDI) == TRUE
   INF Platform/Radxa/Drivers/RTL8126/RtkUndiDxe.inf
+!endif
+!ifdef ORION_NATIVE_SNP
+  INF Platform/Radxa/Drivers/OrionSnp/OrionSnp.inf
 !endif
 
 !if $(PLATFORM_PD_ENABLE) == FALSE
