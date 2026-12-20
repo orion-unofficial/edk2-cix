@@ -8,7 +8,7 @@ from unittest.mock import patch
 from debug_build_policy import fd_size
 from integration.radxa13_fdf import (
     BOARD_FDF, EXPERIMENTAL_FDF, MIRROR, O6N_FDF, ORDINARY_FDF, SOURCE_FDF, canonical_fdf,
-    expected_fdf, fdf_updates, normalize_source_fdf, supported_family,
+    expected_fdf, fdf_updates, normalize_source_fdf, selected_body, supported_family,
 )
 from reconstruction_common import ReconstructionError, git, resolve_ref, temp_dir
 from integration.validate_radxa13_source import Entry, GitTree, validate
@@ -101,7 +101,8 @@ class Radxa13FdfTests(unittest.TestCase):
                 undi = b"  INF Platform/Radxa/Drivers/RTL8126/RtkUndiDxe.inf\n"
                 self.assertEqual(literal.count(undi), 1)
                 guarded = b"!if $(ORION_INCLUDE_RTL8126_UNDI) == TRUE\n" + undi + b"!endif\n"
-                self.assertEqual(expected_fdf(self.sources[(edk2, "1.3.1")]), literal.replace(undi, guarded))
+                maintained = self.sources[(edk2, "1.3.1")]
+                self.assertEqual(expected_fdf(maintained), selected_body(maintained, literal.replace(undi, guarded), BOARD_FDF))
 
     def test_132_requires_both_canonical_board_layouts(self):
         old = self.sources[("202608", "1.3.1")]
@@ -132,8 +133,9 @@ class Radxa13FdfTests(unittest.TestCase):
                         canonical_fdf(broken, radxa="1.3.2")
                 with self.assertRaises(ReconstructionError):
                     canonical_fdf(literal, radxa="1.3.1")
-                changes[source] = literal
-                changes[ordinary] = canonical
+                undi = b"  INF Platform/Radxa/Drivers/RTL8126/RtkUndiDxe.inf\n"
+                changes[source] = literal.replace(undi, b"!if $(ORION_INCLUDE_RTL8126_UNDI) == TRUE\n" + undi + b"!endif\n")
+                changes[ordinary] = selected_body(old, canonical_fdf(changes[source], radxa="1.3.2"), fdf)
         candidate = BlobTree(old, changes)
         self.assertEqual({}, fdf_updates(candidate, radxa="1.3.2"))
         with patch("integration.validate_radxa13_source.GitTree", return_value=candidate):
@@ -154,6 +156,17 @@ class Radxa13FdfTests(unittest.TestCase):
         self.assertIn(b"ArmPkg/Drivers/ArmGic/ArmGicDxe.inf", old)
         self.assertIn(b"ArmPkg/Drivers/ArmGicDxe/ArmGicDxe.inf", new)
         self.assertEqual(old.replace(b"ArmPkg/Drivers/ArmGic/", b"ArmPkg/Drivers/ArmGicDxe/"), new)
+
+    def test_selectors_are_required_once_and_only_in_the_overlay(self):
+        source = self.sources[("202208", "1.3.1")]
+        body = source.blob(ORDINARY_FDF)
+        for guard in (b"!if $(ORION_ACPI_ONLY) != TRUE", b"!ifdef ORION_NATIVE_SNP"):
+            self.assertIn(guard, body)
+            for replacement in (b"", guard + b"\n" + guard):
+                with self.assertRaisesRegex(ReconstructionError, "unreviewed changes"):
+                    fdf_updates(BlobTree(source, {ORDINARY_FDF: body.replace(guard, replacement, 1)}))
+        with self.assertRaisesRegex(ReconstructionError, "unexpected selector"):
+            expected_fdf(BlobTree(source, {SOURCE_FDF: b"!ifdef ORION_NATIVE_SNP\n!endif\n" + source.blob(SOURCE_FDF)}))
 
     def test_copying_modern_body_over_old_source_is_rejected(self):
         source = self.sources[("202208", "1.3.1")]

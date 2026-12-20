@@ -22,7 +22,8 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ci.check_source_build_inputs import missing_lto_library
-from integration.radxa13_fdf import DUAL_BOARD_RELEASES, RELEASE_SIZE, expected_fdf, fdf_updates, supported_family
+from integration.radxa13_fdf import (DUAL_BOARD_RELEASES, RELEASE_SIZE, check_split_body, expected_fdf,
+                                     fdf_updates, split_layout, supported_family)
 from reconstruction_common import ReconstructionError
 
 
@@ -157,7 +158,15 @@ def _release_fdf(tree: GitTree, edk2: str, radxa: str, problems: list[str]) -> N
     # The historical experimental-only checkpoint remains explicit. Newly
     # normalized checkpoints use one reviewed family, independently of EDK2.
     legacy = LEGACY_PROFILES.get((edk2, radxa))
-    if legacy and legacy[0] == "experimental" and ordinary not in tree.entries:
+    split = False
+    if legacy and legacy[0] == "experimental" and ordinary in tree.entries:
+        try:
+            split = split_layout(tree)
+            if split and experimental in tree.entries:
+                check_split_body(tree)
+        except (ReconstructionError, ValueError) as exc:
+            problems.append(str(exc))
+    if legacy and legacy[0] == "experimental" and (ordinary not in tree.entries or split):
         layout, release_size = legacy
     else:
         layout, release_size = "overlay", RELEASE_SIZE
@@ -174,7 +183,7 @@ def _release_fdf(tree: GitTree, edk2: str, radxa: str, problems: list[str]) -> N
                 problems.append(f"{experimental}: {exc}")
         active = ordinary
     else:
-        if ordinary in tree.entries:
+        if ordinary in tree.entries and not split:
             problems.append(f"{ordinary}: unexpected ordinary FDF for {edk2}")
         if tree.entries.get(experimental, Entry("", "")).mode != "100644":
             problems.append(f"{experimental}: expected regular experimental FDF")

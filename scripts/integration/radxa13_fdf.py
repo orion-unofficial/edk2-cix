@@ -150,6 +150,52 @@ def canonical_fdf(data: bytes, *, radxa: str = "1.3.1") -> bytes:
     return data
 
 
+def selected_body(tree: GitTree, data: bytes, board_fdf: str) -> bytes:
+    """Derive the reviewed module guards from the imported FDF, never the overlay."""
+    options = tree.blob("scripts/orion-options.mk") if "scripts/orion-options.mk" in tree.entries else b""
+    data = data.replace(b"\r\n", b"\n")
+
+    def replace_once(body, old, new):
+        if body.count(old) != 1:
+            raise ReconstructionError(f"unreviewed selector anchor in {board_fdf}: {old!r}")
+        return body.replace(old, new)
+
+    if b"ORION_ACPI_ONLY" in data or b"ORION_NATIVE_SNP" in data:
+        raise ReconstructionError("unexpected selector in imported FDF")
+    if b"ENABLE_DEVICETREE ?= true" in options:
+        modules = [b"  INF Platform/CIX/Sky1/Drivers/DtbUpdateDxeSi/DtbUpdateDxe.inf\n"]
+        if board_fdf == BOARD_FDF:
+            modules.append(b"  INF Platform/Radxa/Orion/O6/DeviceTree/DeviceTree.inf\n")
+        for module in modules:
+            data = replace_once(data, module, b"!if $(ORION_ACPI_ONLY) != TRUE\n" + module + b"!endif\n")
+    if b"RTL8126_DRIVER ?= auto" in options:
+        snp = "Platform/Radxa/Drivers/OrionSnp/OrionSnp.inf"
+        if "custom/overlay/edk2-platforms/" + snp not in tree.entries:
+            raise ReconstructionError("missing native SNP module")
+        undi = (b"!if $(ORION_INCLUDE_RTL8126_UNDI) == TRUE\n"
+                b"  INF Platform/Radxa/Drivers/RTL8126/RtkUndiDxe.inf\n!endif\n")
+        data = replace_once(data, undi, undi + b"!ifdef ORION_NATIVE_SNP\n  INF " + snp.encode() + b"\n!endif\n")
+    return data
+
+
+def split_layout(tree: GitTree) -> bool:
+    """The old experimental-only lift now needs an ordinary selector overlay too."""
+    if SOURCE_FDF not in tree.entries or ORDINARY_FDF not in tree.entries or tree.entries[ORDINARY_FDF].mode != "100644":
+        return False
+    source = tree.blob(SOURCE_FDF).replace(b"\r\n", b"\n")
+    ordinary = selected_body(tree, source, BOARD_FDF)
+    return (ordinary != source and b"0x001f0000" in source and
+            tree.blob(ORDINARY_FDF).replace(b"\r\n", b"\n") == ordinary)
+
+
+def check_split_body(tree: GitTree) -> None:
+    ordinary = tree.blob(ORDINARY_FDF).replace(b"\r\n", b"\n")
+    experimental = ordinary.replace(b"[Defines]\n", EXPERIMENTAL_COMMENT + b"[Defines]\n", 1)
+    experimental = experimental.replace(b"0x001f0000", b"0x001f2000", 1).replace(b"0x1f0\n", b"0x1f2\n", 1)
+    if tree.blob(EXPERIMENTAL_FDF).replace(b"\r\n", b"\n") != experimental:
+        raise ReconstructionError("experimental FDF has unreviewed changes from the split layout")
+
+
 def expected_fdf(tree: GitTree, *, source_path: str = SOURCE_FDF, radxa: str = "1.3.1") -> bytes:
     """Derive expected content from the candidate's own imported source FDF."""
     if source_path not in tree.entries or tree.entries[source_path].mode != "100644":
@@ -168,7 +214,7 @@ def expected_fdf(tree: GitTree, *, source_path: str = SOURCE_FDF, radxa: str = "
         if not any(f"src/{package}/{path}" in tree.entries
                    for package in ("edk2", "edk2-platforms", "edk2-non-osi")):
             raise ReconstructionError(f"missing O6 FDF source module: {path}")
-    return canonical_fdf(data, radxa=radxa)
+    return canonical_fdf(selected_body(tree, data, source_path.removeprefix("src/")), radxa=radxa)
 
 
 def fdf_updates(tree: GitTree, *, radxa: str = "1.3.1") -> dict[str, tuple[str, bytes]]:
@@ -185,7 +231,11 @@ def _board_fdf_updates(tree: GitTree, board_fdf: str, radxa: str) -> dict[str, t
     experimental_path = "custom/overlay-experimental-uefi-settings/" + board_fdf
     mirror = posixpath.relpath(ordinary_path, posixpath.dirname(experimental_path)).encode()
     ordinary, experimental = tree.entries.get(ordinary_path), tree.entries.get(experimental_path)
-    if ordinary is not None:
+    if (board_fdf == BOARD_FDF and radxa in ("1.3.0", "1.3.1") and
+            experimental is not None and experimental.mode == "100644" and split_layout(tree)):
+        check_split_body(tree)
+        active = experimental_path
+    elif ordinary is not None:
         if ordinary.mode != "100644" or experimental is None or experimental.mode != "120000":
             raise ReconstructionError(f"ambiguous custom FDF topology: {ordinary_path}")
         if tree.resolve(experimental_path) != ordinary_path:

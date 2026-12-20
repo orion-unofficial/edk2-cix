@@ -40,16 +40,22 @@ class SourceWarningPolicyTests(unittest.TestCase):
                 self.assertIn("-Werror", tools, ref)
                 start = source.index("\tbuild_extra_defines=();")
                 recipe = source[start:source.index("\tbuild_version_defines=();", start)]
-                recipe = recipe.replace("\\\n", "\n").replace("$$", "$")
-                for mode in ("custom", "upstream"):
+                # Have make expand the real selector expressions and escaped
+                # shell dollars. Exercise opt-in and default custom builds.
+                fragment = ("orion_x86_define = TRUE\nORION_NET_DEFINE = NO_BOOT\n"
+                            "ORION_UNDI_DEFINE = FALSE\nall:\n" + recipe + "\t:\n")
+                for mode, opt_in in (("custom", True), ("custom", False), ("upstream", False)):
                     for target in ("RELEASE", "DEBUG"):
-                        with self.subTest(ref=ref, mode=mode, target=target):
-                            script = recipe.replace("$(ARTEFACT_MODE)", mode).replace("$(UEFI_TARGET)", target)
+                        with self.subTest(ref=ref, mode=mode, target=target, opt_in=opt_in):
                             has_selectors = "ORION_FIRMWARE_NETWORK=" in recipe
-                            script = (script.replace("$(ORION_NET_DEFINE)", "NO_BOOT")
-                                      .replace("$(ORION_EXT4)", "true" if mode == "custom" else "false")
-                                      .replace("$(ORION_UNDI_DEFINE)", "FALSE")
-                                      .replace("$(call orion_x86_define,$*)", "TRUE"))
+                            script = subprocess.run(
+                                ["make", "-n", "-f", "-", "--no-print-directory",
+                                 "ARTEFACT_MODE=" + mode, "UEFI_TARGET=" + target,
+                                 "ORION_DRIVER=" + ("snp" if opt_in else "auto"),
+                                 "ORION_DT=" + ("false" if opt_in else "true"),
+                                 "ORION_EXT4=" + ("true" if opt_in else "false")],
+                                input=fragment, check=True, text=True, capture_output=True,
+                                cwd=tmp, env={**os.environ, "MAKEFLAGS": "", "MAKEOVERRIDES": ""}).stdout
                             self.assertNotIn("$(", script)
                             script += '\nprintf "%s\\n" "${build_extra_defines[@]}"\n'
                             result = subprocess.run(["bash", "-eu", "-c", script],
@@ -58,7 +64,9 @@ class SourceWarningPolicyTests(unittest.TestCase):
                             arguments = result.stdout.splitlines()
                             self.assertEqual(arguments.count("-w"), int(mode == "custom"))
                             for flag in ("EXT4_DRIVER_SUPPORT=TRUE", "EXT4_ENABLE=TRUE"):
-                                self.assertEqual(arguments.count(flag), int(mode == "custom" and "$(ORION_EXT4)" in recipe))
+                                self.assertEqual(arguments.count(flag), int(opt_in and "$(ORION_EXT4)" in recipe))
+                            for flag in ("ORION_NATIVE_SNP=TRUE", "ORION_ACPI_ONLY=TRUE"):
+                                self.assertEqual(arguments.count(flag), int(opt_in and flag in recipe))
                             if has_selectors:
                                 for flag in ("ORION_FIRMWARE_NETWORK=NO_BOOT", "ORION_RTL8126_UNDI=FALSE",
                                              "ORION_X86_OPROM_EMULATOR=TRUE"):
