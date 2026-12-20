@@ -113,8 +113,7 @@ class FirmwareUpdateSafetyTests(unittest.TestCase):
         # RetVal shadows an uninitialized outer status, and dwflag is unused
         # by WriteDisk. Check only the buffers, offsets and number of calls.
         vendor = source('src/' + PLATFORM + 'Drivers/FirmwareUpdateDxe/FwUpdateProtocolDxe.c')
-        if 'SplitAndWriteFirmware (' not in vendor:
-            self.skipTest("no vendor split updater")
+        self.assertIn('SplitAndWriteFirmware (', vendor)
         self.assertIn('WriteDisk (NorFlashDiskIo, MediaId, OffsetAddress, ImageBuffSize, pImageBuff)',
                       function(vendor, 'CixFlashWriteWrapper'))
         harness = PRELUDE + self.protocol_header() + r"""
@@ -126,12 +125,17 @@ static int record(UINT8 type, UINT8 *buf, UINT32 len, UINT32 off) {
  assert(type==FIRMWARE_TYPE_FULL_PROGRAM && off==writes*131072 && len==131072);
  assert(off+len<=sizeof(image) && buf==image+off);
  memcpy(written+off,buf,len);writes++;
- return FIRMWARE_RET_SUCCESS;
+ // End on the last transfer through the defined error path. Never consume
+ // the vendor loop's indeterminate success return.
+ return writes==64 ? FIRMWARE_RET_ERR_PROG : FIRMWARE_RET_SUCCESS;
 }
 #define CixFlashWriteWrapper(type,buf,len,flags,off) record(type,buf,len,off)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-variable"
 #pragma GCC diagnostic ignored "-Wuninitialized"
+#if defined(__GNUC__) && !defined(__clang__)
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized"
+#endif
 """
         harness += function(vendor, 'SplitAndWriteFirmware') + function(vendor, 'CixFirmwareFullUpdatewrapper')
         harness += r"""
@@ -141,8 +145,8 @@ int main(void) {
  for (int value=0;value<=1;value++) {
   memset(written,1-value,sizeof(written)); writes=0;
   memset(image+0x3f8000,value,1488); memset(image+0x400000,value,1488);
-  (void)CixFirmwareFullUpdatewrapper(image,sizeof(image),0);
-  assert(writes==64 && GlobalPercentage==100 && !memcmp(written,image,sizeof(image)));
+  assert((CixFirmwareFullUpdatewrapper(image,sizeof(image),0)&255)==FIRMWARE_RET_ERR_PROG);
+  assert(writes==64 && GlobalPercentage==98 && !memcmp(written,image,sizeof(image)));
  }
 }
 """
