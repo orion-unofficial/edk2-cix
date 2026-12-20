@@ -335,6 +335,9 @@ CUSTOM_BASETOOLS_VFR_OVERLAY := $(CUSTOM_BASETOOLS_OVERLAY_DIR)/Source/C/VfrComp
 CUSTOM_BL33_SOURCES := $(addprefix $(abspath scripts)/,build_bl33.py bl33_layout.py debug_build_policy.py warn_debug_categories.py validate_firmware_chain.py firmware_chain.py)
 CUSTOM_RELEASE_LOGGING_SOURCES := $(CUSTOM_RELEASE_LOGGING_INCLUDE)/Library/DebugLib.h $(abspath scripts/prepare_release_logging.py)
 CUSTOM_EDK2_OVERLAY_SOURCES := \
+	$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/*) \
+	$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2/ArmPkg/Drivers/ArmPciCpuIo2Dxe/*) \
+	$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Silicon/CIX/Sky1/Library/PciHostBridgeLib/*) \
 	$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2/MdeModulePkg/Bus/Usb/UsbBusDxe/*) \
 	$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2/MdeModulePkg/Bus/Usb/UsbMouseDxe/*) \
 	$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/CIX/Sky1/Library/Acpi/CIX/AmlLib/* $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/CIX/Sky1/Library/Acpi/CIX/AmlLib/*/*) \
@@ -436,6 +439,11 @@ CUSTOM_EDK2_BUILD_INPUTS := $(if $(filter custom,$(ARTEFACT_MODE)),$(CUSTOM_RELE
 	$(if $(filter custom,$(ARTEFACT_MODE)),$(ACTIVE_EXPERIMENTAL_UEFI_SETTINGS_OVERLAY_SOURCES) $(CUSTOM_EDK2_OVERLAY_SOURCES) $(MICROSOFT_SECURE_BOOT_PAYLOADS))
 CUSTOM_EDK2_BUILD_INPUTS += $(if $(filter custom,$(ARTEFACT_MODE)), \
 	$(REPO_ROOT)/scripts/orion-options.mk \
+	$(if $(filter snp,$(ORION_DRIVER)),$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/Radxa/Drivers/OrionSnp/*)) \
+	$(if $(filter TRUE,$(ENABLE_FIRMWARE_FIXES_NORMALIZED)),$(wildcard ../custom/overlay-snp-events/NetworkPkg/SnpDxe/*)) \
+	$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/CIX/Sky1/Sky1Common.*.inc) \
+	$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/Radxa/Orion/*/*.dsc $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/Radxa/Orion/*/*.fdf) \
+	$(if $(filter false,$(ORION_DT)),$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/Radxa/Drivers/OrionAcpiDxe/*)) \
 	$(if $(filter true,$(ORION_EXT4)),$(wildcard $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Features/Ext4Pkg/*.inc $(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Features/Ext4Pkg/Ext4Dxe/* edk2-platforms/Features/Ext4Pkg/*.inc edk2/RedfishPkg/Library/BaseUcs2Utf8Lib/*)) \
 	edk2-platforms/Silicon/CIX/Sky1/CixPkg.dec \
 	edk2-platforms/Silicon/CIX/Sky1/Include/OrionX86OpRomSetup.h \
@@ -489,6 +497,10 @@ CIX_FLASH := $(foreach i, $(patsubst edk2-platforms/Platform/%.dsc,%,$(DSC)), Bu
 				 $(foreach i, $(patsubst edk2-platforms/Platform/%.dsc,%,$(DSC)), Build/$(lastword $(subst /, ,$(i)))/$(UEFI_TARGET)_GCC/cix_flash_ota.bin)
 BUILD_OUTPUT_DIR = Build/$1/$(UEFI_TARGET)_GCC
 BUILD_STAGE_DIR = Build/$1/$(UEFI_TARGET)_GCC.build
+ifneq ($(ORION_ECC),auto)
+CIX_FLASH := $(filter-out %/cix_flash_ota.bin,$(CIX_FLASH))
+endif
+
 BUILD_CONFIG_STAMP = $(call BUILD_OUTPUT_DIR,$1)/.edk2-cix-build-config
 CIX_RELEASE_BOOTLOADER2_STAMP = $(call BUILD_STAGE_DIR,$1)/.cix-release-bootloader2-inputs
 ACTIVE_CIX_RELEASE_BOOTLOADER2_STAMP = $(if $(and $(filter custom,$(ARTEFACT_MODE)),$(filter 1.2 unofficial,$(CIX_RELEASE_NORMALIZED))),$(call CIX_RELEASE_BOOTLOADER2_STAMP,$1))
@@ -976,6 +988,9 @@ $(call BUILD_CONFIG_STAMP,%): FORCE $(ACPICA_SELECTION)
 		'UEFI_FW_VERSION=$(UEFI_FW_VERSION)' \
 		'ENABLE_FIRMWARE_FIXES=$(ENABLE_FIRMWARE_FIXES_NORMALIZED)' \
 		$(if $(filter true,$(ORION_EXT4)),'ENABLE_EXT4=true') \
+		$(if $(filter-out auto,$(ORION_DRIVER)),'RTL8126_DRIVER=$(ORION_DRIVER)') \
+		$(if $(filter-out auto,$(ORION_ECC)),'ENABLE_INLINE_ECC=$(ORION_ECC)') \
+		$(if $(filter false,$(ORION_DT)),'ENABLE_DEVICETREE=false') \
 		'ENABLE_CORE_ORDER=$(ENABLE_CORE_ORDER_NORMALIZED)' \
 		$(if $(filter custom,$(ARTEFACT_MODE)),'FIRMWARE_NETWORK=$(ORION_NET)' 'RTL8126_UNDI=$(ORION_UNDI)' 'X86_OPROM_EMULATOR=$(ORION_X86)' 'ORION_X86_OPROM_EMULATOR=$(call orion_x86_define,$*)') \
 		'CIX_RELEASE=$(CIX_RELEASE_NORMALIZED)' \
@@ -1008,6 +1023,9 @@ $(call BUILD_CONFIG_STAMP,%): FORCE $(ACPICA_SELECTION)
 
 .SILENT: Build/%/$(UEFI_TARGET)_GCC/cix_flash_ota.bin
 Build/%/$(UEFI_TARGET)_GCC/cix_flash_ota.bin: $(call BUILD_CONFIG_STAMP,%) preflight-% Build/%/$(UEFI_TARGET)_GCC/Firmwares/bootloader2.img Build/%/$(UEFI_TARGET)_GCC/Firmwares/bootloader3.img | $(CIX_PACKAGE_TOOL_BIN)
+ifneq ($(ORION_ECC),auto)
+	$(error Explicit Inline ECC requires a full SPI image)
+endif
 	@$(ENSURE_REPO_LOCK)
 	@find_platform_match() { \
 		local relative_path="$$1"; \
@@ -1075,7 +1093,7 @@ Build/%/$(UEFI_TARGET)_GCC/cix_flash_ota.bin: $(call BUILD_CONFIG_STAMP,%) prefl
 MEM_CFG_MEMFREQ ?= 3000
 
 .SILENT: Build/%/$(UEFI_TARGET)_GCC/cix_flash_all.bin
-Build/%/$(UEFI_TARGET)_GCC/cix_flash_all.bin: $(call BUILD_CONFIG_STAMP,%) preflight-% Build/%/$(UEFI_TARGET)_GCC/Firmwares/bootloader2.img Build/%/$(UEFI_TARGET)_GCC/Firmwares/bootloader3.img | $(CIX_PACKAGE_TOOL_BIN)
+Build/%/$(UEFI_TARGET)_GCC/cix_flash_all.bin: $(call BUILD_CONFIG_STAMP,%) $(if $(filter-out auto,$(ORION_ECC)),$(REPO_ROOT)/scripts/inline_ecc.py) preflight-% Build/%/$(UEFI_TARGET)_GCC/Firmwares/bootloader2.img Build/%/$(UEFI_TARGET)_GCC/Firmwares/bootloader3.img | $(CIX_PACKAGE_TOOL_BIN)
 	@$(ENSURE_REPO_LOCK)
 	@find_platform_match() { \
 		local relative_path="$$1"; \
@@ -1160,6 +1178,11 @@ Build/%/$(UEFI_TARGET)_GCC/cix_flash_all.bin: $(call BUILD_CONFIG_STAMP,%) prefl
 		echo "[build/$*] Expected full flash image $$tmp_all was not created" >&2; \
 		exit 1; \
 	fi && \
+	if [[ "$(ORION_ECC)" != auto ]]; then \
+		[[ "$(ARTEFACT_MODE)" == custom && -z "$(CIX_RELEASE_NORMALIZED)" ]] || exit 2; \
+		rm -f "$$final_dir/cix_flash_ota.bin" "$$stage_dir/cix_flash_ota.bin" || exit 2; \
+		python3 "$(REPO_ROOT)/scripts/inline_ecc.py" "$(ORION_ECC)" "$$stage_dir/Firmwares/memory_config.bin" "$$tmp_all" > "$$final_dir/inline-ecc.json" || exit 2; \
+	else rm -f "$$final_dir/inline-ecc.json"; fi && \
 	if [[ "$(ARTEFACT_MODE)" == "custom" ]]; then python3 "$(FIRMWARE_CHAIN_VALIDATOR)" --allow-large-bl33 "$(or $(DEBUG_ALLOW_LARGE_IMAGE),0)" --flash-image "$$tmp_all" --reference-dir "$(abspath $(PACKAGE_TOOL))" --cix-release "$(CIX_RELEASE)" --report "$$final_dir/firmware-chain-validation.json"; fi && \
 	mv -f "$$tmp_all" "$@" && \
 	if [[ -d "$$stage_dir/Firmwares" ]]; then \
@@ -1172,6 +1195,7 @@ Build/%/$(UEFI_TARGET)_GCC/cix_flash_all.bin: $(call BUILD_CONFIG_STAMP,%) prefl
 	fi
 
 .NOTINTERMEDIATE: \
+	$(foreach board,$(FIRMWARE_BOARDS),$(call BUILD_CONFIG_STAMP,$(board))) \
 	$(foreach board,$(FIRMWARE_BOARDS),Build/$(board)/$(UEFI_TARGET)_GCC/FV/SKY1_BL33_UEFI.fd) \
 	$(foreach board,$(FIRMWARE_BOARDS),$(call BUILD_STAGE_DIR,$(board))/Firmwares/dummy.bin) \
 	$(foreach board,$(FIRMWARE_BOARDS),$(call BUILD_STAGE_DIR,$(board))/certs/trusted_key_no.crt) \
@@ -1501,6 +1525,9 @@ Build/%/$(UEFI_TARGET)_GCC/FV/SKY1_BL33_UEFI.fd: $(call BUILD_CONFIG_STAMP,%) $(
 	if [[ "$(ARTEFACT_MODE)" == "custom" ]]; then \
 		export WORKSPACE="$(CUSTOM_EDK2_WORKSPACE)"; \
 		export PACKAGES_PATH="$(EDK2_PACKAGES_PATH)"; \
+		if [[ "$(ENABLE_FIRMWARE_FIXES_NORMALIZED)" == TRUE ]]; then \
+			export PACKAGES_PATH="$(REPO_ROOT)/custom/overlay-snp-events:$$PACKAGES_PATH"; \
+		fi; \
 		mkdir -p "$$WORKSPACE"; \
 		if [[ "$(EDK2_CIX_INCREMENTAL_CUSTOM_WORKSPACE)" == "1" ]]; then \
 			rm -rf "$$WORKSPACE/Conf"; \
@@ -1583,8 +1610,12 @@ Build/%/$(UEFI_TARGET)_GCC/FV/SKY1_BL33_UEFI.fd: $(call BUILD_CONFIG_STAMP,%) $(
 	build_extra_defines=(); \
 	if [[ "$(ARTEFACT_MODE)" == "custom" ]]; then \
 		build_extra_defines+=(-w -D ORION_FIRMWARE_NETWORK=$(ORION_NET_DEFINE) \
+			$(if $(filter snp,$(ORION_DRIVER)),-D ORION_NATIVE_SNP=TRUE) \
 			-D ORION_RTL8126_UNDI=$(ORION_UNDI_DEFINE) \
 			-D ORION_X86_OPROM_EMULATOR=$(call orion_x86_define,$*)); \
+		if [[ "$(ORION_DT)" == false ]]; then \
+			build_extra_defines+=(-D ORION_ACPI_ONLY=TRUE); \
+		fi; \
 		if [[ "$(ORION_EXT4)" == true ]]; then \
 			build_extra_defines+=(-D EXT4_DRIVER_SUPPORT=TRUE -D EXT4_ENABLE=TRUE); \
 		fi; \
@@ -1639,10 +1670,10 @@ Build/%/$(UEFI_TARGET)_GCC/FV/SKY1_BL33_UEFI.fd: $(call BUILD_CONFIG_STAMP,%) $(
 			"RELEASE_GCC_AARCH64_ASLPP_FLAGS   = DEF(GCC_ASLPP_FLAGS) -I$(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/CIX/Sky1/Include" \
 			"  DEBUG_GCC_AARCH64_CC_FLAGS    = DEF(GCC_AARCH64_CC_FLAGS) $$lto_flag $$core_order_flags -Wno-unused-but-set-variable -Wno-unused-const-variable" \
 			"  DEBUG_GCC_AARCH64_DLINK_FLAGS = DEF(GCC_AARCH64_DLINK_FLAGS) $$lto_flag -Os -L\$$(WORKSPACE)/BaseTools/Bin/GccLto -llto-aarch64 -Wl,-plugin-opt=-pass-through=-llto-aarch64 -Wno-lto-type-mismatch$$rwx_warning_flag" \
-			'  DEBUG_GCC_AARCH64_VFRPP_FLAGS   = $$(ARCHCC_FLAGS) $$(PLATFORM_FLAGS) DEF(GCC_VFRPP_FLAGS) -DEDK2_CIX_CUSTOM_BUILD=1' \
+			'  DEBUG_GCC_AARCH64_VFRPP_FLAGS   = $$(ARCHCC_FLAGS) $$(PLATFORM_FLAGS) DEF(GCC_VFRPP_FLAGS) -DEDK2_CIX_CUSTOM_BUILD=1$(if $(filter false,$(ORION_DT)), -DORION_ACPI_ONLY=1)' \
 			"RELEASE_GCC_AARCH64_CC_FLAGS    = DEF(GCC_AARCH64_CC_FLAGS) $$lto_flag $$core_order_flags -Wno-unused-but-set-variable -Wno-unused-const-variable" \
 			"RELEASE_GCC_AARCH64_DLINK_FLAGS = DEF(GCC_AARCH64_DLINK_FLAGS) $$lto_flag -Os -L\$$(WORKSPACE)/BaseTools/Bin/GccLto -llto-aarch64 -Wl,-plugin-opt=-pass-through=-llto-aarch64 -Wno-lto-type-mismatch$$rwx_warning_flag" \
-			'RELEASE_GCC_AARCH64_VFRPP_FLAGS   = $$(ARCHCC_FLAGS) $$(PLATFORM_FLAGS) DEF(GCC_VFRPP_FLAGS) -DEDK2_CIX_CUSTOM_BUILD=1' \
+			'RELEASE_GCC_AARCH64_VFRPP_FLAGS   = $$(ARCHCC_FLAGS) $$(PLATFORM_FLAGS) DEF(GCC_VFRPP_FLAGS) -DEDK2_CIX_CUSTOM_BUILD=1$(if $(filter false,$(ORION_DT)), -DORION_ACPI_ONLY=1)' \
 		); \
 		if [[ "$(ENABLE_FIRMWARE_FIXES_NORMALIZED)" == "TRUE" ]]; then \
 			scratch_layout="$$(python3 "$(FIRMWARE_CHAIN_VALIDATOR)" --allow-large-bl33 "$(or $(DEBUG_ALLOW_LARGE_IMAGE),0)" --worktree "$(REPO_ROOT)" --print-scratch-layout)"; \
@@ -1651,8 +1682,8 @@ Build/%/$(UEFI_TARGET)_GCC/FV/SKY1_BL33_UEFI.fd: $(call BUILD_CONFIG_STAMP,%) $(
 				"RELEASE_GCC_AARCH64_ASLPP_FLAGS   = DEF(GCC_ASLPP_FLAGS) -DENABLE_FIRMWARE_FIXES=1 -DCIX_REBOOT_SCRATCH_LAYOUT=$$scratch_layout -I$(CUSTOM_OVERLAY_ROOT)/edk2-platforms/Platform/CIX/Sky1/Include" \
 				'  DEBUG_GCC_AARCH64_ASLCC_FLAGS   = DEF(GCC_ASLCC_FLAGS) -DENABLE_FIRMWARE_FIXES=1' \
 				'RELEASE_GCC_AARCH64_ASLCC_FLAGS   = DEF(GCC_ASLCC_FLAGS) -DENABLE_FIRMWARE_FIXES=1' \
-				'  DEBUG_GCC_AARCH64_VFRPP_FLAGS   = $$(ARCHCC_FLAGS) $$(PLATFORM_FLAGS) DEF(GCC_VFRPP_FLAGS) -DEDK2_CIX_CUSTOM_BUILD=1 -DENABLE_FIRMWARE_FIXES=1' \
-				'RELEASE_GCC_AARCH64_VFRPP_FLAGS   = $$(ARCHCC_FLAGS) $$(PLATFORM_FLAGS) DEF(GCC_VFRPP_FLAGS) -DEDK2_CIX_CUSTOM_BUILD=1 -DENABLE_FIRMWARE_FIXES=1' \
+				'  DEBUG_GCC_AARCH64_VFRPP_FLAGS   = $$(ARCHCC_FLAGS) $$(PLATFORM_FLAGS) DEF(GCC_VFRPP_FLAGS) -DEDK2_CIX_CUSTOM_BUILD=1$(if $(filter false,$(ORION_DT)), -DORION_ACPI_ONLY=1) -DENABLE_FIRMWARE_FIXES=1' \
+				'RELEASE_GCC_AARCH64_VFRPP_FLAGS   = $$(ARCHCC_FLAGS) $$(PLATFORM_FLAGS) DEF(GCC_VFRPP_FLAGS) -DEDK2_CIX_CUSTOM_BUILD=1$(if $(filter false,$(ORION_DT)), -DORION_ACPI_ONLY=1) -DENABLE_FIRMWARE_FIXES=1' \
 			); \
 		fi; \
 	fi; \
@@ -1714,6 +1745,7 @@ Build/%/$(UEFI_TARGET)_GCC/FV/SKY1_BL33_UEFI.fd: $(call BUILD_CONFIG_STAMP,%) $(
 			exit 1; \
 		fi; \
 		mkdir -p "Build/$*"; \
+		cp -p "$(call BUILD_CONFIG_STAMP,$*)" "$$WORKSPACE/Build/$*/$(UEFI_TARGET)_GCC/" || exit 1; \
 		rm -rf "Build/$*/$(UEFI_TARGET)_GCC"; \
 		if [[ "$(UEFI_TARGET)" == "DEBUG" || "$(DEBUG_VERBOSE_NORMALIZED)" == "TRUE" ]]; then \
 			python3 "$(REPO_ROOT)/src/scripts/warn_debug_categories.py" --build-dir "$$WORKSPACE/Build/$*/$(UEFI_TARGET)_GCC" --header "$(abspath edk2/MdePkg/Include/Library/DebugLib.h)" --mask "$(or $(DEBUG_PRINT_ERROR_LEVEL_EFFECTIVE),0x80000040)" --report "$$WORKSPACE/Build/$*/$(UEFI_TARGET)_GCC/debug-category-audit.json"; \
