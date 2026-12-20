@@ -48,6 +48,25 @@ class PrebootSelectionTests(unittest.TestCase):
             self.assertIn("ENABLE_EXT4", self.probe("ENABLE_EXT4=" + bad, reject=True))
         self.assertIn("custom", self.probe("ARTEFACT_MODE=upstream", "ENABLE_EXT4=true", reject=True))
 
+    def test_explicit_drivers_and_vendor_ddr(self):
+        for key in ("RTL8126_DRIVER", "ENABLE_INLINE_ECC"):
+            self.assertEqual(self.probe()[1][key], "auto")
+            for bad in ("", "yes", "auto true", "%"):
+                self.assertIn(key, self.probe(key + "=" + bad, reject=True))
+        for mode, legacy in (("undi", "on"), ("snp", "off"), ("off", "off")):
+            for ecc in ("false", "true"):
+                suffix, args = self.probe("RTL8126_DRIVER=" + mode, "FIRMWARE_NETWORK=no-boot",
+                                          "ENABLE_INLINE_ECC=" + ecc, "ENABLE_FIRMWARE_FIXES=false")
+                self.assertEqual(suffix, f"+network_no-boot+undi_{legacy}+rtl8126_{mode}+inline_ecc_{ecc}")
+                self.assertEqual(args["RTL8126_UNDI"], legacy)
+                self.assertEqual(args["ENABLE_FIRMWARE_FIXES"], "false")
+        for a, b in (("RTL8126_DRIVER=snp", "RTL8126_UNDI=on"), ("RTL8126_DRIVER=undi", "RTL8126_UNDI=off"),
+                     ("RTL8126_DRIVER=off", "RTL8126_UNDI=on"), ("RTL8126_DRIVER=snp", "FIRMWARE_NETWORK=off"),
+                     ("ENABLE_INLINE_ECC=true", "CIX_RELEASE=unofficial"),
+                     ("ENABLE_INLINE_ECC=false", "ARTEFACT_MODE=upstream"),
+                     ("RTL8126_DRIVER=snp", "ARTEFACT_MODE=upstream")):
+            self.probe(a, b, reject=True)
+
     def test_description_defaults_and_replay(self):
         self.assertEqual(self.probe()[1]["ENABLE_DEVICETREE"], "true")
         self.assertEqual(self.probe("ARTEFACT_MODE=upstream", "ENABLE_DEVICETREE=true")[0], "")

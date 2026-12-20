@@ -159,6 +159,10 @@ class FirmwareReconfigurationTests(unittest.TestCase):
             stale = output / "cix_flash_all.bin"
             for option, value, canonical in (("FIRMWARE_NETWORK", "NO-BoOt", "no-boot"),
                                              ("RTL8126_UNDI", "nO", "off"),
+                                             ("RTL8126_DRIVER", "snp", "snp"),
+                                             ("RTL8126_DRIVER", "undi", "undi"),
+                                             ("ENABLE_INLINE_ECC", "true", "true"),
+                                             ("ENABLE_INLINE_ECC", "false", "false"),
                                              ("ENABLE_EXT4", "YES", "true"),
                                              ("ENABLE_DEVICETREE", "false", "false"),
                                              ("X86_OPROM_EMULATOR", "1", "on")):

@@ -108,6 +108,46 @@ class FirmwareUpdateSafetyTests(unittest.TestCase):
     def protocol_header(self):
         return re.sub(r'(?m)^#include.*\n', '', source('src/' + PLATFORM + 'Include/Protocol/CixFwUpdateProtocol.h'))
 
+    def test_legacy_full_image_forwarding(self):
+        # The resident (pre-update) protocol owns the write loop. Its inner
+        # RetVal shadows an uninitialized outer status, and dwflag is unused
+        # by WriteDisk. Check only the buffers, offsets and number of calls.
+        vendor = source('src/' + PLATFORM + 'Drivers/FirmwareUpdateDxe/FwUpdateProtocolDxe.c')
+        if 'SplitAndWriteFirmware (' not in vendor:
+            self.skipTest("no vendor split updater")
+        self.assertIn('WriteDisk (NorFlashDiskIo, MediaId, OffsetAddress, ImageBuffSize, pImageBuff)',
+                      function(vendor, 'CixFlashWriteWrapper'))
+        harness = PRELUDE + self.protocol_header() + r"""
+static UINT8 image[8 * 1024 * 1024], written[sizeof(image)];
+static UINT16 GlobalPercentage;
+static EFI_FIRMWARE_MANAGEMENT_UPDATE_IMAGE_PROGRESS ProgressFunc;
+static unsigned writes;
+static int record(UINT8 type, UINT8 *buf, UINT32 len, UINT32 off) {
+ assert(type==FIRMWARE_TYPE_FULL_PROGRAM && off==writes*131072 && len==131072);
+ assert(off+len<=sizeof(image) && buf==image+off);
+ memcpy(written+off,buf,len);writes++;
+ return FIRMWARE_RET_SUCCESS;
+}
+#define CixFlashWriteWrapper(type,buf,len,flags,off) record(type,buf,len,off)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-variable"
+#pragma GCC diagnostic ignored "-Wuninitialized"
+"""
+        harness += function(vendor, 'SplitAndWriteFirmware') + function(vendor, 'CixFirmwareFullUpdatewrapper')
+        harness += r"""
+#pragma GCC diagnostic pop
+int main(void) {
+ release(allocate(1));
+ for (int value=0;value<=1;value++) {
+  memset(written,1-value,sizeof(written)); writes=0;
+  memset(image+0x3f8000,value,1488); memset(image+0x400000,value,1488);
+  (void)CixFirmwareFullUpdatewrapper(image,sizeof(image),0);
+  assert(writes==64 && GlobalPercentage==100 && !memcmp(written,image,sizeof(image)));
+ }
+}
+"""
+        run_c(self, harness)
+
     def test_protocol_flash_failures_bounds_and_cleanup(self):
         text = source('custom/overlay/' + PLATFORM + 'Drivers/FirmwareUpdateDxe/FwUpdateProtocolDxe.c')
         header = source('src/' + PLATFORM + 'Drivers/FirmwareUpdateDxe/FirmwareUpdate.h')
@@ -167,6 +207,17 @@ static void reset(void) {
 int main(void) {
  UINT8 block[4096]={1};UINT32 size;
  reset();assert(!CixFirmwarePackageProgram(image,sizeof(image),progress));assert(writes==64 && GlobalPercentage==100 && outstanding==0);
+ // Full update replaces the DDR slot in both directions. No BSET merge.
+ for(unsigned slot=0x3f8000;slot<=0x400000;slot+=0x8000) {
+  for(int request=0;request<=1;request++) {
+   reset();
+   make_header(flash+FIRMWARE_HEADER_OFFSET)->EntryNode[0].Base=slot;
+   make_header(image+FIRMWARE_HEADER_OFFSET)->EntryNode[0].Base=slot;
+   memset(flash+slot,1-request,1488);memset(image+slot,request,1488);
+   assert(!CixFirmwarePackageProgram(image,sizeof(image),progress));
+   assert(writes==64 && !outstanding && !memcmp(flash,image,sizeof(image)));
+  }
+ }
  for(int i=1;i<=64;i++) {
   reset();fail_write=i;assert(CixFirmwarePackageProgram(image,sizeof(image),progress)==FIRMWARE_RET_ERR_PROG);assert(writes==i && outstanding==0);
  }

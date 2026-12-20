@@ -135,6 +135,17 @@ class InventoryTests(unittest.TestCase):
         with self.assertRaisesRegex(inv.ReconstructionError, "requires"):
             inv.check(empty, "O6", "off", "on", "off")
 
+    def test_native_snp_is_exclusive(self):
+        stack = profile(undi=False)
+        image = flash([*stack.values(), module("OrionSnp")])
+        inv.check(image, "O6", "auto", "off", "auto", "snp")
+        for legacy, driver in (("auto", "auto"), ("off", "off"), ("on", "snp")):
+            with self.assertRaises(inv.ReconstructionError):
+                inv.check(image, "O6", "auto", legacy, "auto", driver)
+        for extra in ([], [module("OrionSnp"), module("RtkUndiDxe")]):
+            with self.assertRaises(inv.ReconstructionError):
+                inv.check(flash([*stack.values(), *extra]), "O6", "auto", "auto", "auto", "snp")
+
     def test_pooled_ping_command(self):
         for literal in ("Single stepping", "Cascade vector mapping"):
             data = bytearray(executable(bytes(32) + (literal + "\0").encode("utf-16le")))
