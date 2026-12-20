@@ -21,6 +21,7 @@ typedef struct {
   UINT32                              Id;
   BOOLEAN                             Prepared;
   BOOLEAN                             Attempted;
+  BOOLEAN                             JoinedShutdown;  // Logging only, in existing tail padding.
 } ORION_NVME_CONTROLLER;
 
 BOOLEAN
