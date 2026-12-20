@@ -8,7 +8,11 @@
 *
 **/
 
+#ifdef ORION_ACPI_ONLY
+#include <Guid/HiiPlatformSetupFormset.h>
+#else
 #include <DtPlatformDxe.h>
+#endif
 #include <Uefi/UefiMultiPhase.h>
 #include "PlatformConfigHii.h"
 #include "../../../../../../CIX/Sky1/Include/OrionPcieSmmuSetup.h"
@@ -53,10 +57,12 @@ formset
     guid = ORION_X86_OPROM_SETUP_GUID;
 #endif
 
+#ifndef ORION_ACPI_ONLY
   efivarstore DT_ACPI_VARSTORE_DATA,
     attribute = EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_NON_VOLATILE,
     name  = DtAcpiPref,
     guid  = DT_PLATFORM_FORMSET_GUID;
+#endif
 
   efivarstore NETWORK_STACK,
     attribute = EFI_VARIABLE_BOOTSERVICE_ACCESS | EFI_VARIABLE_NON_VOLATILE,
@@ -95,7 +101,9 @@ formset
     title  = STRING_TOKEN(STR_MAIN_FORM_TITLE);
     subtitle text = STRING_TOKEN(STR_EMPTY_STRING);
 
+#ifndef ORION_ACPI_ONLY
 suppressif ideqval DtAcpiPref.Pref == DT_ACPI_SELECT_DT;
+#endif
     goto CPU_CONFIG_FORM_ID,
       prompt = STRING_TOKEN(STR_CPU_FORM_SET_TITLE),
       help = STRING_TOKEN(STR_CPU_FORM_SET_TITLE_HELP);
@@ -119,7 +127,9 @@ suppressif ideqval DtAcpiPref.Pref == DT_ACPI_SELECT_DT;
     goto ADVANCED_FORM_SET_ID,
       prompt = STRING_TOKEN(STR_ADVANCED_FORM_SET_TITLE),
       help = STRING_TOKEN(STR_ADVANCED_FORM_SET_TITLE_HELP);
+#ifndef ORION_ACPI_ONLY
 endif;
+#endif
 
     goto COMPLIANCE_CONFIG_FORM_ID,
       prompt = STRING_TOKEN(STR_COMPLIANCE_FORM_SET_TITLE),
@@ -236,6 +246,7 @@ endif;
 
     subtitle text = STRING_TOKEN(STR_EMPTY_STRING);
 
+#ifndef ORION_ACPI_ONLY
 suppressif ideqval DtAcpiPref.Pref == DT_ACPI_SELECT_ACPI;
     text
       help  = STRING_TOKEN(STR_ACPI_FEATURE_HELP),
@@ -243,6 +254,7 @@ suppressif ideqval DtAcpiPref.Pref == DT_ACPI_SELECT_ACPI;
 
     subtitle text = STRING_TOKEN(STR_EMPTY_STRING);
 endif;
+#endif
 
     subtitle text = STRING_TOKEN(STR_EMPTY_STRING);
     subtitle text = STRING_TOKEN(STR_EXIT_STRING);
@@ -262,14 +274,18 @@ endif;
       prompt = STRING_TOKEN(STR_MEMORY_FORM_SET_TITLE),
       help = STRING_TOKEN(STR_MEMORY_FORM_SET_TITLE_HELP);
 #if defined (ENABLE_FIRMWARE_FIXES) && (EXPERIMENTAL_UEFI_SETTINGS_UI_ENABLE == TRUE)
+#ifndef ORION_ACPI_ONLY
     suppressif ideqval DtAcpiPref.Pref == DT_ACPI_SELECT_DT;
+#endif
         oneof varid = OrionPcieSmmuV1.Enable,
           prompt = STRING_TOKEN(STR_ORION_PCIE_SMMU),
           help   = STRING_TOKEN(STR_ORION_PCIE_SMMU_HELP),
           option text = STRING_TOKEN(STR_DISABLED), value = 0, flags = 0;
           option text = STRING_TOKEN(STR_ENABLED),  value = 1, flags = DEFAULT;
         endoneof;
+#ifndef ORION_ACPI_ONLY
     endif;
+#endif
 #endif
 
 
