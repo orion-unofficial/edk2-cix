@@ -249,6 +249,8 @@ help-vars:
 	print_help_line 'ENABLE_EXT4=true|false' 'Include the read-only ext4 driver in an individual custom build. Default false. Independent of ENABLE_FIRMWARE_FIXES.'; \
 	print_help_line 'ENABLE_DEVICETREE=true|false' 'Keep dual-mode firmware by default. Use false for one custom ACPI-only build.'; \
 	print_help_line 'FIRMWARE_NETWORK=auto|on|off|no-boot' 'Custom builds. Preserve the board default, include firmware networking, remove it, or keep it without built-in PXE and HTTP boot.'; \
+	print_help_line 'ENABLE_INLINE_ECC=auto|false|true' 'Experimental vendor-SE DDR request. Explicit values require full SPI application and recovery.'; \
+	print_help_line 'RTL8126_DRIVER=auto|undi|snp|off' 'Select vendor UNDI (automatic), experimental native RTL8126 SNP or neither.'; \
 	print_help_line 'RTL8126_UNDI=auto|on|off' 'Select Realtek UNDI independently. Auto follows firmware networking. On requires networking.'; \
 	print_help_line 'X86_OPROM_EMULATOR=auto|on|off' 'Select the x64 UEFI emulator independently. Auto includes it on O6 only. All three switches also accept true/false, yes/no and 1/0.'; \
 	print_help_line 'SFH=vendor|source' 'Sensor fusion hub. Source requires an O6 RELEASE full-image build on maintained Radxa 1.2.4 or 1.3.3 with EDK2 202611 and vendor early boot. Default: vendor.'; \
@@ -550,7 +552,7 @@ firmware:
 		--custom-option "ENABLE_TF_A_FIXES=$(ENABLE_TF_A_FIXES)" \
 		--custom-option "DEBUG_PRINT_ERROR_LEVEL=$(DEBUG_PRINT_ERROR_LEVEL)")"; \
 	if [ "$$PROFILE_BUILD_KIND" = "deterministic-replay" ]; then \
-		[ -z "$(ORION_OPTION_SUFFIX)" ] || { echo "[build] Exact replay requires auto network, UNDI and emulator selectors and ENABLE_EXT4=false, ENABLE_DEVICETREE=true" >&2; exit 2; }; \
+		[ -z "$(ORION_OPTION_SUFFIX)" ] || { echo "[build] Exact replay requires auto network, UNDI, driver, ECC and emulator selectors and ENABLE_EXT4=false, ENABLE_DEVICETREE=true" >&2; exit 2; }; \
 		[ "$(SFH)" = vendor ] || { echo "[build] Exact vendor replay requires SFH=vendor" >&2; exit 2; }; \
 		printf '%s\n' \
 			"[profile] Exact upstream replay: Radxa $$PROFILE_REPLAY_VERSION; source $$PROFILE_RELEASE; firmware fixes disabled." \
@@ -722,7 +724,7 @@ build-all:
 # continues to acquire its own workspace lock.
 deterministic-replay rolling-bookworm-replay:
 	@set -eu; \
-	[ -z "$(ORION_OPTION_SUFFIX)" ] || { echo "[build] Exact replay requires auto network, UNDI and emulator selectors and ENABLE_EXT4=false, ENABLE_DEVICETREE=true" >&2; exit 2; }; \
+	[ -z "$(ORION_OPTION_SUFFIX)" ] || { echo "[build] Exact replay requires auto network, UNDI, driver, ECC and emulator selectors and ENABLE_EXT4=false, ENABLE_DEVICETREE=true" >&2; exit 2; }; \
 	[ "$(SFH)" = vendor ] || { echo "[build] Exact vendor replay requires SFH=vendor" >&2; exit 2; }; \
 	printf '[replay] Preparing replay-capable source target: %s\n' "$(REPLAY_SOURCE_TARGET)" >&2; \
 	if [ "$(FIRST_OUTPUT_PROBE)" = "1" ]; then exit 0; fi; \

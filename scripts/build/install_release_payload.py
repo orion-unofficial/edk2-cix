@@ -30,7 +30,7 @@ REQUIRED = {FULL, START, "BuildOptions", "FlashUpdate.efi", "BurnImage.efi",
             "VariableInfo.efi", "Shell.efi", "EnrollFromDefaultKeysApp.efi"}
 OPTIONS = ("FIRMWARE_BOARD FIRMWARE_TARGET ARTEFACT_MODE ENABLE_FIRMWARE_FIXES "
            "ENABLE_CORE_ORDER ENABLE_EXPERIMENTAL_UEFI_SETTINGS CIX_RELEASE STMM STMM_SERVICES SFH "
-           "ENABLE_TF_A_FIXES FIRMWARE_NETWORK RTL8126_UNDI X86_OPROM_EMULATOR ENABLE_EXT4 ENABLE_DEVICETREE DEBUG_ON_UART3 "
+           "ENABLE_TF_A_FIXES FIRMWARE_NETWORK RTL8126_UNDI RTL8126_DRIVER ENABLE_INLINE_ECC X86_OPROM_EMULATOR ENABLE_EXT4 ENABLE_DEVICETREE DEBUG_ON_UART3 "
            "UART3_ENABLE DEBUG_VERBOSE DEBUG_PRINT_ERROR_LEVEL DEBUG_ALLOW_LARGE_IMAGE FIRMWARE_DISTRO").split()
 
 
@@ -132,6 +132,17 @@ def inspect_stage(worktree, stage, options, report):
     if options["ENABLE_DEVICETREE"] == "false":
         require(custom, "ACPI-only firmware requires a custom build")
         leaf += "+acpi_only"
+    ecc = options.get("ENABLE_INLINE_ECC") or "auto"
+    driver = options.get("RTL8126_DRIVER") or "auto"
+    if driver != "auto":
+        require(custom and driver in ("snp", "undi", "off"), "invalid RTL8126 selection")
+        leaf += "+rtl8126_" + driver
+        from ci.check_orion_network_inventory import check
+        check(images[0].read_bytes(), board, options["FIRMWARE_NETWORK"], options["RTL8126_UNDI"],
+              options["X86_OPROM_EMULATOR"], driver)
+    if ecc != "auto":
+        require(custom and ecc in ("true", "false"), "invalid Inline ECC selection")
+        leaf += "+inline_ecc_" + ecc
     require(rel == prefix / leaf, f"wrong board, version or options: expected {prefix / leaf}, found {rel}")
     if options["ENABLE_EXT4"] == "true":
         from ci.check_orion_network_inventory import ext4_driver
@@ -168,9 +179,24 @@ def inspect_stage(worktree, stage, options, report):
                     and len(records) == 1, "unverified offline image")
             require(files["BuildOptions"] == digest(raw / "BuildOptions"), "wrong offline BuildOptions")
             return source, Path("offline-only") / rel.relative_to("edk2/radxa"), files, True
-    expected.add(OTA)
+    if driver == "snp":
+        expected.add("rge-license")
+        require(files.get("rge-license") == digest(ROOT / "scripts/experimental/rtl8126/rge-license"),
+                "missing or incorrect native RTL8126 licence")
+    if ecc == "auto":
+        expected.add(OTA)
+    else:
+        from inline_ecc import verify
+        expected.add("inline-ecc.json")
+        require(not os.path.lexists(raw / OTA), "explicit Inline ECC cannot include OTA")
+        require(files.get("inline-ecc.json") == digest(raw / "inline-ecc.json") and
+                json.loads((raw / "inline-ecc.json").read_bytes()) == verify(
+                    (raw / FULL).read_bytes(), ecc, (raw / "Firmwares/memory_config.bin").read_bytes()),
+                "incorrect Inline ECC request or provenance")
     require(set(files) == expected, f"missing or unexpected payload files: {sorted(set(files) ^ expected)}")
     for name in (FULL, OTA):
+        if name not in expected:
+            continue
         require(files[name] == digest(raw / name), f"staged {name} differs from current build")
         if custom:
             # The same digest must hold for the exact raw path in this invocation's
@@ -280,13 +306,16 @@ def deliver(source, root, relative, manifest, force):
         require(relative.parts[0] == "offline-only" and set(files) == OFFLINE_FILES,
                 "refusing mixed offline and deployable payloads")
     else:
-        require(relative.parts[0] == "edk2" and REQUIRED | {OTA} <= set(files) and OFFLINE not in files,
+        ecc = manifest.get("options", {}).get("ENABLE_INLINE_ECC") in ("true", "false")
+        extra = "inline-ecc.json" if ecc else OTA
+        require(relative.parts[0] == "edk2" and REQUIRED | {extra} <= set(files)
+                and (OTA in files) != ecc and OFFLINE not in files,
                 "incomplete or offline deployment payload")
     root = root.resolve()
     check_install_root(root, sum((source / name).stat().st_size for name in files))
     dest = root / relative
     names = set(files) | {RECEIPT}
-    for name in names | {OTA, "tools/LoadOpRom.efi", "bl33-layout.json"}:
+    for name in names | {"inline-ecc.json", "rge-license", OTA, "tools/LoadOpRom.efi", "bl33-layout.json"}:
         target = dest / name
         for parent in target.parents:
             if parent == root:

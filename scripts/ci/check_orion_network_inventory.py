@@ -92,6 +92,7 @@ ESSENTIAL = {
     "EsrtDxe": "999bd818-7df7-4a9a-a502-9b75033e6a0f",
 }
 OPTIONAL = {
+    "OrionSnp": "45816c24-8bc7-4813-a819-8b689d10d4b7",
     "X86EmulatorDxe": "e6727a5e-cbcd-44c8-b37f-78bc3a0c16c8",
     "RtkUndiDxe": "81d01805-d9e4-4d67-a550-a04a04e1b8e8",
 }
@@ -328,7 +329,13 @@ def inventory(fv: bytes, stack: bool) -> dict:
     return modules
 
 
-def check(image: bytes, board: str, network: str, rtl8126_undi: str, x86_oprom_emulator: str) -> dict:
+def check(image: bytes, board: str, network: str, rtl8126_undi: str, x86_oprom_emulator: str,
+          rtl8126_driver: str = "auto") -> dict:
+    require(rtl8126_driver in {"auto", "snp", "undi", "off"}, "unknown RTL8126 driver")
+    if rtl8126_driver != "auto":
+        selected = "on" if rtl8126_driver == "undi" else "off"
+        require(rtl8126_undi in ("auto", selected), "inconsistent RTL8126 driver selection")
+        rtl8126_undi = selected
     stack = network != "off"
     require(stack or rtl8126_undi != "on", "UNDI requires the network stack")
     undi = stack and rtl8126_undi != "off"
@@ -338,6 +345,9 @@ def check(image: bytes, board: str, network: str, rtl8126_undi: str, x86_oprom_e
         expected.update(STACK)
     if network in ("auto", "on"):
         expected.update(BOOT)
+    if rtl8126_driver == "snp":
+        require(stack, "native SNP requires networking")
+        expected.add("OrionSnp")
     if undi:
         expected.add("RtkUndiDxe")
     if emulator:
@@ -349,7 +359,8 @@ def check(image: bytes, board: str, network: str, rtl8126_undi: str, x86_oprom_e
     require(actual == expected, f"missing {sorted(expected - actual)}, unexpected {sorted(actual - expected)}")
     return {"check": "orion-packaged-network-inventory", "board": board,
             "image_sha256": sha(image), "bl33_sha256": sha(bl33),
-            "requested": {"network": network, "rtl8126_undi": rtl8126_undi,
+            "requested": {**({"rtl8126_driver": rtl8126_driver} if rtl8126_driver != "auto" else {}),
+                          "network": network, "rtl8126_undi": rtl8126_undi,
                           "x86_oprom_emulator": x86_oprom_emulator},
             "stack": sorted(actual & STACK.keys()), "boot": sorted(actual & BOOT.keys()),
             "shell_network1": stack, "undi_pci_ids": UNDI_IDS if "RtkUndiDxe" in actual else [],
@@ -385,11 +396,12 @@ def main() -> None:
     parser.add_argument("--output", type=Path, help="artifact directory named by the receipt")
     parser.add_argument("--board", choices=("O6", "O6N"), required=True)
     parser.add_argument("--network", choices=("auto", "on", "no-boot", "off"), default="auto")
+    parser.add_argument("--rtl8126-driver", choices=("auto", "undi", "snp", "off"), default="auto")
     parser.add_argument("--rtl8126-undi", choices=("auto", "on", "off"), default="auto")
     parser.add_argument("--x86-oprom-emulator", choices=("auto", "on", "off"), default="auto")
     args = parser.parse_args()
     image = read_image(args.image, args.output, args.receipt, args.board)
-    report = check(image, args.board, args.network, args.rtl8126_undi, args.x86_oprom_emulator)
+    report = check(image, args.board, args.network, args.rtl8126_undi, args.x86_oprom_emulator, args.rtl8126_driver)
     report["ci_receipt_bound"] = args.receipt is not None
     print(json.dumps(report, sort_keys=True))
 

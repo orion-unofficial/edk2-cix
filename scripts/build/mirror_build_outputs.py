@@ -48,6 +48,7 @@ RAW_OUTPUTS = (
     "cix_flash_ota.bin",
     "cix_flash_ota.bin.tmp",
     "sfh-validation.json",
+    "inline-ecc.json",
     "Firmwares/bootloader3.img",
     "Firmwares/csu_pm_config.bin",
     "Firmwares/memory_config.bin",
@@ -233,6 +234,15 @@ def mirror_raw_outputs(
                     or rows[0]["bl33_layout"]["full_image_only"] is not offline
                     or rows[0]["image_sha256"] != hashlib.sha256(image.read_bytes()).hexdigest()):
                 raise ReconstructionError("raw BL33 deployment policy differs from verified flash image")
+    variants = artefact_mode.split("+")
+    ecc = next((v.removeprefix("inline_ecc_") for v in variants if v.startswith("inline_ecc_")), None)
+    if ecc is not None:
+        from inline_ecc import verify
+        if os.path.lexists(source_root / "cix_flash_ota.bin") or verify(
+                (source_root / "cix_flash_all.bin").read_bytes(), ecc,
+                (source_root / "Firmwares/memory_config.bin").read_bytes()
+        ) != json.loads((source_root / "inline-ecc.json").read_bytes()):
+            raise ReconstructionError("invalid full-image Inline ECC selection")
     source_sfh = "source_sfh" in artefact_mode.split("+")
     if source_sfh:
         try:
@@ -251,7 +261,13 @@ def mirror_raw_outputs(
     if destination_root.exists():
         shutil.rmtree(destination_root)
 
+    if "rtl8126_snp" in variants:
+        licence = destination_root / "rge-license"
+        copy_file(worktree / "custom/overlay/edk2-platforms/Platform/Radxa/Drivers/OrionSnp/rge-license", licence)
+        copied.append(licence)
     for relative_name in RAW_OUTPUTS:
+        if relative_name == "inline-ecc.json" and ecc is None:
+            continue
         if relative_name == "sfh-validation.json" and not source_sfh:
             continue
         if source_sfh and relative_name in {"cix_flash_ota.bin", "cix_flash_ota.bin.tmp"}:

@@ -128,6 +128,12 @@ def validate_release(repo: Path, problems: list[str], target: str = "") -> None:
     try:
         _branch, entry = release_entry(repo, selected or None)
         validate_sfh_selection(repo, entry, target, problems)
+        if any(env(k) not in ("", "auto") for k in ("RTL8126_DRIVER", "ENABLE_INLINE_ECC")):
+            if target.endswith("build-all") or not entry.get("unofficial_delta"):
+                problems.append("Driver and ECC selections require one maintained custom Unofficial target")
+            elif show_file(repo, entry["source_ref"], "scripts/orion-options.mk", check=False) != (
+                    repo / "scripts/orion-options.mk").read_bytes():
+                problems.append("Selected checkpoint lacks the current driver and ECC controls")
         if env("ENABLE_DEVICETREE") == "false":
             if target.endswith("build-all") or not entry.get("unofficial_delta"):
                 problems.append("ENABLE_DEVICETREE=false requires one maintained custom Unofficial target")
@@ -299,6 +305,12 @@ def validate_feature_relationships(repo: Path, problems: list[str]) -> None:
     firmware_fixes = env("ENABLE_FIRMWARE_FIXES").lower()
     core_order = env("ENABLE_CORE_ORDER").lower()
 
+    require_choice("RTL8126_DRIVER", env("RTL8126_DRIVER"), {"auto", "undi", "off", "snp"}, problems)
+    require_choice("ENABLE_INLINE_ECC", env("ENABLE_INLINE_ECC"), {"auto", "true", "false"}, problems)
+    if env("ENABLE_INLINE_ECC") not in ("", "auto") and env("CIX_RELEASE"):
+        problems.append("Explicit Inline ECC requires vendor early and trusted firmware")
+    if artefact_mode != "custom" and any(env(k) not in ("", "auto") for k in ("RTL8126_DRIVER", "ENABLE_INLINE_ECC")):
+        problems.append("Driver and ECC selections require ARTEFACT_MODE=custom")
     require_choice("ENABLE_DEVICETREE", env("ENABLE_DEVICETREE"), {"true", "false"}, problems)
     if artefact_mode != "custom" and env("ENABLE_DEVICETREE") == "false":
         problems.append("ENABLE_DEVICETREE=false requires ARTEFACT_MODE=custom")

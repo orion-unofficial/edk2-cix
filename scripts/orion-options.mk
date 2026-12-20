@@ -1,6 +1,8 @@
 # Shared by the public wrapper and standalone Orion source checkouts.
 FIRMWARE_NETWORK ?= auto
 RTL8126_UNDI ?= auto
+RTL8126_DRIVER ?= auto
+ENABLE_INLINE_ECC ?= auto
 X86_OPROM_EMULATOR ?= auto
 ENABLE_EXT4 ?= false
 ENABLE_DEVICETREE ?= true
@@ -12,6 +14,35 @@ orion_choice = $(if $(filter 1 true yes on,$1),on,$(if $(filter 0 false no off,$
 orion_option = $(if $(filter 1,$(words $($1))),$(if $(filter auto,$($1)),auto,$(call orion_choice,$(call orion_lower,$($1)),$1,$2)),$(error $1 expects one selection))
 override ORION_NET := $(call orion_option,FIRMWARE_NETWORK,no-boot)
 override ORION_UNDI := $(call orion_option,RTL8126_UNDI)
+override ORION_DRIVER := $(strip $(RTL8126_DRIVER))
+override ORION_ECC := $(strip $(ENABLE_INLINE_ECC))
+ifneq ($(words $(ORION_DRIVER)),1)
+$(error RTL8126_DRIVER expects auto, undi, snp or off)
+endif
+ifeq ($(filter auto undi snp off,$(ORION_DRIVER)),)
+$(error RTL8126_DRIVER expects auto, undi, snp or off)
+endif
+ifneq ($(words $(ORION_ECC)),1)
+$(error ENABLE_INLINE_ECC expects auto, false or true)
+endif
+ifeq ($(filter auto false true,$(ORION_ECC)),)
+$(error ENABLE_INLINE_ECC expects auto, false or true)
+endif
+ifneq ($(ORION_ECC),auto)
+ifneq ($(strip $(CIX_RELEASE)),)
+$(error Explicit Inline ECC requires vendor early and trusted firmware)
+endif
+endif
+ifneq ($(ORION_DRIVER),auto)
+override ORION_DRIVER_UNDI := $(if $(filter undi,$(ORION_DRIVER)),on,off)
+ifeq ($(filter auto $(ORION_DRIVER_UNDI),$(ORION_UNDI)),)
+$(error RTL8126_DRIVER contradicts RTL8126_UNDI)
+endif
+override ORION_UNDI := $(ORION_DRIVER_UNDI)
+ifeq ($(ORION_NET):$(ORION_DRIVER),off:snp)
+$(error RTL8126_DRIVER=snp requires firmware networking)
+endif
+endif
 override ORION_X86 := $(call orion_option,X86_OPROM_EMULATOR)
 ifeq ($(ORION_NET):$(ORION_UNDI),off:on)
 $(error RTL8126_UNDI=on requires firmware networking)
@@ -41,8 +72,8 @@ $(error ENABLE_DEVICETREE=false requires ARTEFACT_MODE=custom)
 endif
 endif
 
-override ORION_OPTION_ARGS := FIRMWARE_NETWORK=$(ORION_NET) RTL8126_UNDI=$(ORION_UNDI) X86_OPROM_EMULATOR=$(ORION_X86) ENABLE_EXT4=$(ORION_EXT4) ENABLE_DEVICETREE=$(ORION_DT)
-override ORION_OPTION_SUFFIX := $(if $(filter-out auto,$(ORION_NET)),+network_$(ORION_NET))$(if $(filter-out auto,$(ORION_UNDI)),+undi_$(ORION_UNDI))$(if $(filter-out auto,$(ORION_X86)),+x86_$(ORION_X86))$(if $(filter true,$(ORION_EXT4)),+ext4)$(if $(filter false,$(ORION_DT)),+acpi_only)
+override ORION_OPTION_ARGS := FIRMWARE_NETWORK=$(ORION_NET) RTL8126_UNDI=$(ORION_UNDI) X86_OPROM_EMULATOR=$(ORION_X86) ENABLE_EXT4=$(ORION_EXT4) ENABLE_DEVICETREE=$(ORION_DT) RTL8126_DRIVER=$(ORION_DRIVER) ENABLE_INLINE_ECC=$(ORION_ECC)
+override ORION_OPTION_SUFFIX := $(if $(filter-out auto,$(ORION_NET)),+network_$(ORION_NET))$(if $(filter-out auto,$(ORION_UNDI)),+undi_$(ORION_UNDI))$(if $(filter-out auto,$(ORION_X86)),+x86_$(ORION_X86))$(if $(filter true,$(ORION_EXT4)),+ext4)$(if $(filter false,$(ORION_DT)),+acpi_only)$(if $(filter-out auto,$(ORION_DRIVER)),+rtl8126_$(ORION_DRIVER))$(if $(filter-out auto,$(ORION_ECC)),+inline_ecc_$(ORION_ECC))
 ifneq ($(ORION_OPTION_SUFFIX),)
 ifneq ($(or $(ARTEFACT_MODE),custom),custom)
 $(error Firmware networking and Option ROM selections require ARTEFACT_MODE=custom)
