@@ -13,35 +13,12 @@ import zipfile
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from diagnostics.inspect_ddr_config import ECC_FIELDS, digest, flash_report, memory_config, require
+from diagnostics.inspect_ddr_config import digest, flash_report
+from inline_ecc import request, require
 from experimental.sky1_se.qualify import output_path
 
 # Carrier admission is deliberately separate from CDCB layout support.
 MANIFEST = "fb0f22152e9bbb151def688be2a93b748a79a97d9c6395e9f27a26e68874e478"
-
-
-def request(config: bytes, inline: int) -> bytes:
-    """Set exactly the one-byte override and its block checksum, like ExportBset."""
-    require(type(inline) is int and inline in (0, 1), "expected explicit disable or enable")
-    cfg = memory_config(config)
-    bset, features = cfg["bset"], cfg["features"]
-    require(cfg["version"] == "2.0" and len(features) == 1 and features[0]["board_mask"] == 0xffff,
-            "unreviewed memory configuration")
-    require(not bset["unknown_policy_encodings"] and not features[0]["unknown_policy_encodings"]
-            and all(v == (0xffff if k == "MemFreq" else 0xff) for k, v in bset["overrides"].items())
-            and all(features[0]["defaults"][k] == 0 for k in (*ECC_FIELDS, "MbistEn")),
-            "expected pristine BSET and disabled ECC/MBIST defaults")
-    off = bset["offset"]
-    out = bytearray(config)
-    out[off + 0x2b] = inline
-    out[off + 10] = 0
-    out[off + 10] = (0xff - sum(out[off:off + bset["length"]])) & 0xff
-    observed = memory_config(out)
-    require(observed["bset"]["overrides"] == {**bset["overrides"], "MemIEcc": inline}
-            and observed["feature_hash"] == cfg["feature_hash"]
-            and [i for i, (a, b) in enumerate(zip(config, out, strict=True)) if a != b] == [off + 10, off + 0x2b],
-            "unexpected configuration delta")
-    return bytes(out)
 
 
 def carrier(directory: Path, asset: str):

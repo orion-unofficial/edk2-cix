@@ -14,6 +14,8 @@ import sys
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from inline_ecc import (BSET_FIELDS, ECC_FIELDS, memory_config, policy_encoding_issues, require,
+                        valid_checksum)
 from reconstruction_common import ReconstructionError
 from build.validate_bootloader1 import FLASH_HEADERS, extract_bl1, read_image
 
@@ -31,7 +33,6 @@ TRIAL_INLINE = "d89a26e947ab07841e7f6a1adb4bc812f79f274c4a01e62c93b29e9f27a6e94c
 SE_GENERATIONS.update({TRIAL_CONTROL: "orion-lab-control", TRIAL_INLINE: "orion-lab-inline"})
 SETUP_GUID = "5e5b2abf-599a-4329-baa4-6d6eaaac8bc1"
 SETUP_LAYOUTS = {"radxa-1.2": (0xea, 0x81), "radxa-1.3": (0xee, 0x82)}
-ECC_FIELDS = ("MemIEcc", "MemRdLEcc", "MemWrLEcc")
 SETUP_FIELDS = (
     "MemBreakPoint MemEyeScan MemHarvesting WckAlwaysOn DataMask RfmEn AutoPrechargeEn "
     "PbrEn MbistEn MbistMode MemWrLEcc MemRdLEcc PortPriority BdwP0Override BdwP0 "
@@ -39,24 +40,8 @@ SETUP_FIELDS = (
     "MemWPriorityP0 MemBdwOvflowP0 MemRPriorityP1Override MemRPriorityP1 "
     "MemWPriorityP1Override MemWPriorityP1 MemBdwOvflowP1 MemIEcc MemWrDbi MemRdDbi"
 ).split()
-BSET_FIELDS = (
-    "WckAlwaysOn DataMask RfmEn AutoPrechargeEn PbrEn PortPriority BdwP0 BdwP1 "
-    "MbistEn MbistMode MemEyeScan MemBreakPoint MemHarvesting MemWrLEcc MemRdLEcc "
-    "MemRPriorityP0 MemWPriorityP0 MemBdwOvflowP0 MemRPriorityP1 MemWPriorityP1 "
-    "MemBdwOvflowP1 WrPostamble RdPostamble MemWrDbi MemRdDbi MemIEcc DdrIrqPrt"
-).split()
-FEAT_FIELDS = (
-    "WckAlwaysOn DataMask AutoPrechargeEn PbrEn RfmEn SelBankInQ PortPriority BdwP0 BdwP1 "
-    "AddressMode MbistEn MbistMode MemEyeScan MemBreakPoint MemWrLEcc MemRdLEcc "
-    "MemRPriorityP0 MemWPriorityP0 MemBdwOvflowP0 MemRPriorityP1 MemWPriorityP1 "
-    "MemBdwOvflowP1 TrainMode MemIEcc PeriodicTrain SSC DfsEn Reserved"
-).split()
 FIXED_PRIORITY_FIELDS = ("MemRPriorityP0", "MemWPriorityP0", "MemRPriorityP1", "MemWPriorityP1")
 QOS_FIELDS = ("BdwP0", "BdwP1", "MemBdwOvflowP0", "MemBdwOvflowP1")
-BLOCK_SIGNATURES = dict(enumerate(
-    (b"BDGM", b"CONF", b"FEAT", b"MSPD", b"BCL4", b"BCL5", b"PADC", b"BSET",
-     b"DQMP", b"BDMP", b"TLDF", b"TNOP"), 0x1000,
-))
 SNAPSHOT_CHANNEL = re.compile(r"channel\[([0-3])\]:\s*num=(\d+),\s*(?:0x)?[0-9a-fA-F]+")
 SNAPSHOT_ROW = re.compile(
     r"offset\[(\d+)\]:\s*(0x[0-9a-fA-F]+),\s*type\[\1\]:\s*(0x[0-9a-fA-F]+),"
@@ -64,11 +49,6 @@ SNAPSHOT_ROW = re.compile(
 )
 MIB = 1 << 20
 LOW_BASE, HIGH_BASE, LOW_MIB = 0x80000000, 0x8000000000, 30 * 1024
-
-
-def require(condition: bool, message: str) -> None:
-    if not condition:
-        raise ValueError(message)
 
 
 def digest(data: bytes) -> str:
@@ -104,72 +84,6 @@ def flash_report(data: bytes) -> dict:
         "bl1": identity(bl1),
         "memory_config": memory_config(data[start:start + mem["size"]]),
     }
-
-
-def valid_checksum(data: bytes) -> bool:
-    return sum(data) & 0xff == 0xff
-
-
-def policy_encoding_issues(values: dict, allow_inherit: bool) -> dict:
-    allowed = dict.fromkeys(ECC_FIELDS + ("MemWrDbi", "MemRdDbi"), (0, 1))
-    allowed.update(MbistEn=(0, 1, 2), MbistMode=(0, 1, 2, 3, 4), PortPriority=(0, 1))
-    return {field: values[field] for field, choices in allowed.items()
-            if field in values and values[field] not in choices and not (allow_inherit and values[field] == 0xff)}
-
-
-def memory_config(data: bytes) -> dict:
-    require(len(data) >= 0x60 and data[0x20:0x24] == b"CDCB", "missing CDCB after quick configuration")
-    major, minor, table, count = struct.unpack_from("<HHHB", data, 0x28)
-    header_size, _, size = struct.unpack_from("<BBH", data, 0x30)
-    cdcb = data[0x20:0x20 + size]
-    require((major, minor) in {(1, 6), (2, 0)}, f"unsupported CDCB version {major}.{minor}")
-    require(header_size == table == 0x40 and 0 < count and table + 4 * count <= len(cdcb) == size,
-            "invalid CDCB header or directory bounds")
-    require(valid_checksum(cdcb[:header_size]), "invalid CDCB header checksum")
-    table_end = table + count * 4
-    bset, features, configs, directory = [], [], [], []
-    occupied = []
-    feat_hash = 5381
-    for kind, offset in struct.iter_unpack("<HH", cdcb[table:table_end]):
-        require(table_end <= offset <= size - 16 and offset % 16 == 0, "invalid CDCB block offset")
-        sig, _, length, check, compression, mask, _ = struct.unpack_from("<4sIHBBHH", cdcb, offset)
-        end = offset + length
-        aligned_end = (end + 15) & ~15
-        require(16 <= length and aligned_end <= size and not compression, "invalid CDCB block size or compression")
-        require(all(offset >= hi or aligned_end <= lo for lo, hi in occupied), "overlapping CDCB blocks")
-        occupied.append((offset, aligned_end))
-        require(kind not in BLOCK_SIGNATURES or sig == BLOCK_SIGNATURES[kind],
-                f"CDCB block signature does not match ID {kind:#x}")
-        block = cdcb[offset:end]
-        require(valid_checksum(block), f"invalid {sig!r} block checksum at {offset + 0x20:#x}")
-        info = {"id": kind, "signature": sig.decode("ascii", errors="backslashreplace"), "offset": offset + 0x20,
-                "length": length, "board_mask": mask, "checksum": check}
-        directory.append(info)
-        if kind == 0x1007:
-            require(length == 0x2d and mask == 0xffff, "unsupported BSET layout or board mask")
-            values = {"MemFreq": struct.unpack_from("<H", block, 16)[0]}
-            values.update(zip(BSET_FIELDS, block[18:], strict=True))
-            bset.append({**info, "overrides": values, "unknown_policy_encodings": policy_encoding_issues(values, True)})
-        elif kind == 0x1002:
-            require(length == 0x2c, "unsupported FEAT layout")
-            values = dict(zip(FEAT_FIELDS, block[16:], strict=True))
-            features.append({**info, "defaults": values, "unknown_policy_encodings": policy_encoding_issues(values, False)})
-            for byte in cdcb[offset:aligned_end]:
-                feat_hash = (feat_hash * 33 + byte) & 0xffffffff
-        elif kind == 0x1001:
-            require(length == 0x18, "unsupported CONF layout")
-            frequency, channels, dram, density, width, ranks = struct.unpack_from("<H5B", block, 16)
-            configs.append({**info, "max_frequency_raw": frequency, "channel_mask": channels,
-                            "dram_type": dram, "device_density_gbit": density, "device_width": width,
-                            "ranks": ranks})
-    require(len(bset) == 1 and bool(features), "expected one global BSET and at least one FEAT")
-    stored_hash = struct.unpack_from("<I", data, 0x0c)[0]
-    require(stored_hash == feat_hash, "FEAT hash does not match quick configuration")
-    return {"sha256": digest(data), "version": f"{major}.{minor}", "cdcb_offset": 0x20,
-            "quick_se_log_level_raw": (data[7] >> 3) & 0xf,
-            "cdcb_length": size, "header_checksum": cdcb[0x11], "feature_hash": feat_hash,
-            "trailing_bytes": len(data) - size - 0x20, "directory": directory,
-            "bset": bset[0], "features": features, "profiles": configs}
 
 
 def setup_variable(data: bytes, layout: str) -> dict:
