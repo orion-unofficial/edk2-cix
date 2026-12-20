@@ -202,10 +202,14 @@
 !endif
 
   ArmMtlLib|Silicon/CIX/Sky1/Library/CixMtlLib/CixMtlLib.inf
+!if $(ORION_ACPI_ONLY) != TRUE
   DtbUpdateLib|Platform/CIX/Sky1/Library/DtbUpdateLib/DtbUpdateLib.inf
   DtbCommonLib|Platform/CIX/Sky1/Library/DtbCommonLib/DtbCommonLib.inf
+!endif
+!if $(ORION_ACPI_ONLY) != TRUE
 !if $(PLATFORM_DTB_UPDATE_ENABLE) == TRUE
   PlatformDtbUpdateLib|Platform/CIX/Sky1/Library/PlatformDtbUpdateLib/PlatformDtbUpdateLib.inf
+!endif
 !endif
   ArmLib|ArmPkg/Library/ArmLib/ArmBaseLib.inf
   ArmMmuLib|ArmPkg/Library/ArmMmuLib/ArmMmuBaseLib.inf
@@ -792,11 +796,15 @@
   MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf
   MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf
   FatPkg/EnhancedFatDxe/Fat.inf
+!if $(ORION_ACPI_ONLY) != TRUE
 !if $(DTB_UPDATE_ENABLE) == TRUE
   Platform/CIX/Sky1/Drivers/DtbUpdateDxe/DtbUpdateDxe.inf
 !endif
+!endif
+!if $(ORION_ACPI_ONLY) != TRUE
 !if $(PLATFORM_DTB_UPDATE_ENABLE) == TRUE
   Platform/CIX/Sky1/Drivers/PlatformDtbUpdateDxe/PlatformDtbUpdateDxe.inf
+!endif
 !endif
 !if $(RLOG_DUMP_ENABLE) == TRUE
   Platform/CIX/Sky1/Drivers/RamLogDumpDxe/RamLogDumpDxe.inf
