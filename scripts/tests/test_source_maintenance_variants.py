@@ -20,6 +20,7 @@ FILES = (
     'custom/overlay/edk2-platforms/Silicon/CIX/Sky1/Drivers/ConfigParamsManageDxe/ConfigParamsManageDxe.c',
     'custom/overlay/' + PLATFORM + 'Drivers/PlatformConfigParamsManageDxe/PlatformConfigParamsManageDxe.c',
     'custom/overlay/' + PLATFORM + 'Drivers/FirmwareUpdateDxe/FwUpdateProtocolDxe.c',
+    'src/' + PLATFORM + 'Drivers/FirmwareUpdateDxe/FwUpdateProtocolDxe.c',
     'src/' + PLATFORM + 'Drivers/FirmwareUpdateDxe/FirmwareUpdate.h',
     'src/' + PLATFORM + 'Include/Protocol/CixFwUpdateProtocol.h',
     'custom/overlay/' + PLATFORM + 'Include/Library/CixFirmwareStatus.h',

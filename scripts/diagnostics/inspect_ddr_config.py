@@ -14,8 +14,7 @@ import sys
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from inline_ecc import (BSET_FIELDS, ECC_FIELDS, memory_config, policy_encoding_issues, require,
-                        valid_checksum)
+from inline_ecc import memory_config, policy_encoding_issues, require
 from reconstruction_common import ReconstructionError
 from build.validate_bootloader1 import FLASH_HEADERS, extract_bl1, read_image
 

@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from build import validate_bootloader1 as bl1
 from diagnostics import inspect_ddr_config as ddr
-from inline_ecc import verify as verify_request
+from inline_ecc import BSET_FIELDS, verify as verify_request
 from experimental.sky1_se.vendor_trial import request
 from reconstruction_common import ReconstructionError
 
@@ -133,7 +133,7 @@ class DecoderTests(unittest.TestCase):
             values = ddr.setup_variable(data, layout)["requests"]
             self.assertEqual([values[key] for key in ("MemFreq", "MemWrLEcc", "MemRdLEcc", "MemIEcc")],
                              [3200, 0xff, 1, 1])
-            bset = dict.fromkeys(ddr.BSET_FIELDS + ["MemFreq"], 0xff)
+            bset = dict.fromkeys(BSET_FIELDS + ["MemFreq"], 0xff)
             self.assertNotIn("MemRPriorityP0", ddr.setup_differences(values, bset))
             self.assertIn("MemIEcc", ddr.setup_differences(values, bset))
             bset["BdwP0"] = 7

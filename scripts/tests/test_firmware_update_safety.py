@@ -112,7 +112,7 @@ class FirmwareUpdateSafetyTests(unittest.TestCase):
         # The resident (pre-update) protocol owns the write loop. Its inner
         # RetVal shadows an uninitialized outer status, and dwflag is unused
         # by WriteDisk. Check only the buffers, offsets and number of calls.
-        vendor = source('src/' + PLATFORM + 'Drivers/FirmwareUpdateDxe/FwUpdateProtocolDxe.c')
+        vendor = source('src/' + PLATFORM + 'Drivers/FirmwareUpdateDxe/FwUpdateProtocolDxe.c').replace('\r\n', '\n')
         self.assertIn('SplitAndWriteFirmware (', vendor)
         self.assertIn('WriteDisk (NorFlashDiskIo, MediaId, OffsetAddress, ImageBuffSize, pImageBuff)',
                       function(vendor, 'CixFlashWriteWrapper'))
