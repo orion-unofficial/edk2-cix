@@ -1,5 +1,31 @@
 # Orion DDR configuration and ECC qualification
 
+## Full-image selection
+
+On a maintained custom target leave `CIX_RELEASE` empty. `ENABLE_INLINE_ECC=auto`
+keeps the original configuration. Set `false` for a disabled control or `true`
+for an experimental vendor-SE request. Both selections require the complete
+8 MiB image, including rollback. The `+inline_ecc_false` and `+inline_ecc_true`
+outputs include `inline-ecc.json` and omit OTA. Only MemIEcc and the BSET
+checksum change in the supplied type-3 configuration. Link ECC, MTE, memory
+admission and the vendor priming code remain unchanged.
+
+The ordinary startup script passes `cix_flash_all.bin` to FlashUpdate. The
+resident update protocol performs the write. Both CIX full-image loops cover
+the DDR slot at 0x3f8000 (1.2) or 0x400000 (1.3) in 64 transfers of 128 KiB.
+The corrected updater checks readback. Its presence in the incoming image
+does not upgrade the running updater. Verify the applied image independently.
+A legacy Setup save can write its own MemIEcc back to BSET. The corrected
+Setup path reads the current SPI value before editing. Cold boot and check
+the effective configuration before and after any subsequent Setup save.
+
+A request alone says nothing about successful priming. Treat consistent
+active vendor configuration as unverified. Positive failure evidence takes
+precedence. Readback of a request, capacity loss and a quiet error log cannot
+establish correction or full physical coverage. Require independent recovery
+of the full image, isolated storage, external logging and explicit approval
+for trials. Restore and check the disabled control afterwards.
+
 ## Offline inspection
 
 Run from the build checkout. Use a board-matched SPI read or release image.

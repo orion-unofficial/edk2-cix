@@ -145,8 +145,8 @@ python3 "$lab/probe_request.py" "$ZIP"
 ```
 
 Only type 3 BSET MemIEcc and its checksum change. **This is persistent
-configuration if installed.** An updater that preserves DDR settings
-may instead omit the request or prevent rollback. Neither image is for
+configuration if installed.** Use full images for changes and rollback.
+The ordinary custom selector uses the same BSET checks. Neither lab image is for
 distribution. Require separate permission, independent full recovery
 including BSET, isolated storage, external SE UART2 capture and the
 [DDR trial checks](../../../docs/src/ddr-ecc-qualification.md). Verify

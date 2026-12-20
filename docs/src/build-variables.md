@@ -25,13 +25,19 @@ Keep the same arguments when producing a staged directory or archive.
 | `ENABLE_CORE_ORDER` | Unset preserves the vendor order (`cix`). With firmware fixes, `performance` orders the actual boot CPU first, then prefers the A720 pairs before the A520 cores in ACPI enumeration. Hardware IDs and ACPI processor UIDs remain stable. Linux assigns logical CPU0 to the boot CPU. |
 | `O6_SMBIOS_ASSET_TAG=<text>` | Unset. In a custom O6 build, supplies a common SMBIOS asset tag. The separate `O6_SMBIOS_BASEBOARD_ASSET_TAG` and `O6_SMBIOS_CHASSIS_ASSET_TAG` can override it for SMBIOS Types 2 and 3. |
 | `ENABLE_DEVICETREE` | On. Set `false` for one custom ACPI-only build with either firmware fixes setting. Exact replay requires the default. |
+| `ENABLE_INLINE_ECC` | `auto` preserves the vendor profile. `false` and `true` build a full-image control and experimental request respectively. See [DDR application and recovery](ddr-ecc-qualification.md#full-image-selection). |
 | `ENABLE_EXT4` | Off. Add read-only Ext4Dxe to one custom target with either firmware fixes setting. Exact vendor replay requires it off. |
 | `FIRMWARE_NETWORK` | `auto` follows the board defaults. `on` includes the stack and network boot, `no-boot` keeps the stack without built-in PXE and HTTP boot, and `off` omits the stack and onboard UNDI. |
-| `RTL8126_UNDI` | `auto` follows networking. `on` requires the network stack. The driver supports RTL8125 and RTL8126. |
+| `RTL8126_DRIVER` | `auto` retains vendor UNDI with networking enabled. `undi` explicitly selects it. `snp` selects the experimental native RTL8126 driver. `off` includes neither driver. |
+| `RTL8126_UNDI` | Legacy selector for the vendor RTL8125/RTL8126 driver. `auto` follows the driver selection and networking. Explicit `on` or `off` must agree with the new selector when both are specified. |
 | `X86_OPROM_EMULATOR` | `auto` includes the x64 UEFI Option ROM emulator on O6 and omits it on O6N. Automatic dispatch also depends on the applicable Setup policy. |
 
-The three preboot network and Option ROM switches are custom-build settings.
-Exact replay requires all three on `auto`. With firmware networking off,
+Network, Option ROM and DDR selections are independent of firmware fixes.
+Exact replay requires the default selections. Explicit `snp` or `undi` requires
+the network stack. Use `no-boot` to keep network protocols without PXE and
+HTTP boot. Native SNP covers two RTL8126 revisions only. Keep the packaged
+`rge-license` with it. Physical DMA teardown and network boot qualification
+remain outstanding. With firmware networking off,
 local storage boot and the bundled update tools remain available. There is
 no qualified Wake-on-LAN setting for wake from shutdown.
 
@@ -101,6 +107,13 @@ with sensor, wake, suspend and physical deployment still unverified.
 | `DEBUG_ON_UART3` | Off. Sends firmware debug messages to UART3 and implies `UART3_ENABLE=true`. The management console remains on UART2. |
 | `DEBUG_ALLOW_LARGE_IMAGE` | Defaults to 0. Permits the [offline slot extension](debug-layout.md) for compatible custom images. Do not flash enlarged images. The separate loader and RAM ceilings still apply. |
 | `V`, `DEBUG` | Default to 0. Set either to `1` for additional host tool or build output. Use `FIRMWARE_TARGET` and the logging options above to change firmware output. |
+
+To observe NVMe on a fixes-enabled custom RELEASE, select
+`DEBUG_VERBOSE=true DEBUG_PRINT_ERROR_LEVEL=0x80000042`. Check the size gate.
+Reset logs distinguish a new normal shutdown request from joining an existing one.
+Confirmation requires the controller to report SHST=2. At ExitBootServices,
+a second message records EN and bus-master clearance. A Linux shutdown after
+handoff does not run the firmware reset callback.
 
 `FORCE_DEBUG_BUILD` remains an inert compatibility input. See
 [troubleshoot boot and collect logs](debug.md) for a limited logging recipe,

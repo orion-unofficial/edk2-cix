@@ -37,8 +37,9 @@ apply only to specific hardware populations.
 The fixes switch adds the platform changes described in
 [Linux and ACPI](acpi-upgrade-coverage.md), including audio and DMA memory
 ownership, PCIe and interrupt descriptions, and CPU topology. The CIX
-NVMe driver also has a revised handoff at Exit Boot Services. NVMe handoff
-and PCIe switch behavior still need physical qualification. The
+NVMe driver also requests normal shutdown for eligible controllers at
+firmware reset and Exit Boot Services. Both paths and PCIe switch behavior
+still need physical qualification. The
 [experimental Setup overlay](platform-settings.md) exposes additional
 controls and has its own switch. Existing board settings and enrolled keys
 can affect behavior after an update. See [backup and recovery](update.md)
