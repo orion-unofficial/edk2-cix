@@ -295,6 +295,26 @@ def payload_mapping(
         ),
         (repo_root / ("custom" if artefact_mode == "custom" else "src") / "scripts" / "startup.nsh", pathlib.Path("startup.nsh")),
     ]
+    stamp = build_dir / ".edk2-cix-build-config"
+    if (build_dir / "inline-ecc.json").exists() and not stamp.is_file():
+        raise RuntimeError("Inline ECC receipt without build selection")
+    if artefact_mode == "custom" and stamp.is_file():
+        choices = dict(line.split("=", 1) for line in stamp.read_text().splitlines() if "=" in line)
+        ecc = choices.get("ENABLE_INLINE_ECC", "auto")
+        if ecc == "auto" and (build_dir / "inline-ecc.json").exists():
+            raise RuntimeError("stale Inline ECC selection")
+        if ecc != "auto":
+            from inline_ecc import verify
+            receipt = build_dir / "inline-ecc.json"
+            if ((build_dir / "cix_flash_ota.bin").exists() or
+                    verify((build_dir / "cix_flash_all.bin").read_bytes(), ecc,
+                           (build_dir / "Firmwares/memory_config.bin").read_bytes()) != json.loads(receipt.read_bytes())):
+                raise RuntimeError("Inline ECC requires a verified full image without OTA")
+            payload = [entry for entry in payload if entry[1].name != "cix_flash_ota.bin"]
+            payload.append((receipt, pathlib.Path("inline-ecc.json")))
+        if choices.get("RTL8126_DRIVER") == "snp":
+            driver = repo_root / "custom/overlay/edk2-platforms/Platform/Radxa/Drivers/OrionSnp"
+            payload.append((driver / "rge-license", pathlib.Path("rge-license")))
     if should_stage_load_op_rom(board, artefact_mode):
         payload.append(
             (
