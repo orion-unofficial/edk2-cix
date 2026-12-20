@@ -187,7 +187,9 @@
 
   TrngLib|Silicon/CIX/Sky1/Library/TrngLib/TrngLib.inf
   RngLib|Silicon/CIX/Sky1/Library/RngLib/RngLib.inf
+!if $(ORION_ACPI_ONLY) != TRUE
   DtbUpdateLibSi|Platform/CIX/Sky1/Library/DtbUpdateLibSi/DtbUpdateLib.inf
+!endif
 [LibraryClasses.common.DXE_RUNTIME_DRIVER]
   ResetSystemLib|Platform/Radxa/Library/ArmPsciResetSystemLib/ResetSystemLib.inf
   EcLib|Platform/CIX/Sky1/Library/Ite5570EcLib/Ite5570EcRuntimeLib.inf
@@ -199,6 +201,12 @@
 #
 ################################################################################
 [Components.common]
+!ifdef ORION_NATIVE_SNP
+  !if $(NETWORK_ENABLE) == FALSE || $(ORION_INCLUDE_RTL8126_UNDI) == TRUE
+    !error Native SNP requires networking without Realtek UNDI
+  !endif
+  Platform/Radxa/Drivers/OrionSnp/OrionSnp.inf
+!endif
 # Network stack
   !include Platform/CIX/Sky1/Network.dsc.inc
 # This modification is to fix a PXE bug.
@@ -236,7 +244,9 @@
       gEfiShellPkgTokenSpaceGuid.PcdShellFileOperationSize|0x200000
   }
 !endif
+!if $(ORION_ACPI_ONLY) != TRUE
   Platform/CIX/Sky1/Drivers/DtbUpdateDxeSi/DtbUpdateDxe.inf
+!endif
 !if $(ACPI_ENABLE) == TRUE
   Platform/Radxa/Orion/O6/Drivers/AcpiPlatfomTables/AcpiPlatfomTables.inf {
     <BuildOptions>
@@ -247,7 +257,9 @@
 !if $(SMBIOS_ENABLE) == TRUE
   Platform/Radxa/Orion/O6/Drivers/PlatformSmbios/PlatformSmbios.inf
 !endif
+!if $(ORION_ACPI_ONLY) != TRUE
   Platform/Radxa/Orion/O6/DeviceTree/DeviceTree.inf
+!endif
 
 ###################################################################################################
 # BuildOptions Section - Define the module specific tool chain flags that should be used as
@@ -333,8 +345,12 @@
 #
 ################################################################################
 [PcdsFixedAtBuild.common]
+!if $(ORION_ACPI_ONLY) != TRUE
   gCixPlatformTokenSpaceGuid.PcdSiliconDtbUpdateFileName|L"sky1-orion-o6.dtb"
+!endif
+!if $(ORION_ACPI_ONLY) != TRUE
   gCixPlatformTokenSpaceGuid.PcdSiliconDtbUpdateEnable|TRUE
+!endif
 
   gCixTokenSpaceGuid.PcdPcieRootPort0Enable|TRUE
   gCixTokenSpaceGuid.PcdPcieRootPort1Enable|TRUE
