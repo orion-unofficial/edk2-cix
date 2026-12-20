@@ -78,6 +78,23 @@ HARNESS = r'''
 #include <string.h>
 #include <stdlib.h>
 #undef NULL
+#include "NvmExpress.h"
+#include <stdarg.h>
+static unsigned requested, joined, confirmed, cleared;
+static void capture(UINTN level, const char *fmt, ...) {
+  if (level != DEBUG_INFO) return;
+  if (strstr(fmt,"EN and BME clear")) { cleared++; return; }
+  if (!strstr(fmt,"confirmed (SHST=2)")) return;
+  if (strstr(fmt,"NVMe EBS")) { confirmed++; return; }
+  va_list ap; va_start(ap,fmt); (void)va_arg(ap,UINT32);
+  const char *kind=va_arg(ap,const char *);
+  if (!strcmp(kind,"requested")) requested++;
+  else { assert(!strcmp(kind,"joined")); joined++; }
+  va_end(ap);
+}
+#undef DEBUG
+#define DEBUG(x) capture x
+#define CIX_RELEASE_LOGGING_DEBUG_LIB_H_
 #include "OrionNvmeHandoff.c"
 
 typedef struct {
@@ -254,11 +271,13 @@ static void signalExit(FIXTURE *x) {
 #define SKIP(change) do { init(&a); arm(&a); change; signalExit(&a); assert(!a.Writes); } while (0)
 int main(void) {
   resetTests();
+  assert(requested==2 && joined==1 && !confirmed && !cleared);
   init(&a); init(&b); arm(&a); arm(&b);
   assert(a.Notify && b.Notify && a.Context!=b.Context);
   a.Notify(&b,a.Context); assert(!a.Controller.Attempted);
   signalExit(&b); assert(!a.Writes && b.Writes==3);
   signalExit(&a); signalExit(&a); assert(a.Writes==3 && a.ConfigReads==4);
+  assert(confirmed==2 && cleared==2);
 
   init(&a); a.FailEvent=1; arm(&a); assert(!a.Controller.ExitEvent && !a.Notify);
   assert(!OrionNvmeDisarmHandoff(&a.Controller.Private));
@@ -284,7 +303,9 @@ int main(void) {
   init(&a); arm(&a); a.Detached=1; signalExit(&a); assert(a.Writes==1);
   init(&a); arm(&a); a.Detached=2; signalExit(&a); assert(a.Writes==2);
   for (int i=1;i<=2;i++) {
+    confirmed=cleared=0;
     init(&a); arm(&a); a.Timeout=i; signalExit(&a); signalExit(&a);
+    assert(confirmed==(unsigned)(i==2) && !cleared);
     assert(a.Writes==(UINTN)i && a.Delay==10000 && a.Header[1]==0x406);
   }
   init(&a); arm(&a); a.IgnoreBme=1; exiting=1;

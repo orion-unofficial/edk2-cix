@@ -184,6 +184,7 @@ static void resetTests(void) {
   assert(!a.ConfigReads && !b.ConfigReads);
   tpl=TPL_CALLBACK;
   a.Timeout=1; b.Timeout=1; reset(EfiResetShutdown);
+  assert(!requested && !joined);
   assert(a.Delay==NVME_RESET_POLLS && !b.Delay && a.Writes==1 && b.Writes==1);
   assert(a.Header[1]==0x406 && b.Header[1]==0x406);
   a.Csts=9; b.Csts=9; reset(EfiResetCold); assert(a.Writes==1 && b.Writes==1);
@@ -229,6 +230,7 @@ static void resetTests(void) {
   assert(!start(&a)); lateReadError=1; reset(EfiResetCold); lateReadError=0;
   assert(a.Writes==1 && !a.Delay && !stop(&a));
   assert(!start(&a)); a.Cc|=BIT14; a.Csts=5; delayed=1; reset(EfiResetWarm); delayed=0;
+  assert(!requested && joined==1);
   assert(!a.Writes && a.Delay==2 && !stop(&a));
   assert(!start(&a)); assert(!start(&b));
   a.FailRead=1; reset(EfiResetShutdown);
