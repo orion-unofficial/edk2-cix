@@ -176,6 +176,11 @@ RequestShutdown (
     return EFI_NOT_READY;
   }
 
+#if !defined (MDEPKG_NDEBUG) || defined (CIX_RELEASE_LOGGING_DEBUG_LIB_H_)
+  // Diagnostic only. Defer printing until every eligible drive has been notified.
+  Controller->JoinedShutdown = (BOOLEAN)(ConfigReg.Cc.Shn == NVME_CC_SHN_NORMAL_SHUTDOWN);
+#endif
+
   // Only reset may join an existing normal shutdown. Never rewrite SHN
   // or infer permission to disable a controller from someone else's request.
   if (Reset && (ConfigReg.Cc.Shn == NVME_CC_SHN_NORMAL_SHUTDOWN) &&
@@ -220,6 +225,8 @@ QuiesceController (
   if (EFI_ERROR (Status)) {
     return Status;
   }
+
+  DEBUG ((DEBUG_INFO, "NVMe EBS PCI %08x: normal shutdown confirmed (SHST=2)\n", (UINT32)Controller->Config));
 
   Status = CheckEndpoint (Controller, &Command);
   if (EFI_ERROR (Status)) {
@@ -281,7 +288,7 @@ OrionNvmeExitBootServices (
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_WARN, "NVMe EBS PCI %08x: handoff incomplete (%r)\n", (UINT32)Controller->Config, Status));
   } else {
-    DEBUG ((DEBUG_INFO, "NVMe EBS PCI %08x: shutdown complete, EN and BME clear\n", (UINT32)Controller->Config));
+    DEBUG ((DEBUG_INFO, "NVMe EBS PCI %08x: EN and BME clear\n", (UINT32)Controller->Config));
   }
 }
 
@@ -548,7 +555,11 @@ OrionNvmeReset (
     for (Index = 0; Index < Issued; Index++) {
       Status = WaitForController (Pending[Index], TRUE, &Remaining);
       if (EFI_ERROR (Status)) {
-        DEBUG ((DEBUG_WARN, "NVMe reset PCI %08x: shutdown incomplete (%r)\n", (UINT32)Pending[Index]->Config, Status));
+        DEBUG ((DEBUG_WARN, "NVMe reset PCI %08x: normal shutdown %a, incomplete (%r)\n",
+                (UINT32)Pending[Index]->Config, Pending[Index]->JoinedShutdown ? "joined" : "requested", Status));
+      } else {
+        DEBUG ((DEBUG_INFO, "NVMe reset PCI %08x: normal shutdown %a, confirmed (SHST=2)\n",
+                (UINT32)Pending[Index]->Config, Pending[Index]->JoinedShutdown ? "joined" : "requested"));
       }
     }
 
