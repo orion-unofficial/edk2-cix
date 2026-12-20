@@ -8,7 +8,7 @@ import unittest
 from debug_build_policy import preflight, fd_size
 from integration.radxa13_fdf import expected_fdf
 from integration.validate_radxa13_source import GitTree
-from reconstruction_common import unofficial_firmware_refs, show_file
+from reconstruction_common import resolve_ref, unofficial_firmware_refs, show_file
 from build.validate_release_inputs import source_fdf
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -50,7 +50,7 @@ class DebugPreflightTests(unittest.TestCase):
                         expected = imported.decode().replace("\r\n", "\n").replace(
                             "0x001f2000", "0x001f4000").replace("0x1f2\n", "0x1f4\n")
                     else:
-                        expected = expected_fdf(GitTree(ROOT, ref), radxa=release,
+                        expected = expected_fdf(GitTree(ROOT, resolve_ref(ROOT, ref)), radxa=release,
                                                 source_path=f"src/edk2-platforms/Platform/Radxa/Orion/{board}/{board}.fdf").decode()
                     for experimental in (False, True):
                         self.assertEqual(source_fdf(ROOT, ref, board, experimental), expected)
