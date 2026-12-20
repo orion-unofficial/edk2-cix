@@ -156,11 +156,15 @@
 !if $(SOC_GMAC_ENABLE) == TRUE
   INF Silicon/CIX/Sky1/Drivers/GmacSnpDxe/GmacSnpDxe.inf
 !endif
+!if $(ORION_ACPI_ONLY) != TRUE
 !if $(DTB_UPDATE_ENABLE) == TRUE
   INF Platform/CIX/Sky1/Drivers/DtbUpdateDxe/DtbUpdateDxe.inf
 !endif
+!endif
+!if $(ORION_ACPI_ONLY) != TRUE
 !if $(PLATFORM_DTB_UPDATE_ENABLE) == TRUE
   INF Platform/CIX/Sky1/Drivers/PlatformDtbUpdateDxe/PlatformDtbUpdateDxe.inf
+!endif
 !endif
 !if $(RLOG_DUMP_ENABLE) == TRUE
   INF Platform/CIX/Sky1/Drivers/RamLogDumpDxe/RamLogDumpDxe.inf
