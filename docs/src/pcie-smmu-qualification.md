@@ -95,6 +95,53 @@ python3 scripts/diagnostics/diagnose_pcie_smmu.py --iort IORT.dat \
 python3 -m unittest discover -s scripts -p test_diagnose_pcie_smmu.py
 ```
 
+## Populated O6 on stock 1.2.4
+
+Use the kernel project's verified full-profile staging and one-shot recovery
+workflow. Retain the working kernel entry and modules. Require exclusive
+access and a working serial recovery contact. Reconnect to a different
+boot ID and verify the kernel capture before starting any workload. Stop
+on unexpected boot identity, missing devices, failed ownership checks,
+storage errors or SMMU faults. Use the known-good entry at the next boot.
+If the machine hangs before remote access, stop and arrange power recovery.
+Kernel fallback cannot repair damaged firmware.
+
+For the memory-only replacement, join the kernel's `capture-o6-boot.py`
+JSON to two `--collect` snapshots around the read-only storage and network
+workloads. Supply the previous boot ID and independently pinned kernel
+release and Image SHA-256. Run offline from the firmware checkout.
+
+```sh
+python3 scripts/diagnostics/check_o6_pcie.py boot.json initial.json final.json \
+    --previous "$previous" --release "$release" --image "$image_sha256"
+```
+
+This checks the five direct attachments below, SMMU mappings, loaded
+tables, memory assignments and command bits. It requires read activity
+on each storage controller and two-way traffic on at least one Ethernet
+port. Counters include background activity. Verify workload data against
+known hashes separately. A bound idle interface has no traffic evidence.
+
+The separate stock 1.2.4 trial at kernel `9e691c0fc` additionally requires
+`--pci-trial private-build.json --receipt-sha256 <trusted-digest>`,
+release `7.3.9-cix-o6-acpi-fw1.2-arm64-64k-pci-trial` and
+the independently verified Image hash. The receipt binds the private
+configuration and live kernel notes. The checker pins the complete
+18-table name-to-SHA256 map (sorted compact JSON), verifies the loaded
+bytes and checks MSI, bridge windows and stable endpoint assignments.
+For the stock O6 1.2.4 trial at `9e691c0fc562`, use `--bridge-registers INITIAL FINAL`
+with both raw Type 1 captures when lspci omits the range. All five ports
+retained Command 0407 and zero I/O registers despite Linux probing and
+attempting closure. Forwarding remains unresolved. There were no assigned
+port resources. All eight endpoint MMIO BARs occupied restored space.
+Wired eg0 traffic and NVMe and SAS reads exercised three endpoints.
+The other Ethernet port and Wi-Fi were bound only.
+Endpoint I/O decoding and assigned I/O windows fail the trial.
+The driver-first control at `a7697ff0c` already passed on both kernel
+lines. All five endpoints used command 0x406 with DMA translation and
+MSI while the control AML still advertised I/O. A stock trial exercises
+the kernel replacement only. Native firmware needs separate qualification.
+
 ## Staged hardware gate
 
 On stock O6 1.2.4 with Linux 7.2.15-cix and DSDT, ORIONO6, IORT and PPTT

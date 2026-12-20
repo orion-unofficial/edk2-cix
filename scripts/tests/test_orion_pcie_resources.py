@@ -80,4 +80,52 @@ class PcieResources(unittest.TestCase):
                         body = device(text, 'PCI' + str(i))
                         if fixes:
                             self.assertEqual(status(body, i, False), 'pcdm')
-                        check_resources(body, i, 'translated' if fixes else 'memory')
+                        check_resources(body, i, 'memory')
+
+    @unittest.skipUnless(shutil.which('iasl') and shutil.which('acpiexec'), 'requires ACPICA')
+    def test_native_root_selection(self):
+        paths = (asl.SOC_TABLES + 'Dsdt-Pcie.asl', asl.SOC_TABLES + 'Dsdt-CdnsPcie.asl',
+                 'src/edk2-platforms/Platform/CIX/Sky1/Include/AcpiRamVariable.h')
+        seen = set()
+        for ref, inputs in asl.CustomAslFlagsTests().asl_source_inputs(paths):
+            for fixes in (False, True):
+                with self.subTest(ref=ref, fixes=fixes), tempfile.TemporaryDirectory() as tmp:
+                    text, commands, wanted = selection_case(*inputs, fixes)
+                    if text in seen:
+                        continue
+                    seen.add(text)
+                    Path(tmp, 'test.asl').write_text(text)
+                    subprocess.run(['iasl', '-ve', 'test.asl'], cwd=tmp, stdout=subprocess.PIPE, check=True)
+                    out = subprocess.check_output(['acpiexec', '-di', '-dt', 'test.aml'], cwd=tmp,
+                                                  input=commands, text=True, stderr=subprocess.STDOUT, timeout=30)
+                    self.assertEqual([int(v, 16) for v in re.findall(r'\[Integer\] = (\w+)', out)], wanted)
+
+
+def selection_case(generic, cadence, offsets, fixes):
+    """Run the actual _STA methods, replacing the NVS reader with a link bitmask."""
+    links = b'\n'.join(line for line in offsets.splitlines() if b'_LINK_STS_OFFSET' in line)
+    data = subprocess.check_output(['cc', '-E', '-P', '-x', 'c', f'-DFixedPcdGetBool(x)={int(fixes)}',
+                                    *(['-DENABLE_FIRMWARE_FIXES'] if fixes else []), '-'],
+                                   input=b'\n'.join([links, generic, cadence])).decode()
+    head = """DefinitionBlock ("", "SSDT", 2, "CIXTEK", "PCITEST", 1) {
+      Scope (_SB) {
+        Name (MASK, 0)
+        Method (GETV, 1) { Return (MASK & (1 << (Arg0 - 13))) }
+    """
+    text = head + re.search(r'Name \(PCDM, [^)]+\)', data)[0] + '\n'
+    parts = re.split(r'(?m)^Device \((\w+)\)', data)
+    devices = dict(zip(parts[1::2], parts[2::2], strict=True))
+    roots = [prefix + str(i) for prefix in ('PCI', 'PRC') for i in range(5)]
+    for name in roots:
+        method = re.search(r'(?ms)^  Method \(_STA,.*?^  }', devices[name])[0]
+        text += f'Device ({name}) {{ Name (_ADR, {roots.index(name)})\n{method}\n}}\n'
+    commands, wanted = [], []
+    for mode in (0, 1):
+        commands.append(f'set N _SB.PCDM {mode}')
+        for mask in range(32):
+            commands.append(f'set N _SB.MASK 0x{mask:X}')
+            for name in roots:
+                commands.append(f'execute _SB.{name}._STA')
+                selected = not fixes or name.startswith('PRC') == mode
+                wanted.append(15 if selected and mask & (1 << int(name[-1])) else 0)
+    return text + '}}\n', '\n'.join(commands + ['quit', '']), wanted
