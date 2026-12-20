@@ -54,7 +54,7 @@ class FirmwareReconfigurationTests(unittest.TestCase):
         ).group(1)
         self.base = {
             "ACPICA_IDENTITY": "20260930:" + "a" * 40 + ":" + "b" * 64,
-            "ARTEFACT_MODE": "custom", "FIRMWARE_TARGET": "RELEASE",
+            "ARTEFACT_MODE": "custom", "FIRMWARE_TARGET": "RELEASE", "ENABLE_DEVICETREE": "true",
             "ENABLE_FIRMWARE_FIXES": "true", "ENABLE_CORE_ORDER": "cix",
             "ENABLE_EXPERIMENTAL_UEFI_SETTINGS": "false", "DEBUG_VERBOSE": "false",
             "DEBUG_ON_UART3": "false", "UART3_ENABLE": "false",
@@ -160,6 +160,7 @@ class FirmwareReconfigurationTests(unittest.TestCase):
             for option, value, canonical in (("FIRMWARE_NETWORK", "NO-BoOt", "no-boot"),
                                              ("RTL8126_UNDI", "nO", "off"),
                                              ("ENABLE_EXT4", "YES", "true"),
+                                             ("ENABLE_DEVICETREE", "false", "false"),
                                              ("X86_OPROM_EMULATOR", "1", "on")):
                 stale.write_bytes(b"previous")
                 _, changed = self.configure({option: value}, board)
@@ -251,7 +252,7 @@ class FirmwareReconfigurationTests(unittest.TestCase):
         probe.write_text(".PHONY: capture\ncapture:\n\t@printf '%s\\n' $(CAPTURE_ARGS)\n")
         changed = {
             "DEBUG_ALLOW_LARGE_IMAGE": "1",
-            "ENABLE_FIRMWARE_FIXES": "false", "ENABLE_CORE_ORDER": "performance",
+            "ENABLE_DEVICETREE": "false", "ENABLE_FIRMWARE_FIXES": "false", "ENABLE_CORE_ORDER": "performance",
             "ENABLE_EXPERIMENTAL_UEFI_SETTINGS": "true", "DEBUG_VERBOSE": "true",
             "DEBUG_ON_UART3": "true", "UART3_ENABLE": "true",
             "DEBUG_PRINT_ERROR_LEVEL": "0x80000001", "CIX_RELEASE": "",
@@ -272,7 +273,7 @@ class FirmwareReconfigurationTests(unittest.TestCase):
                 actual = dict(line.split("=", 1) for line in result.stdout.splitlines())
                 for key in (*changed, "FIRMWARE_BOARD", "FIRMWARE_TARGET", "FIRMWARE_DISTRO"):
                     expected = settings[key]
-                    if normalized and expected in ("true", "false"):
+                    if key != "ENABLE_DEVICETREE" and normalized and expected in ("true", "false"):
                         expected = expected.upper()
                     self.assertEqual(actual.get(key, ""), expected, (variable, key))
 

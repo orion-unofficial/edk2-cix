@@ -24,6 +24,7 @@ Keep the same arguments when producing a staged directory or archive.
 | `ENABLE_EXPERIMENTAL_UEFI_SETTINGS` | Off. Exposes additional [Setup controls](platform-settings.md) in custom O6/O6N builds. Some controls also require firmware fixes. |
 | `ENABLE_CORE_ORDER` | Unset preserves the vendor order (`cix`). With firmware fixes, `performance` orders the actual boot CPU first, then prefers the A720 pairs before the A520 cores in ACPI enumeration. Hardware IDs and ACPI processor UIDs remain stable. Linux assigns logical CPU0 to the boot CPU. |
 | `O6_SMBIOS_ASSET_TAG=<text>` | Unset. In a custom O6 build, supplies a common SMBIOS asset tag. The separate `O6_SMBIOS_BASEBOARD_ASSET_TAG` and `O6_SMBIOS_CHASSIS_ASSET_TAG` can override it for SMBIOS Types 2 and 3. |
+| `ENABLE_DEVICETREE` | On. Set `false` for one custom ACPI-only build with either firmware fixes setting. Exact replay requires the default. |
 | `ENABLE_EXT4` | Off. Add read-only Ext4Dxe to one custom target with either firmware fixes setting. Exact vendor replay requires it off. |
 | `FIRMWARE_NETWORK` | `auto` follows the board defaults. `on` includes the stack and network boot, `no-boot` keeps the stack without built-in PXE and HTTP boot, and `off` omits the stack and onboard UNDI. |
 | `RTL8126_UNDI` | `auto` follows networking. `on` requires the network stack. The driver supports RTL8125 and RTL8126. |
@@ -33,6 +34,20 @@ The three preboot network and Option ROM switches are custom-build settings.
 Exact replay requires all three on `auto`. With firmware networking off,
 local storage boot and the bundled update tools remain available. There is
 no qualified Wake-on-LAN setting for wake from shutdown.
+
+### ACPI-only firmware
+
+`ENABLE_DEVICETREE=false` adds `+acpi_only` to the output path. It omits
+the OS device tree, update driver and Setup choice. The firmware selects
+ACPI without reading or overwriting `DtAcpiPref`. Returning to a dual-mode
+O6 image restores the saved choice. O6N has no bundled DTB and its normal
+selector falls back to ACPI. Internal FDT users and the Arm64 EFI stub
+handoff remain available.
+
+For an isolated staging workflow, `acpi_only_qualification` compares each
+paired SPI image and executes its selectors with emulated EFI services.
+Physical acceptance still requires checking Setup, the installed tables and
+EFI boot after switching in both directions with retained variables.
 
 ### Optional ext4 boot media
 

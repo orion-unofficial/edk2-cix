@@ -18,6 +18,11 @@ on:
         required: false
         type: boolean
         default: false
+      acpi_only_qualification:
+        description: Pair both boards and fixes settings on staged 1.3.3/202611 RELEASE with ACPI-only selectors
+        required: false
+        type: boolean
+        default: false
       preboot_qualification:
         description: Run the staged preboot selection matrix and source checks only
         required: false
@@ -106,6 +111,7 @@ jobs:
         env:
           SOURCE_QUALITY_ONLY: ${{ inputs.source_quality_only }}
           EXT4_QUALIFICATION: ${{ inputs.ext4_qualification }}
+          ACPI_ONLY_QUALIFICATION: ${{ inputs.acpi_only_qualification }}
           PREBOOT_QUALIFICATION: ${{ inputs.preboot_qualification }}
           LOADER_QUALIFICATION: ${{ inputs.loader_qualification }}
           SFH_QUALIFICATION: ${{ inputs.sfh_qualification }}
@@ -136,7 +142,8 @@ jobs:
             args+=(--build-keys "${BUILD_KEYS}")
           fi
           builds="$(python3 scripts/ci/firmware_ci_matrix.py "${args[@]}")"
-          if [[ "$EXT4_QUALIFICATION" == true ]]; then
+          if [[ "$EXT4_QUALIFICATION" == true || "$ACPI_ONLY_QUALIFICATION" == true ]]; then
+            [[ "$EXT4_QUALIFICATION" != true || "$ACPI_ONLY_QUALIFICATION" != true ]]
             [[ "$GITHUB_REF_NAME" == "qualification/orion-160-${GITHUB_SHA}/harness" ]]
             [[ "$PREBOOT_QUALIFICATION" != true && "$SFH_QUALIFICATION" != true && "$SOURCE_QUALITY_ONLY" != true ]]
             test -z "$SECURE_WORLD_CASES"
@@ -693,6 +700,42 @@ jobs:
           python3 scripts/ci/qualify_ext4.py --control dist/build --control-receipt "$evidence/../firmware.json" \
             --output "$output/build" --receipt "$evidence/firmware-ext4.json" --board "$FIRMWARE_BOARD" \
             | tee "$evidence/probe.log"
+      - name: Compare ACPI-only firmware and execute both packaged selectors
+        if: >-
+          ${{ github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'qualification/orion-160-') &&
+              matrix.release == 'edk2-202611/radxa-1.3.3/unofficial' &&
+              !matrix.experimental && inputs.acpi_only_qualification }}
+        env:
+          RELEASE: ${{ matrix.release }}
+          FIRMWARE_BOARD: ${{ matrix.board }}
+          ENABLE_FIRMWARE_FIXES: ${{ matrix.firmware_fixes }}
+          EDK2_CIX_WORKTREE_NAMESPACE: ${{ matrix.key }}-acpi-only
+        shell: bash
+        run: |
+          set -euo pipefail
+          media="$(mktemp -d)"
+          output="$RUNNER_TEMP/acpi-only-dist"
+          evidence=.cache/edk2-cix/qualification/acpi-only
+          mkdir -p "$evidence"
+          make install CI_FIRMWARE_EVIDENCE=1 INSTALL_ROOT="$media" BUILD_DIST_ROOT="$output" \
+            RELEASE="$RELEASE" ARTEFACT_MODE=custom FIRMWARE_BOARD="$FIRMWARE_BOARD" \
+            FIRMWARE_DISTRO=trixie ENABLE_FIRMWARE_FIXES="$ENABLE_FIRMWARE_FIXES" \
+            ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
+            ENABLE_DEVICETREE=false FIRMWARE_TARGET=RELEASE ENABLE_CORE_ORDER=cix DEBUG_VERBOSE=false CIX_RELEASE=
+          python3 scripts/ci/validate_firmware_ci_artifact.py --output "$output/build" \
+            --release "$RELEASE" --board "$FIRMWARE_BOARD" --fixes "$ENABLE_FIRMWARE_FIXES" --experimental false \
+            --installed "$media" --acpi-only | tee "$evidence/firmware-acpi-only.json"
+          cp "$(find "$media" -name payload-manifest.json)" "$evidence/acpi-only-manifest.json"
+          python3 -m venv "$RUNNER_TEMP/selectors"
+          cat > "$RUNNER_TEMP/selectors.txt" <<'REQ'
+          unicorn==2.1.4 \
+            --hash=sha256:9d6e6dea140560de4ebd8446661f7ef84a357d428c14a3ef09dacd306ec8c239 \
+            --hash=sha256:bd1fb0c9af5f57e356d8a96928b4fe045b2e18f308ef23b481d5f970008aa722
+          REQ
+          "$RUNNER_TEMP/selectors/bin/pip" install --only-binary=:all: --require-hashes -r "$RUNNER_TEMP/selectors.txt"
+          PYTHONPATH=scripts "$RUNNER_TEMP/selectors/bin/python" -m ci.qualify_orion_description \
+            --control dist/build --candidate "$output/build" --board "$FIRMWARE_BOARD" \
+            | tee "$evidence/selectors.json"
       - name: Upload build evidence
         if: ${{ always() && env.ACT != 'true' }}
         uses: actions/upload-artifact@v7

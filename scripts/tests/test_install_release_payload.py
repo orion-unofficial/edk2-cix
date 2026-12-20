@@ -100,6 +100,20 @@ class PayloadTests(unittest.TestCase):
     def inspect(self):
         return inspect_stage(self.wt, self.stage, self.options, self.report)
 
+    def test_acpi_only_install_checks_the_final_image_and_layout(self):
+        self.options.update(ENABLE_DEVICETREE="false")
+        self.rel = self.rel.with_name("fixes+acpi_only")
+        self.source = self.stage / self.rel
+        self.stage_build()
+        with patch("ci.check_orion_description.inspect_image") as verify:
+            source, rel, _, _ = self.inspect()
+            self.assertEqual((source, rel), (self.source, self.rel))
+            verify.assert_called_once_with((source / FULL).read_bytes(), "O6", acpi_only=True)
+        with self.assertRaises(ReconstructionError):
+            self.inspect()
+        with patch.dict(self.options, ENABLE_DEVICETREE="true"), self.assertRaises(ReconstructionError):
+            self.inspect()
+
     def test_ext4_without_fixes_has_a_distinct_leaf_and_checks_the_driver(self):
         self.options.update(ENABLE_EXT4="true", ENABLE_FIRMWARE_FIXES="false")
         self.rel = self.rel.parent.with_name("custom+ext4")

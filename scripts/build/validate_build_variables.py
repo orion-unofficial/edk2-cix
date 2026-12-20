@@ -128,6 +128,12 @@ def validate_release(repo: Path, problems: list[str], target: str = "") -> None:
     try:
         _branch, entry = release_entry(repo, selected or None)
         validate_sfh_selection(repo, entry, target, problems)
+        if env("ENABLE_DEVICETREE") == "false":
+            if target.endswith("build-all") or not entry.get("unofficial_delta"):
+                problems.append("ENABLE_DEVICETREE=false requires one maintained custom Unofficial target")
+            elif show_file(repo, entry["source_ref"], "scripts/orion-options.mk", check=False) != (
+                    repo / "scripts/orion-options.mk").read_bytes():
+                problems.append("Selected checkpoint lacks ACPI-only support")
         if env("ENABLE_EXT4").lower() in TRUE_TOKENS:
             if target.endswith("build-all") or not entry.get("unofficial_delta"):
                 problems.append("ENABLE_EXT4=true requires one maintained custom Unofficial target")
@@ -292,6 +298,10 @@ def validate_feature_relationships(repo: Path, problems: list[str]) -> None:
     artefact_mode = env("ARTEFACT_MODE") or "custom"
     firmware_fixes = env("ENABLE_FIRMWARE_FIXES").lower()
     core_order = env("ENABLE_CORE_ORDER").lower()
+
+    require_choice("ENABLE_DEVICETREE", env("ENABLE_DEVICETREE"), {"true", "false"}, problems)
+    if artefact_mode != "custom" and env("ENABLE_DEVICETREE") == "false":
+        problems.append("ENABLE_DEVICETREE=false requires ARTEFACT_MODE=custom")
 
     custom_only_booleans = (
         "DEBUG_ON_UART3",

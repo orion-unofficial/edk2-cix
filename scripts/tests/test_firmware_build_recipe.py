@@ -44,7 +44,8 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(values['DEBUG_PRINT_ERROR_LEVEL'], '0x80000040')
 
     def test_requested_preboot_selections_survive_the_rebuild_menu(self):
-        options = dict(ENABLE_EXT4="true", FIRMWARE_NETWORK="no-boot", RTL8126_UNDI="off", X86_OPROM_EMULATOR="on")
+        options = dict(ENABLE_DEVICETREE="false", ENABLE_EXT4="true", FIRMWARE_NETWORK="no-boot",
+                       RTL8126_UNDI="off", X86_OPROM_EMULATOR="on")
         lines = self.module.recipe({**self.config, **options}, 'edk2-202611/radxa-1.3.3/unofficial',
                                    'O6N', 'orion-o6n', 'trixie')
         for key, value in options.items():

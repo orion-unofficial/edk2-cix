@@ -86,6 +86,13 @@ class ValidateBuildVariableTests(unittest.TestCase):
             validate_feature_relationships(REPO_ROOT, problems)
             return problems
 
+    def test_description_selection_is_custom_only_when_changed(self):
+        self.assertFalse(self.problems_for(ENABLE_DEVICETREE="true", ARTEFACT_MODE="upstream"))
+        self.assertFalse(self.problems_for(ENABLE_DEVICETREE="false", ENABLE_FIRMWARE_FIXES="false"))
+        for value in ("false", "auto"):
+            self.assertTrue(any("ENABLE_DEVICETREE" in message for message in
+                                self.problems_for(ENABLE_DEVICETREE=value, ARTEFACT_MODE="upstream")))
+
     def test_ext4_is_independent_and_custom_only(self):
         for fixes in ("", "false", "true"):
             options = dict(ENABLE_EXT4="true", ENABLE_FIRMWARE_FIXES=fixes)

@@ -189,6 +189,19 @@ class FirmwareEvidenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ReconstructionError, "diagnostic mask"):
             evidence.validate(self.output, RELEASE, BOARD, *self.flags, diagnostic="error")
 
+    def test_description_is_bound_to_output_path_and_compiler_selection(self):
+        self.fixture(fixes=True)
+        with self.assertRaisesRegex(ReconstructionError, "outside"):
+            evidence.validate(self.output, RELEASE, BOARD, *self.flags, acpi_only=True)
+        options = self.options.read_text()
+        expected = {"ORION_ACPI_ONLY": "TRUE"}
+        with self.assertRaisesRegex(ReconstructionError, "ORION_ACPI_ONLY"):
+            evidence.validate_build_options(self.options, BOARD, "1.2.4+fixes", True, False, selectors=expected)
+        self.options.write_text(options.replace("{", "{'ORION_ACPI_ONLY': 'TRUE', ", 1))
+        with self.assertRaisesRegex(ReconstructionError, "ORION_ACPI_ONLY"):
+            evidence.validate_build_options(self.options, BOARD, "1.2.4+fixes", True, False)
+        evidence.validate_build_options(self.options, BOARD, "1.2.4+fixes", True, False, selectors=expected)
+
     def test_explicit_network_policy_binds_both_path_and_build_options(self):
         self.fixture(fixes=True)
         with self.assertRaisesRegex(ReconstructionError, "outside"):

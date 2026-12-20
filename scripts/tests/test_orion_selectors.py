@@ -48,6 +48,19 @@ class PrebootSelectionTests(unittest.TestCase):
             self.assertIn("ENABLE_EXT4", self.probe("ENABLE_EXT4=" + bad, reject=True))
         self.assertIn("custom", self.probe("ARTEFACT_MODE=upstream", "ENABLE_EXT4=true", reject=True))
 
+    def test_description_defaults_and_replay(self):
+        self.assertEqual(self.probe()[1]["ENABLE_DEVICETREE"], "true")
+        self.assertEqual(self.probe("ARTEFACT_MODE=upstream", "ENABLE_DEVICETREE=true")[0], "")
+        for fixes in ("false", "true"):
+            suffix, args = self.probe("ENABLE_DEVICETREE=false", "ENABLE_FIRMWARE_FIXES=" + fixes,
+                                      "FIRMWARE_NETWORK=off", "ENABLE_EXT4=true")
+            self.assertEqual(suffix, "+network_off+ext4+acpi_only")
+            self.assertEqual(args["ENABLE_DEVICETREE"], "false")
+            self.assertEqual(args["ENABLE_FIRMWARE_FIXES"], fixes)
+        for invalid in ("", "auto", "true false", "0"):
+            self.assertIn("ENABLE_DEVICETREE", self.probe("ENABLE_DEVICETREE=" + invalid, reject=True))
+        self.assertIn("custom", self.probe("ARTEFACT_MODE=upstream", "ENABLE_DEVICETREE=false", reject=True))
+
     def test_reject_invalid_or_incompatible(self):
         self.assertIn("requires firmware networking",
                       self.probe("FIRMWARE_NETWORK=Off", "RTL8126_UNDI=yes", reject=True))

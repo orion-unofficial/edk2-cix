@@ -134,6 +134,8 @@ def validate_build_options(path: Path, board: str, version: str, fixes: bool, ex
     for key, expected in required_defines.items():
         require(defines.get(key) == expected,
                 f"BuildOptions mismatch: {key}={defines.get(key)!r}, expected {expected!r}")
+    require(defines.get("ORION_ACPI_ONLY") == (selectors or {}).get("ORION_ACPI_ONLY"),
+            "BuildOptions mismatch: ORION_ACPI_ONLY")
     if selectors is not None:
         for key, value in selectors.items():
             require(defines.get(key) == value, f"BuildOptions mismatch: {key} expected {value}")
@@ -240,7 +242,7 @@ def validate_source(report: dict, repo: Path, release: str, board: str, leaf: st
 
 def validate_install(root: Path, report: dict, source: dict, board: str, version: str,
                      release: str, fixes: bool, image_digest: str, options: Path, suffix: tuple[str, ...],
-                     *, adaptive_debug: bool = False, ext4: bool = False) -> dict:
+                     *, adaptive_debug: bool = False, ext4: bool = False, acpi_only: bool = False) -> dict:
     """Bind both BL1 records and the temporary medium to one fresh producer."""
     root = root.resolve()
     manifest = evidence_path(root, "payload-manifest.json")
@@ -255,6 +257,10 @@ def validate_install(root: Path, report: dict, source: dict, board: str, version
         relative /= "fixes"
     if ext4:
         relative = relative.with_name(relative.name + "+ext4")
+    if acpi_only:
+        relative = relative.with_name(relative.name + "+acpi_only")
+    require(data["options"].get("ENABLE_DEVICETREE", "") in ({"false"} if acpi_only else {"", "true"}),
+            "installed Device Tree selection differs from the requested build")
     require(data["options"].get("ENABLE_EXT4", "") in ({"true"} if ext4 else {"", "false"}),
             "installed ext4 selection differs from the requested build")
     if full_only:
@@ -368,7 +374,7 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
              cix_signed: bool = False, *, repo: Path = ROOT, source_sfh: bool = False,
              diagnostic: str = "", network: str | None = None, undi: str = "auto",
              emulator: str = "auto", installed: Path | None = None,
-             adaptive_debug: bool = False, ext4: bool = False) -> dict:
+             adaptive_debug: bool = False, ext4: bool = False, acpi_only: bool = False) -> dict:
     version_target = release.removesuffix("-checkpoint") if release == NATIVE_STMM_CHECKPOINT_TARGET else release
     match = RELEASE.fullmatch(version_target)
     require(match is not None, f"expected a canonical Unofficial release target, got {release!r}")
@@ -413,6 +419,9 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     if ext4:
         mode += "+ext4"
         selectors = {**(selectors or {}), "EXT4_DRIVER_SUPPORT": "TRUE", "EXT4_ENABLE": "TRUE"}
+    if acpi_only:
+        mode += "+acpi_only"
+        selectors = {**(selectors or {}), "ORION_ACPI_ONLY": "TRUE"}
     expected_parent = output / release / mode / board
     leaf = image.parent.name
     target = "DEBUG" if adaptive_debug else "RELEASE"
@@ -423,6 +432,9 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     require(image.stat().st_size == FLASH_SIZE, "full flash image is not exactly 8 MiB")
     image_bytes = image.read_bytes()
     require(len(image_bytes) == FLASH_SIZE, "full flash image size changed while reading")
+    if acpi_only:
+        from ci.check_orion_description import inspect_image
+        inspect_image(image_bytes, board, acpi_only=True)
     extra = debug_layout(image_bytes, image.parent, board, repo) if adaptive_debug else {}
     version = validate_build_options(options, board, version, fixes, experimental, diagnostic, selectors,
                                      adaptive_debug)
@@ -434,7 +446,7 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
         require(not any((diagnostic, experimental, cix_signed, network, source_sfh)) and match[2] in ("1.2.4", "1.3.3"),
                 "temporary installation checks require ordinary primary firmware")
         report = validate_install(installed, report, read_report(producer), board, match[2], release, fixes, image_digest,
-                                  options, signature_path, adaptive_debug=adaptive_debug, ext4=ext4)
+                                  options, signature_path, adaptive_debug=adaptive_debug, ext4=ext4, acpi_only=acpi_only)
     bl1_digest = validate_bl1_report(report, extract_bl1(image_bytes, str(image)),
                                      catalog, selected_bl1(repo, match[2], cix_signed), signature_path)
     fd_bytes = validate_image_version(image_bytes, version, bl1_digest)
@@ -456,6 +468,7 @@ def main() -> None:
     parser.add_argument("--experimental", choices=("true", "false"), required=True)
     parser.add_argument("--adaptive-debug", action="store_true")
     parser.add_argument("--installed", type=Path, help="verify one fresh primary installation")
+    parser.add_argument("--acpi-only", action="store_true")
     parser.add_argument("--ext4", action="store_true")
     parser.add_argument("--network")
     parser.add_argument("--rtl8126-undi", default="auto")
@@ -466,7 +479,7 @@ def main() -> None:
     receipt = validate(args.output, args.release, args.board, args.fixes == "true",
                        args.experimental == "true", args.cix_signed, diagnostic=args.diagnostic,
                        network=args.network, undi=args.rtl8126_undi, emulator=args.x86_oprom_emulator, installed=args.installed,
-                       adaptive_debug=args.adaptive_debug, ext4=args.ext4)
+                       adaptive_debug=args.adaptive_debug, ext4=args.ext4, acpi_only=args.acpi_only)
     print(json.dumps(receipt, sort_keys=True))
 
 

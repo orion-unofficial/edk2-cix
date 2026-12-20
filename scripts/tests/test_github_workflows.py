@@ -112,6 +112,13 @@ class GitHubWorkflowTests(unittest.TestCase):
         self.assertEqual(re.findall(r"(?m)^ +path: (.+)$", selection), ['${{ runner.temp }}/preboot/*.json'])
         normal, enlarged = ordinary.split("- name: Check genuine primary DEBUG size", 1)
         enlarged, ext4 = enlarged.split("- name: Compare the packaged ext4 driver", 1)
+        ext4, acpi = ext4.split("- name: Compare ACPI-only firmware", 1)
+        self.assertIn("inputs.acpi_only_qualification", acpi)
+        self.assertIn("ENABLE_DEVICETREE=false", acpi)
+        self.assertIn('--installed "$media" --acpi-only', acpi)
+        self.assertIn("-m ci.qualify_orion_description", acpi)
+        self.assertIn('--control dist/build --candidate "$output/build"', acpi)
+        self.assertNotIn("DEBUG_ALLOW_LARGE_IMAGE", acpi)
         self.assertIn('inputs.ext4_qualification', ext4)
         self.assertIn('for fixes in false true', workflow)
         self.assertNotIn('matrix.firmware_fixes &&', ext4)
@@ -128,7 +135,7 @@ class GitHubWorkflowTests(unittest.TestCase):
         self.assertIn('--receipt "$evidence/firmware-debug.json"', enlarged)
         self.assertNotIn("matrix.board == 'O6'", enlarged)
         self.assertNotIn("if make install", enlarged)
-        for build_job in (normal, enlarged, ext4, signed, signed_stmm, selection):
+        for build_job in (normal, enlarged, ext4, acpi, signed, signed_stmm, selection):
             self.assertEqual(build_job.count("CI_FIRMWARE_EVIDENCE=1"), 1)
         self.assertEqual(workflow.count("dist/**/firmware-build-source.json"), 2)
 

@@ -30,7 +30,7 @@ REQUIRED = {FULL, START, "BuildOptions", "FlashUpdate.efi", "BurnImage.efi",
             "VariableInfo.efi", "Shell.efi", "EnrollFromDefaultKeysApp.efi"}
 OPTIONS = ("FIRMWARE_BOARD FIRMWARE_TARGET ARTEFACT_MODE ENABLE_FIRMWARE_FIXES "
            "ENABLE_CORE_ORDER ENABLE_EXPERIMENTAL_UEFI_SETTINGS CIX_RELEASE STMM STMM_SERVICES SFH "
-           "ENABLE_TF_A_FIXES FIRMWARE_NETWORK RTL8126_UNDI X86_OPROM_EMULATOR ENABLE_EXT4 DEBUG_ON_UART3 "
+           "ENABLE_TF_A_FIXES FIRMWARE_NETWORK RTL8126_UNDI X86_OPROM_EMULATOR ENABLE_EXT4 ENABLE_DEVICETREE DEBUG_ON_UART3 "
            "UART3_ENABLE DEBUG_VERBOSE DEBUG_PRINT_ERROR_LEVEL DEBUG_ALLOW_LARGE_IMAGE FIRMWARE_DISTRO").split()
 
 
@@ -128,10 +128,17 @@ def inspect_stage(worktree, stage, options, report):
     if options["ENABLE_EXT4"] == "true":
         require(custom, "ext4 requires a custom build")
         leaf += "+ext4"
+    require(options["ENABLE_DEVICETREE"] in ("", "true", "false"), "expected canonical ENABLE_DEVICETREE")
+    if options["ENABLE_DEVICETREE"] == "false":
+        require(custom, "ACPI-only firmware requires a custom build")
+        leaf += "+acpi_only"
     require(rel == prefix / leaf, f"wrong board, version or options: expected {prefix / leaf}, found {rel}")
     if options["ENABLE_EXT4"] == "true":
         from ci.check_orion_network_inventory import ext4_driver
         ext4_driver(images[0].read_bytes(), True)
+    if options["ENABLE_DEVICETREE"] == "false":
+        from ci.check_orion_description import inspect_image
+        inspect_image(images[0].read_bytes(), board, acpi_only=True)
     resolved = find_firmware_build_root(worktree, board, target)
     require(resolved, f"missing current raw build for {board} {target}")
     raw, _ = resolved
