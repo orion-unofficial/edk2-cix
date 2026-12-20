@@ -158,6 +158,11 @@ ifneq ($(filter build-all% __build-all% buildbox-deb __buildbox-deb deterministi
 $(error ENABLE_EXT4=true requires an individual custom firmware build)
 endif
 endif
+ifeq ($(ORION_DT),false)
+ifneq ($(filter build-all% __build-all% buildbox-deb __buildbox-deb deterministic-replay __deterministic-replay,$(MAKECMDGOALS)),)
+$(error ENABLE_DEVICETREE=false requires an individual custom firmware build)
+endif
+endif
 ENABLE_CORE_ORDER_NORMALIZED := $(if $(strip $(ENABLE_CORE_ORDER)),$(shell printf '%s' '$(ENABLE_CORE_ORDER)' | tr '[:upper:]' '[:lower:]'),)
 CIX_RELEASE_VALIDATION_VALUE := $(if $(strip $(CIX_RELEASE)),$(shell printf '%s' '$(CIX_RELEASE)' | tr '[:upper:]' '[:lower:]'),)
 CIX_RELEASE_NORMALIZED_RAW := $(if $(strip $(CIX_RELEASE)),$(shell python3 "$(MAKE_INPUT_VALIDATOR)" normalize-cix-release --value "$(CIX_RELEASE)" 2>/dev/null || printf '%s' __INVALID__),)
@@ -211,7 +216,7 @@ SRC_COMMON_ARGS = $(ORION_OPTION_ARGS) \
 	$(if $(strip $(DEBUG_PRINT_ERROR_LEVEL_NORMALIZED)),DEBUG_PRINT_ERROR_LEVEL="$(DEBUG_PRINT_ERROR_LEVEL_NORMALIZED)")
 FIRMWARE_SRC_BUILD_TARGETS = \
 	Build/$(FIRMWARE_BOARD)/$(RAW_FIRMWARE_TARGET)/cix_flash_all.bin \
-	Build/$(FIRMWARE_BOARD)/$(RAW_FIRMWARE_TARGET)/cix_flash_ota.bin
+	$(if $(filter auto,$(ORION_ECC)),Build/$(FIRMWARE_BOARD)/$(RAW_FIRMWARE_TARGET)/cix_flash_ota.bin)
 BUILDBOX_FIRMWARE_ARGS = \
 	$(SRC_COMMON_ARGS) \
 	CCACHE_DIR="$(CCACHE_DIR_IN_CONTAINER)" \
