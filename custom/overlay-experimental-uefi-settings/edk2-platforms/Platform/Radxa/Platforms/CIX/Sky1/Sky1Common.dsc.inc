@@ -51,11 +51,15 @@
 !endif
 
   # Default hardware description should be ACPI
+!if $(ORION_ACPI_ONLY) != TRUE
   gEmbeddedTokenSpaceGuid.PcdDefaultDtPref|FALSE
+!endif
   gCixPlatformTokenSpaceGuid.PcdAcpiSpcrEnable|TRUE
 
   # Default hardware description should be ACPI
+!if $(ORION_ACPI_ONLY) != TRUE
   gEmbeddedTokenSpaceGuid.PcdDefaultDtPref|FALSE
+!endif
 
   # Enable performance measurement
   gEfiMdePkgTokenSpaceGuid.PcdPerformanceLibraryPropertyMask|1
@@ -93,10 +97,14 @@
   Platform/Radxa/Platforms/CIX/Sky1/Drivers/FirmwareConfigUpdateDxe/FirmwareConfigUpdateDxe.inf
 !endif
   Platform/Radxa/Platforms/CIX/Sky1/Drivers/SeConfigUpdateDxe/SeConfigUpdateDxe.inf
+!if $(ORION_ACPI_ONLY) == TRUE
+  Platform/Radxa/Drivers/OrionAcpiDxe/OrionAcpiDxe.inf
+!else
   EmbeddedPkg/Drivers/DtPlatformDxe/DtPlatformDxe.inf {
     <LibraryClasses>
       DtPlatformDtbLoaderLib|EmbeddedPkg/Library/DxeDtPlatformDtbLoaderLibDefault/DxeDtPlatformDtbLoaderLibDefault.inf
   }
+!endif
 
 !if $(VARIABLE_SUPPORT) == "SPI" && $(STMM_SUPPORT) == TRUE
   MdeModulePkg/Application/VariableInfo/VariableInfo.inf
