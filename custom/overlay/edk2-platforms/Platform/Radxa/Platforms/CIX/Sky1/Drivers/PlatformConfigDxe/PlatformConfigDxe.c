@@ -146,6 +146,10 @@ OrionOpRomConfig (
 
 #define ORION_SETUP_ATTRIBUTES  (EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS)
 
+#ifdef ORION_SETUP_PREFERENCES
+#include "OrionSetupPreferences.h"
+#endif
+
 STATIC
 EFI_STATUS
 LoadOrionSetup (
@@ -373,6 +377,11 @@ PlatformConfigExtractConfig (
       ((Request == NULL) || HiiIsConfigHdrMatch (Request, &gPlatformSetupVariableGuid, PLATFORM_SETUP_VAR))) {
     return ExtractOrionSetup (Request, Progress, Results);
   }
+#ifdef ORION_SETUP_PREFERENCES
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) && (Request != NULL)) {
+    return OrionPreferenceConfig (Request, Progress, Results);
+  }
+#endif
   return EFI_NOT_FOUND;
 }
 
@@ -425,6 +434,12 @@ PlatformConfigRouteConfig (
     DEBUG ((DEBUG_INFO, "%a: COMPLIANCE_VAR won't be saved.\n", __FUNCTION__));
     return EFI_SUCCESS;
   }
+
+#ifdef ORION_SETUP_PREFERENCES
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable)) {
+    return OrionPreferenceConfig (Configuration, Progress, NULL);
+  }
+#endif
 
   DEBUG ((DEBUG_INFO, "%a: Configuration = %s.\n", __FUNCTION__, Configuration));
 
