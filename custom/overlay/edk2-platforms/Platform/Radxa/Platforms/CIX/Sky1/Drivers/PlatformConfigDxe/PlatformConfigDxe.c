@@ -267,6 +267,12 @@ CommitOrionSetup (
   if (EFI_ERROR (Status)) {
     return Status;
   }
+#ifdef ORION_SETUP_PREFERENCES
+  Status = CheckOrionPreferences ();
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+#endif
   Status = Ddr->Store (&Setup, sizeof (Setup), &Snapshot, &State);
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "DDR: save failed: %r (SPI state %u)\n", Status, State));
@@ -370,7 +376,12 @@ PlatformConfigExtractConfig (
       FixedPcdGetBool (PcdOrionX86OpRomSetupEnable) && (Request != NULL) &&
       HiiIsConfigHdrMatch (Request, &mOrionX86OpRomGuid, ORION_X86_OPROM_VAR))
   {
+#ifdef ORION_SETUP_PREFERENCES
+    mOpRomLoadStatus = OrionOpRomConfig (Request, Progress, Results);
+    return mOpRomLoadStatus;
+#else
     return OrionOpRomConfig (Request, Progress, Results);
+#endif
   }
 
   if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) &&
@@ -422,6 +433,11 @@ PlatformConfigRouteConfig (
       FixedPcdGetBool (PcdOrionX86OpRomSetupEnable) &&
       HiiIsConfigHdrMatch (Configuration, &mOrionX86OpRomGuid, ORION_X86_OPROM_VAR))
   {
+#ifdef ORION_SETUP_PREFERENCES
+    if (EFI_ERROR (mOpRomLoadStatus)) {
+      return mOpRomLoadStatus;
+    }
+#endif
     return OrionOpRomConfig (Configuration, Progress, NULL);
   }
 

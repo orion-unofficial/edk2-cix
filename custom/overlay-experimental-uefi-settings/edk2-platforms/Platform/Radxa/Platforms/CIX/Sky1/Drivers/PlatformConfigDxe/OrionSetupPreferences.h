@@ -69,12 +69,58 @@ ReadOrionPreference (
   return Status;
 }
 
+// LoadStorage substitutes IFR defaults when extraction fails. Do not let
+// those defaults overwrite retained settings on a later successful read.
+// A fresh successful extraction clears the error for that store.
+STATIC EFI_STATUS  mPreferenceLoadStatus[ARRAY_SIZE (mOrionPreferences)];
+STATIC EFI_STATUS  mOpRomLoadStatus;
+
+// PlatformSetupVar is submitted first. Detect unreadable or incompatible
+// optional stores before committing an unrelated edit. Subsequent SetVariable
+// failures remain independent and must still be reported by each route.
+STATIC
+EFI_STATUS
+CheckOrionPreferences (
+  VOID
+  )
+{
+  ORION_PREFERENCE_DATA    Data;
+  ORION_X86_OPROM_DATA_V1  OpRom;
+  EFI_STATUS               Status;
+  UINTN                    Index;
+
+  for (Index = 0; Index < ARRAY_SIZE (mOrionPreferences); Index++) {
+    if (EFI_ERROR (mPreferenceLoadStatus[Index])) {
+      return mPreferenceLoadStatus[Index];
+    }
+
+    Status = ReadOrionPreference (&mOrionPreferences[Index], &Data);
+    if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
+      return Status;
+    }
+  }
+
+  if (FixedPcdGetBool (PcdOrionX86OpRomSetupEnable)) {
+    if (EFI_ERROR (mOpRomLoadStatus)) {
+      return mOpRomLoadStatus;
+    }
+
+    Status = ReadOrionX86OpRomSetup (&OpRom);
+    if (EFI_ERROR (Status) && (Status != EFI_NOT_FOUND)) {
+      return Status;
+    }
+  }
+
+  return EFI_SUCCESS;
+}
+
 // The browser submits unedited stores too. The generic EFI router requires
 // an existing variable, so use a buffer store with the consumer's implicit
 // default until the user actually changes that preference.
 STATIC
 EFI_STATUS
-OrionPreferenceConfig (
+AccessOrionPreference (
+  IN  ORION_PREFERENCE  *Preference,
   IN  CONST EFI_STRING  Config,
   OUT EFI_STRING        *Progress,
   OUT EFI_STRING        *Results OPTIONAL
@@ -82,24 +128,11 @@ OrionPreferenceConfig (
 {
   EFI_HII_CONFIG_ROUTING_PROTOCOL  *Routing;
   EFI_STATUS                       Status;
-  UINTN                            Index;
   UINTN                            Size;
-  ORION_PREFERENCE                 *Preference;
   ORION_PREFERENCE_DATA            Current;
   ORION_PREFERENCE_DATA            Updated;
   EFI_STRING                       FullRequest;
   EFI_STRING                       FullProgress;
-
-  for (Index = 0; Index < ARRAY_SIZE (mOrionPreferences); Index++) {
-    Preference = &mOrionPreferences[Index];
-    if (HiiIsConfigHdrMatch (Config, &Preference->Guid, Preference->Name)) {
-      break;
-    }
-  }
-
-  if (Index == ARRAY_SIZE (mOrionPreferences)) {
-    return EFI_NOT_FOUND;
-  }
 
   Status = gBS->LocateProtocol (&gEfiHiiConfigRoutingProtocolGuid, NULL, (VOID **)&Routing);
   if (EFI_ERROR (Status)) {
@@ -163,6 +196,36 @@ OrionPreferenceConfig (
 
   *Progress = Config + StrLen (Config);
   return EFI_SUCCESS;
+}
+
+STATIC
+EFI_STATUS
+OrionPreferenceConfig (
+  IN  CONST EFI_STRING  Config,
+  OUT EFI_STRING        *Progress,
+  OUT EFI_STRING        *Results OPTIONAL
+  )
+{
+  UINTN             Index;
+  ORION_PREFERENCE  *Preference;
+
+  for (Index = 0; Index < ARRAY_SIZE (mOrionPreferences); Index++) {
+    Preference = &mOrionPreferences[Index];
+    if (HiiIsConfigHdrMatch (Config, &Preference->Guid, Preference->Name)) {
+      if (Results != NULL) {
+        mPreferenceLoadStatus[Index] = AccessOrionPreference (Preference, Config, Progress, Results);
+        return mPreferenceLoadStatus[Index];
+      }
+
+      if (EFI_ERROR (mPreferenceLoadStatus[Index])) {
+        return mPreferenceLoadStatus[Index];
+      }
+
+      return AccessOrionPreference (Preference, Config, Progress, NULL);
+    }
+  }
+
+  return EFI_NOT_FOUND;
 }
 
 #endif
