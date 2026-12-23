@@ -46,6 +46,7 @@ struct amu_ctx {
 	uint64_t group1_voffsets[AMU_GROUP1_MAX_COUNTERS];
 #endif
 
+	bool offsets_saved;
 	uint16_t group0_enable;
 #if ENABLE_AMU_AUXILIARY_COUNTERS
 	uint16_t group1_enable;
@@ -458,6 +459,20 @@ static void amu_group1_voffset_write(unsigned int idx, uint64_t val)
 }
 #endif
 
+#if ENABLE_AMU_AUXILIARY_COUNTERS
+/* Group 1 can contain unimplemented slots below CG1NC on AMUv1p1. */
+static uint64_t amu_group1_present(uint64_t version, uint64_t count)
+{
+	if (count == 0U) {
+		return 0U;
+	}
+	if (version < ID_AA64PFR0_AMU_V1P1) {
+		return AMCG1IDR_CTR_MASK;
+	}
+	return (read_amcg1idr_el0() >> AMCG1IDR_CTR_SHIFT) & AMCG1IDR_CTR_MASK;
+}
+#endif
+
 static void *amu_context_save(const void *arg)
 {
 	uint64_t i, j;
@@ -466,10 +481,10 @@ static void *amu_context_save(const void *arg)
 	struct amu_ctx *ctx;
 
 	uint64_t id_aa64pfr0_el1_amu;	/* AMU version */
-	uint64_t hcr_el2_amvoffen;	/* AMU virtual offsets enabled */
 	uint64_t amcgcr_el0_cg0nc;	/* Number of group 0 counters */
 
 #if ENABLE_AMU_AUXILIARY_COUNTERS
+	uint64_t present;
 	uint64_t amcg1idr_el0_voff;	/* Auxiliary counters with virtual offsets */
 	uint64_t amcfgr_el0_ncg;	/* Number of counter groups */
 	uint64_t amcgcr_el0_cg1nc;	/* Number of group 1 counters */
@@ -484,13 +499,16 @@ static void *amu_context_save(const void *arg)
 	ctx = &amu_ctxs_[core_pos];
 
 	amcgcr_el0_cg0nc = read_amcgcr_el0_cg0nc();
-	hcr_el2_amvoffen = (id_aa64pfr0_el1_amu >= ID_AA64PFR0_AMU_V1P1) ?
-		read_hcr_el2_amvoffen() : 0U;
+	/* A reset HCR_EL2 cannot tell us which state was saved. */
+	ctx->offsets_saved = (id_aa64pfr0_el1_amu >= ID_AA64PFR0_AMU_V1P1) &&
+			     (read_hcr_el2_amvoffen() != 0U);
 
 #if ENABLE_AMU_AUXILIARY_COUNTERS
 	amcfgr_el0_ncg = read_amcfgr_el0_ncg();
 	amcgcr_el0_cg1nc = (amcfgr_el0_ncg > 0U) ? read_amcgcr_el0_cg1nc() : 0U;
-	amcg1idr_el0_voff = (hcr_el2_amvoffen != 0U) ? read_amcg1idr_el0_voff() : 0U;
+	present = amu_group1_present(id_aa64pfr0_el1_amu, amcgcr_el0_cg1nc);
+	amcg1idr_el0_voff = (ctx->offsets_saved && present != 0U) ?
+		(read_amcg1idr_el0_voff() & present) : 0U;
 #endif
 
 	/*
@@ -522,6 +540,9 @@ static void *amu_context_save(const void *arg)
 
 #if ENABLE_AMU_AUXILIARY_COUNTERS
 	for (i = 0U; i < amcgcr_el0_cg1nc; i++) {
+		if (((present >> i) & 1U) == 0U) {
+			continue;
+		}
 		ctx->group1_cnts[i] = amu_group1_cnt_read(i);
 	}
 #endif
@@ -530,7 +551,7 @@ static void *amu_context_save(const void *arg)
 	 * Save virtual offsets for counters that offer them.
 	 */
 
-	if (hcr_el2_amvoffen != 0U) {
+	if (ctx->offsets_saved) {
 		for (i = 0U, j = 0U; i < amcgcr_el0_cg0nc; i++) {
 			if (!amu_group0_voffset_supported(i)) {
 				continue; /* No virtual offset */
@@ -541,7 +562,7 @@ static void *amu_context_save(const void *arg)
 
 #if ENABLE_AMU_AUXILIARY_COUNTERS
 		for (i = 0U, j = 0U; i < amcgcr_el0_cg1nc; i++) {
-			if ((amcg1idr_el0_voff >> i) & 1U) {
+			if (((amcg1idr_el0_voff >> i) & 1U) == 0U) {
 				continue; /* No virtual offset */
 			}
 
@@ -561,14 +582,12 @@ static void *amu_context_restore(const void *arg)
 	struct amu_ctx *ctx;
 
 	uint64_t id_aa64pfr0_el1_amu;	/* AMU version */
-
-	uint64_t hcr_el2_amvoffen;	/* AMU virtual offsets enabled */
-
-	uint64_t amcfgr_el0_ncg;	/* Number of counter groups */
 	uint64_t amcgcr_el0_cg0nc;	/* Number of group 0 counters */
 
 #if ENABLE_AMU_AUXILIARY_COUNTERS
+	uint64_t amcfgr_el0_ncg;	/* Number of counter groups */
 	uint64_t amcgcr_el0_cg1nc;	/* Number of group 1 counters */
+	uint64_t present;
 	uint64_t amcg1idr_el0_voff;	/* Auxiliary counters with virtual offsets */
 #endif
 
@@ -580,27 +599,28 @@ static void *amu_context_restore(const void *arg)
 	core_pos = plat_my_core_pos();
 	ctx = &amu_ctxs_[core_pos];
 
-	amcfgr_el0_ncg = read_amcfgr_el0_ncg();
 	amcgcr_el0_cg0nc = read_amcgcr_el0_cg0nc();
 
-	hcr_el2_amvoffen = (id_aa64pfr0_el1_amu >= ID_AA64PFR0_AMU_V1P1) ?
-		read_hcr_el2_amvoffen() : 0U;
-
 #if ENABLE_AMU_AUXILIARY_COUNTERS
+	amcfgr_el0_ncg = read_amcfgr_el0_ncg();
 	amcgcr_el0_cg1nc = (amcfgr_el0_ncg > 0U) ? read_amcgcr_el0_cg1nc() : 0U;
-	amcg1idr_el0_voff = (hcr_el2_amvoffen != 0U) ? read_amcg1idr_el0_voff() : 0U;
+	present = amu_group1_present(id_aa64pfr0_el1_amu, amcgcr_el0_cg1nc);
+	amcg1idr_el0_voff = (ctx->offsets_saved && present != 0U) ?
+		(read_amcg1idr_el0_voff() & present) : 0U;
 #endif
 
 	/*
-	 * Sanity check that all counters were disabled when the context was
-	 * previously saved.
+	 * Adapt Arm TF-A 753c749cc1cb to the per-core enable masks here.
+	 * PE reset need not reset AMU. Either group can be running on its
+	 * own, and writes to enabled counters are unpredictable.
 	 */
-
-	assert(read_amcntenset0_el0_px() == 0U);
-
+	write_amcntenclr0_el0_px(read_amcntenset0_el0_px());
+#if ENABLE_AMU_AUXILIARY_COUNTERS
 	if (amcfgr_el0_ncg > 0U) {
-		assert(read_amcntenset1_el0_px() == 0U);
+		write_amcntenclr1_el0_px(read_amcntenset1_el0_px());
 	}
+#endif
+	isb();
 
 	/*
 	 * Restore the counter values from the local context.
@@ -612,6 +632,9 @@ static void *amu_context_restore(const void *arg)
 
 #if ENABLE_AMU_AUXILIARY_COUNTERS
 	for (i = 0U; i < amcgcr_el0_cg1nc; i++) {
+		if (((present >> i) & 1U) == 0U) {
+			continue;
+		}
 		amu_group1_cnt_write(i, ctx->group1_cnts[i]);
 	}
 #endif
@@ -620,7 +643,7 @@ static void *amu_context_restore(const void *arg)
 	 * Restore virtual offsets for counters that offer them.
 	 */
 
-	if (hcr_el2_amvoffen != 0U) {
+	if (ctx->offsets_saved) {
 		for (i = 0U, j = 0U; i < amcgcr_el0_cg0nc; i++) {
 			if (!amu_group0_voffset_supported(i)) {
 				continue; /* No virtual offset */
@@ -631,7 +654,7 @@ static void *amu_context_restore(const void *arg)
 
 #if ENABLE_AMU_AUXILIARY_COUNTERS
 		for (i = 0U, j = 0U; i < amcgcr_el0_cg1nc; i++) {
-			if ((amcg1idr_el0_voff >> i) & 1U) {
+			if (((amcg1idr_el0_voff >> i) & 1U) == 0U) {
 				continue; /* No virtual offset */
 			}
 
