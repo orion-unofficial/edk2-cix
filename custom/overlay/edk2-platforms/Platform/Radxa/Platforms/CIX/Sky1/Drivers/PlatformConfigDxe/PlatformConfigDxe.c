@@ -146,6 +146,10 @@ OrionOpRomConfig (
 
 #define ORION_SETUP_ATTRIBUTES  (EFI_VARIABLE_NON_VOLATILE | EFI_VARIABLE_BOOTSERVICE_ACCESS)
 
+#ifdef ORION_SETUP_PREFERENCES
+#include "OrionSetupPreferences.h"
+#endif
+
 STATIC
 EFI_STATUS
 LoadOrionSetup (
@@ -263,6 +267,12 @@ CommitOrionSetup (
   if (EFI_ERROR (Status)) {
     return Status;
   }
+#ifdef ORION_SETUP_PREFERENCES
+  Status = CheckOrionPreferences ();
+  if (EFI_ERROR (Status)) {
+    return Status;
+  }
+#endif
   Status = Ddr->Store (&Setup, sizeof (Setup), &Snapshot, &State);
   if (EFI_ERROR (Status)) {
     DEBUG ((DEBUG_ERROR, "DDR: save failed: %r (SPI state %u)\n", Status, State));
@@ -366,13 +376,23 @@ PlatformConfigExtractConfig (
       FixedPcdGetBool (PcdOrionX86OpRomSetupEnable) && (Request != NULL) &&
       HiiIsConfigHdrMatch (Request, &mOrionX86OpRomGuid, ORION_X86_OPROM_VAR))
   {
+#ifdef ORION_SETUP_PREFERENCES
+    mOpRomLoadStatus = OrionOpRomConfig (Request, Progress, Results);
+    return mOpRomLoadStatus;
+#else
     return OrionOpRomConfig (Request, Progress, Results);
+#endif
   }
 
   if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) &&
       ((Request == NULL) || HiiIsConfigHdrMatch (Request, &gPlatformSetupVariableGuid, PLATFORM_SETUP_VAR))) {
     return ExtractOrionSetup (Request, Progress, Results);
   }
+#ifdef ORION_SETUP_PREFERENCES
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) && (Request != NULL)) {
+    return OrionPreferenceConfig (Request, Progress, Results);
+  }
+#endif
   return EFI_NOT_FOUND;
 }
 
@@ -413,6 +433,11 @@ PlatformConfigRouteConfig (
       FixedPcdGetBool (PcdOrionX86OpRomSetupEnable) &&
       HiiIsConfigHdrMatch (Configuration, &mOrionX86OpRomGuid, ORION_X86_OPROM_VAR))
   {
+#ifdef ORION_SETUP_PREFERENCES
+    if (EFI_ERROR (mOpRomLoadStatus)) {
+      return mOpRomLoadStatus;
+    }
+#endif
     return OrionOpRomConfig (Configuration, Progress, NULL);
   }
 
@@ -425,6 +450,12 @@ PlatformConfigRouteConfig (
     DEBUG ((DEBUG_INFO, "%a: COMPLIANCE_VAR won't be saved.\n", __FUNCTION__));
     return EFI_SUCCESS;
   }
+
+#ifdef ORION_SETUP_PREFERENCES
+  if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable)) {
+    return OrionPreferenceConfig (Configuration, Progress, NULL);
+  }
+#endif
 
   DEBUG ((DEBUG_INFO, "%a: Configuration = %s.\n", __FUNCTION__, Configuration));
 
