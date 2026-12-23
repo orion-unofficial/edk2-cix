@@ -16,7 +16,7 @@ typedef struct {
   UINT8    Enable;
 } ORION_PCIE_SMMU_DATA_V1;
 
-#ifndef VFRCOMPILE
+#if !defined (VFRCOMPILE) && !defined (ORION_SETUP_PREFERENCES)
 #include <Library/UefiRuntimeServicesTableLib.h>
 
 STATIC
