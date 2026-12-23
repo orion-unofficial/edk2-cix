@@ -10,13 +10,14 @@ import subprocess
 import sys
 import tempfile
 
-from unicorn import UC_ARCH_ARM64, UC_HOOK_CODE, UC_MODE_ARM, Uc
+from unicorn import UC_ARCH_ARM64, UC_HOOK_CODE, UC_HOOK_MEM_WRITE, UC_MODE_ARM, Uc
 from unicorn.arm64_const import UC_ARM64_REG_LR as LR, UC_ARM64_REG_SP as SP
 from unicorn.arm64_const import UC_ARM64_REG_FP as FP
 from unicorn.arm64_const import UC_ARM64_REG_PC as PC, UC_ARM64_REG_X0 as X0
 
 BASE = 0x80200000
 END = BASE + 0x1ff000
+UART = 0x40d0000
 
 
 class Linked:
@@ -49,7 +50,7 @@ class Linked:
 
 def run(u, entry):
     u.reg_write(LR, END)
-    u.emu_start(entry, END, count=140000)
+    u.emu_start(entry, END, count=2500000)
     assert u.reg_read(PC) == END, hex(u.reg_read(PC))
 
 
@@ -58,11 +59,11 @@ def ret(u, value=0):
     u.reg_write(PC, u.reg_read(LR))
 
 
-def counters(image, version, count, present, offsets, save, warm, running):
+def counters(image, version, count, present, offsets, save, warm, running, *, arm=True, rejected=False):
     sym = image.symbol
     enabled = [9, present & 5] if version else [0, 0]
     expected = enabled.copy()
-    regs = dict(id_aa64pfr0_el1=version << 44, amcgcr_el0=4 | count << 8,
+    regs = dict(mpidr_el1=0xa00, id_aa64pfr0_el1=version << 44, amcgcr_el0=4 | count << 8,
                 amcfgr_el0=int(bool(count)) << 28, hcr_el2=save << 51)
     if version >= 2 and count:
         regs['amcg1idr_el0'] = present | offsets << 16
@@ -103,7 +104,7 @@ def counters(image, version, count, present, offsets, save, warm, running):
                 enabled[group] &= ~value
                 sync = False
             else:
-                enabled[group] |= value
+                enabled[group] |= value if not rejected or group else value & ~1
         elif name in valid:
             assert sync and enabled == [0, 0], ('running counter', name, enabled)
             if read:
@@ -123,8 +124,36 @@ def counters(image, version, count, present, offsets, save, warm, running):
     enabled[:] = running
     regs['hcr_el2'] = warm << 51
     sync = False
+    output = bytearray()
+
+    def tx(u, access, address, size, value, arg):
+        assert address == UART and size == 4
+        if value == ord('M'):
+            assert sync and enabled == [0, 0] and not restored
+        if value == ord('R'):
+            assert restored == saved
+        output.append(value)
+
+    tracing = 'sky1_trace_arm' in sym and arm
+    if tracing:
+        u.mem_map(UART, 4096)
+        u.mem_write(UART+24, bytes([0x80]))
+        u.hook_add(UC_HOOK_MEM_WRITE, tx, begin=UART, end=UART+4095)
+        run(u, sym['sky1_trace_arm'])
+        run(u, sym['sky1_trace_warm'])
     run(u, sym['amu_context_restore'])
-    assert restored == saved and enabled == expected
+    assert restored == saved
+    if rejected:
+        expected[0] &= ~1
+    assert enabled == expected
+    if tracing:
+        if version:
+            group = '+' if count else '-'
+            outcome = '!' if rejected else '='
+            assert output == (f'^S^M{group}{running[0]:04X}{running[1]:04X}{present:04X}.'
+                              f'^R{outcome}{expected[0]:04X}{expected[1]:04X}.').encode()
+        else:
+            assert output == b'^S^X'
 
 
 def test_amu(image):
@@ -139,15 +168,17 @@ def test_amu(image):
         (2, 8, 0xa5, 0x81, True, True, (15, 0xa5)),
     ]:
         counters(image, *case)
+    if 'sky1_trace_arm' in image.symbol:
+        counters(image, 2, 4, 15, 10, True, True, (1, 0), arm=False)
+        counters(image, 2, 4, 15, 10, True, True, (3, 5), rejected=True)
     print('AMU save/restore passed all 8 cases')
 
 
 
 # Simulate peripheral access at the instruction boundary. BL31 supplies the
 # actual power policy, message framing, handler tables and call ordering.
-def power(image, delay, tee_error=False, full=False, ns=True):
+def power(image, delay, tee_error=False, full=False, ns=True, stuck=False):
     from struct import pack, unpack
-    from unicorn import UC_HOOK_MEM_WRITE
     sym = image.symbol
     state = END - 0x6000
     channel = 0x5080000
@@ -162,15 +193,21 @@ def power(image, delay, tee_error=False, full=False, ns=True):
         cix_sky1_nsaid_setting_init sky1_ras_setup_resume sky1_ras_dsu_cache_resume
         plat_cix_gic_cpuif_enable plat_get_syscnt_freq2 plat_my_core_pos
         cm_set_elr_el3 opteed_synchronous_sp_entry console_flush do_panic
-        amu_context_restore sky1_cpu_ras_cpu_on_init sdei_cpu_wakeup_init
+        mpmm_enable sky1_hwspinlock_unlock sky1_cpu_ras_cpu_on_init sdei_cpu_wakeup_init
         cm_prepare_el3_exit_ns
     """.split()}
     regs = dict(mpidr_el1=0xa00, s3_0_c15_c3_6=0, s3_0_c15_c2_7=0,
                 tpidr_el3=state+256, scr_el3=1, midr_el1=0x410fd811, mdcr_el3=0)
+    # Execute the subscriber itself inside PSCI. Model a zero saved
+    # mask (cleared cold BSS) and warm hardware with both groups running.
+    regs.update(id_aa64pfr0_el1=1 << 44, amcgcr_el0=4 | 4 << 8,
+                amcfgr_el0=1 << 28, amcntenset0_el0=15, amcntenset1_el0=7)
     hub, strap, its = 0xd008000, 0xe000300, 0xe050000
-    uart = 0x40d0000
+    uart = UART
 
     def step(u, pc, size, arg):
+        if pc == sym['amu_context_restore']:
+            events.append('amu_context_restore')
         if pc in skip:
             name = skip[pc]
             events.append(name)
@@ -188,11 +225,15 @@ def power(image, delay, tee_error=False, full=False, ns=True):
         op, *args = image.asm[pc]
         if op == 'mrs':
             x, name = args[0].split(', ')
-            u.reg_write(X0+int(x[1:]), regs[name])
+            u.reg_write(X0+int(x[1:]), regs[name.replace('amcntenclr', 'amcntenset')])
             u.reg_write(PC, pc+4)
         if op == 'msr':
             name, x = args[0].split(', ')
-            if name == 'spsel':
+            if name.startswith('amcntenclr'):
+                regs[name.replace('clr', 'set')] &= ~u.reg_read(X0+int(x[1:]))
+            elif name.startswith('amcntenset'):
+                regs[name] |= u.reg_read(X0+int(x[1:]))
+            elif name == 'spsel':
                 assert x == '#0x1'
                 u.reg_write(SP, state+1024)
             else:
@@ -200,7 +241,7 @@ def power(image, delay, tee_error=False, full=False, ns=True):
             u.reg_write(PC, pc+4)
 
     def write(u, access, address, size, value, arg):
-        if address in (hub, strap, its, uart):
+        if address in (hub, strap, its):
             writes.append((address, value))
         if address == channel + 0x80:
             assert value == 1
@@ -208,8 +249,24 @@ def power(image, delay, tee_error=False, full=False, ns=True):
             assert msg == (12, 0x82000007, 2), msg
             events.append('doorbell')
 
+    drained = []
+
+    def flags(u, offset, size, arg):
+        assert offset == 24 and size == 4
+        if writes and writes[-1] == (uart, ord('E')):
+            # Do not finish on TXFE+BUSY, or idle with a nonempty FIFO.
+            fr = 0x88 if stuck else (0x88, 0, 0x80)[len(drained)]
+            drained.append(fr)
+            return fr
+        return 0x20 if full else 0x80
+
+    def send(u, offset, size, value, arg):
+        assert offset == 0 and size == 4
+        writes.append((uart, value))
+
     u = image.cpu(step)
-    for a in [channel, hub, strap, its, uart, 0xfc50000, 0xf030000, 0xfa80000,
+    u.mmio_map(uart, 4096, flags, None, send, None)
+    for a in [channel, hub, strap, its, 0xfc50000, 0xf030000, 0xfa80000,
               0x16000000, 0x16002000, 0x16004000, 0x16005000, 0x16006000, 0x83bf0000]:
         u.mem_map(a & ~4095, 4096)
     u.mem_write(state, bytes([2]*3))
@@ -217,7 +274,6 @@ def power(image, delay, tee_error=False, full=False, ns=True):
     u.mem_write(its, pack('<I', 0x80000001))
     u.mem_write(strap, pack('<I', 7))
     u.mem_write(channel+0x84, pack('<I', 3))
-    u.mem_write(uart+0x18, pack('<I', 0x20 if full else 0))
     u.mem_write(sym['s_mbox_ctx']+24, pack('<I', 1))
     u.mem_write(sym['psci_plat_pm_ops'], pack('<Q', sym['plat_cix_psci_pm_ops']))
     u.mem_write(sym['psci_spd_pm'], pack('<Q', sym['opteed_pm']))
@@ -245,7 +301,7 @@ def power(image, delay, tee_error=False, full=False, ns=True):
     pc = sym['psci_cpu_suspend_finish']
     if tee_error:
         u.reg_write(LR, END)
-        u.emu_start(pc, END, count=140000)
+        u.emu_start(pc, END, count=2500000)
         assert events[-1] == 'do_panic' and 'amu_context_restore' not in events
     else:
         run(u, pc)
@@ -255,6 +311,7 @@ def power(image, delay, tee_error=False, full=False, ns=True):
                   'sdei_cpu_wakeup_init', 'cm_prepare_el3_exit_ns']
         positions = [events.index(s) for s in stages]
         assert positions == sorted(positions)
+        assert regs['amcntenset0_el0'] == regs['amcntenset1_el0'] == 0
         # Resume at the instruction after PSCI (locks and EL1/2 context
         # preparation modelled). Supply the saved exception frame and
         # execute the actual late return path up to, excluding, ERET.
@@ -265,13 +322,15 @@ def power(image, delay, tee_error=False, full=False, ns=True):
         start, = [a + 4 for a, ins in image.asm.items()
                   if ins[0] == 'bl' and '<psci_warmboot_entrypoint>' in ins[1]]
         stop = min(a for a, ins in image.asm.items() if a > sym['el3_exit'] and ins[0] == 'eret')
-        u.emu_start(start, stop, count=140000)
+        u.emu_start(start, stop, count=2500000)
         assert u.reg_read(PC) == stop and regs['elr_el3'] == 0x90000000
         assert regs['spsr_el3'] == 0x3c9 and regs['scr_el3'] == ns
         assert gp == [u.reg_read(r) for r in [*range(X0, X0+29), FP, LR]]
         if traced:
             regs['scr_el3'] = 1
             run(u, sym['sky1_trace_exit'])  # single consumption
+    final = traced and ns and not full and not tee_error
+    assert len(drained) == ((65536 if stuck else 3) if final else 0)
     assert regs['cntfrq_el0'] == 100000000
     assert [(a, v) for a, v in writes if a != uart] == [
         (its, 0x80000000), (strap, 0x80000007), (hub, 0x100),
@@ -282,14 +341,51 @@ def power(image, delay, tee_error=False, full=False, ns=True):
 def test_power(image):
     traced = 'sky1_trace_arm' in image.symbol
     prefix = b'^S^W^D^C^K^G^B' if traced else b''
-    done = prefix + b'^T^A^N' if traced else b''
+    done = prefix + b'^T^M+000F0007000F.^R=00000000.^A^N' if traced else b''
     assert power(image, delay=2) == (done + b'^E' if traced else b'')
     assert power(image, delay=1, tee_error=True) == prefix
     if traced:
         assert power(image, delay=1, ns=False) == done
+        assert power(image, delay=1, stuck=True) == done + b'^E'
         assert power(image, delay=2, full=True) == b''
     print('Sky1 mailbox, hub, PSCI and OP-TEE dispatch passed')
 
+
+
+def test_console(image):
+    from struct import pack
+    u = image.cpu(lambda *args: None)
+    console = END-512
+    u.mem_write(console+40, pack('<Q', UART))
+    out = bytearray()
+    reads = []
+
+    def rx(u, offset, size, arg):
+        assert size == 4 and offset == 24
+        reads.append(offset)
+        return fr
+
+    def tx(u, offset, size, value, arg):
+        assert size == 4 and offset == 0
+        out.append(value)
+
+    u.mmio_map(UART, 4096, rx, None, tx, None)
+    for fr in (0x80, 0xffffffff):
+        reads.clear()
+        out.clear()
+        u.reg_write(X0, 10)
+        u.reg_write(X0+1, console)
+        run(u, image.symbol['console_cix_uart_putc'])
+        assert (u.reg_read(X0) & 0xffffffff) == (10 if fr == 0x80 else 0xffffffff)
+        u.reg_write(X0, console)
+        run(u, image.symbol['console_cix_uart_flush'])
+        assert len(reads) == (3 if fr == 0x80 else 4096+65536)
+        assert out == (b'\r\n' if fr == 0x80 else b'')
+    reads.clear()
+    u.reg_write(X0, ord('M'))
+    run(u, image.symbol['sky1_trace_masks'])
+    assert len(reads) == 65536 and not out
+    print('Bounded console, full FIFO, TXFE and transmitter BUSY passed')
 
 
 if __name__ == '__main__':
@@ -298,3 +394,5 @@ if __name__ == '__main__':
     image = Linked(Path(sys.argv[1]))
     test_amu(image)
     test_power(image)
+    if 'sky1_trace_arm' in image.symbol:
+        test_console(image)
