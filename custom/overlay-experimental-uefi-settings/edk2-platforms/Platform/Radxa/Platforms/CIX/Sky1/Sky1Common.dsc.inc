@@ -89,7 +89,17 @@
 
 !if $(TOKEN_SETUP_SUPPORT) == FALSE
   Platform/CIX/Sky1/Drivers/PlatformSetupVariableInitDxe/PlatformSetupVariableInitDxe.inf
-  Platform/Radxa/Platforms/CIX/Sky1/Drivers/PlatformConfigDxe/PlatformConfigDxe.inf
+  Platform/Radxa/Platforms/CIX/Sky1/Drivers/PlatformConfigDxe/PlatformConfigDxe.inf {
+!if $(ENABLE_FIRMWARE_FIXES) == TRUE
+    <BuildOptions>
+!if $(EXPERIMENTAL_UEFI_SETTINGS_O6_ONLY_ENABLE) == TRUE
+      GCC:*_*_*_CC_FLAGS    = -DORION_SETUP_PREFERENCES -DORION_SETUP_SRIOV
+      GCC:*_*_*_VFRPP_FLAGS = -DORION_SETUP_SRIOV
+!else
+      GCC:*_*_*_CC_FLAGS    = -DORION_SETUP_PREFERENCES
+!endif
+!endif
+  }
 !endif
 
 !if $(FW_CONFIG_UPDATE_SUPPORT) == TRUE
