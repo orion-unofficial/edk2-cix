@@ -101,7 +101,8 @@ static bool mbox_is_channel_busy(struct mbox_context *mbox_ctx)
 {
 	uint32_t val32 = mmio_read_32(mbox_ctx->reg_stas_addr);
 
-	return (val32 && CH_STATUS_BUSY) ? false : true;
+	/* Bit 0 is cleared by the sender and set on completion. */
+	return (val32 & CH_STATUS_BUSY) == 0U;
 }
 
 int mbox_send_data_sync(struct mbox_context *mbox_ctx, struct mbox_msg_t *msg, struct mbox_msg_t *msg_rsp)
@@ -320,13 +321,13 @@ void mbox_set_power(void *power_info)
 	INFO("Got POWER RSP, size %d\n", buf_rsp.size);
 }
 
-void mbox_set_suspend(void *suspend_info)
+void mbox_set_suspend(uint32_t state)
 {
 	struct mbox_msg_t buf_rsp = { 0 };
 
 	NOTICE("Send CMD: FFA_SUSPEND\n");
 
-	if (mbox_send_cmd_sync(FFA_SUSPEND, suspend_info, sizeof(uint32_t), &buf_rsp)) {
+	if (mbox_send_cmd_sync(FFA_SUSPEND, &state, sizeof(state), &buf_rsp)) {
 		WARN("Send command failed!\n");
 		return;
 	}

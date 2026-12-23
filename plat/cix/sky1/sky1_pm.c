@@ -151,7 +151,6 @@ static uintptr_t plat_sec_entrypoint;
 static uintptr_t sky1_dram1_size;
 unsigned int boot_cpus;
 static struct cix_plat_gic_ctx sky1_gic_ctx;
-void mbox_set_suspend(void *suspend_info);
 
 #define GICD_QRENQN_ITS0        BIT(31)
 #define GITS_CTRL_ENABLE        BIT(0)
@@ -494,7 +493,7 @@ void sky1_pwr_domain_suspend(const psci_power_state_t *target_state)
 		mmio_write_32(SW_USED_REG7, plat_sec_entrypoint);
 
 		/*Enter STR, Send Mailbox to csu_se and csu_pm*/
-		mbox_set_suspend(&state);
+		mbox_set_suspend(state);
 
 	/* Notify csu_pm with boot core when enter str */
         scmi_core_pwr_state_notify(scmi_handle, STR_BOOT_CORE_NOTIFY, core);

@@ -148,6 +148,7 @@ typedef struct _ipc_dis_memr_respon {
 
 void plat_cix_mbox_init(void);
 void plat_cix_mbox_resume(void);
+void mbox_set_suspend(uint32_t state);
 int mbox_send_cmd_sync(enum mbox_cmd cmd_id,
                        void *para,
                        uint32_t para_size,

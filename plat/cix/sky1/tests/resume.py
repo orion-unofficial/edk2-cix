@@ -141,7 +141,120 @@ def test_amu(image):
     print('AMU save/restore passed all 8 cases')
 
 
+
+# Simulate peripheral access at the instruction boundary. BL31 supplies the
+# actual power policy, message framing, handler tables and call ordering.
+def power(image, delay=0, tee_error=False, full=False):
+    from struct import pack, unpack
+    from unicorn import UC_HOOK_MEM_WRITE
+    sym = image.symbol
+    state = END - 0x6000
+    channel = 0x5080000
+    events, writes = [], []
+    skip = {sym[n]: n for n in """
+        plat_cix_gic_cpuif_disable plat_cix_gic_save plat_cix_gic_redistif_off
+        sky1_set_wakeup_enable sky1_gpio_wakeup_set cix_console_runtime_end
+        tf_log scmi_core_pwr_state_notify scmi_sys_pwr_state_set
+        mbox_get_channel mbox_put_channel mdelay
+        cix_console_runtime_init plat_cix_gic_resume cix_configure_sys_timer
+        plat_cix_mbox_resume cix_sky1_qos_setting_init cix_sky1_qos_setting_dump
+        cix_sky1_nsaid_setting_init sky1_ras_setup_resume sky1_ras_dsu_cache_resume
+        plat_cix_gic_cpuif_enable plat_get_syscnt_freq2 plat_my_core_pos
+        cm_set_elr_el3 opteed_synchronous_sp_entry console_flush do_panic
+        amu_context_restore sky1_cpu_ras_cpu_on_init sdei_cpu_wakeup_init
+        cm_prepare_el3_exit_ns
+    """.split()}
+    regs = dict(mpidr_el1=0xa00, s3_0_c15_c3_6=0, s3_0_c15_c2_7=0,
+                tpidr_el3=state+256, scr_el3=1)
+    hub, strap, its = 0xd008000, 0xe000300, 0xe050000
+    uart = 0x40d0000
+
+    def step(u, pc, size, arg):
+        if pc in skip:
+            name = skip[pc]
+            events.append(name)
+            if name == 'do_panic':
+                u.emu_stop()
+                return
+            if name == 'mdelay' and events.count(name) == delay:
+                u.mem_write(channel + 0x84, pack('<I', 3))
+            if name == 'scmi_core_pwr_state_notify':
+                assert (u.reg_read(X0+1), u.reg_read(X0+2)) == (0x42, 10)
+            if name == 'scmi_sys_pwr_state_set':
+                assert u.reg_read(X0+2) == 4
+            return ret(u, {'plat_get_syscnt_freq2': 100000000, 'plat_my_core_pos': 10,
+                           'opteed_synchronous_sp_entry': int(tee_error)}.get(name, 0))
+        op, *args = image.asm[pc]
+        if op == 'mrs':
+            x, name = args[0].split(', ')
+            u.reg_write(X0+int(x[1:]), regs[name])
+            u.reg_write(PC, pc+4)
+        if op == 'msr':
+            name, x = args[0].split(', ')
+            regs[name] = u.reg_read(X0+int(x[1:]))
+            u.reg_write(PC, pc+4)
+
+    def write(u, access, address, size, value, arg):
+        if address in (hub, strap, its, uart):
+            writes.append((address, value))
+        if address == channel + 0x80:
+            assert value == 1
+            msg = unpack('<III', u.mem_read(channel, 12))
+            assert msg == (12, 0x82000007, 2), msg
+            events.append('doorbell')
+
+    u = image.cpu(step)
+    for a in [channel, hub, strap, its, uart, 0xfc50000, 0xf030000, 0xfa80000,
+              0x16000000, 0x16002000, 0x16004000, 0x16005000, 0x16006000, 0x83bf0000]:
+        u.mem_map(a & ~4095, 4096)
+    u.mem_write(state, bytes([2]*3))
+    u.mem_write(END - 0x3000, bytes([0xa5])*0x3000)
+    u.mem_write(its, pack('<I', 0x80000001))
+    u.mem_write(strap, pack('<I', 7))
+    u.mem_write(channel+0x84, pack('<I', 3))
+    u.mem_write(uart+0x18, pack('<I', 0x20 if full else 0))
+    u.mem_write(sym['s_mbox_ctx']+24, pack('<I', 1))
+    u.mem_write(sym['psci_plat_pm_ops'], pack('<Q', sym['plat_cix_psci_pm_ops']))
+    u.mem_write(sym['psci_spd_pm'], pack('<Q', sym['opteed_pm']))
+    u.hook_add(UC_HOOK_MEM_WRITE, write)
+    u.reg_write(X0, state)
+    run(u, sym['sky1_pwr_domain_suspend'])
+    assert events.count('doorbell') == 1
+    assert events.count('mdelay') == delay
+    assert events.index('plat_cix_gic_save') < events.index('doorbell')
+    assert events.index('doorbell') < events.index('scmi_sys_pwr_state_set')
+    u.reg_write(X0, 10)
+    u.reg_write(X0+1, state)
+    pc = sym['psci_cpu_suspend_finish']
+    if tee_error:
+        u.reg_write(LR, END)
+        u.emu_start(pc, END, count=10000)
+        assert events[-1] == 'do_panic' and 'amu_context_restore' not in events
+    else:
+        run(u, pc)
+        stages = ['plat_cix_gic_resume', 'sky1_ras_dsu_cache_resume',
+                  'plat_cix_gic_cpuif_enable', 'opteed_synchronous_sp_entry',
+                  'amu_context_restore', 'sky1_cpu_ras_cpu_on_init',
+                  'sdei_cpu_wakeup_init', 'cm_prepare_el3_exit_ns']
+        positions = [events.index(s) for s in stages]
+        assert positions == sorted(positions)
+    assert regs['cntfrq_el0'] == 100000000
+    assert [(a, v) for a, v in writes if a != uart] == [
+        (its, 0x80000000), (strap, 0x80000007), (hub, 0x100),
+        (hub, 0x108), (strap, 7)]
+    return bytes(v for a, v in writes if a == uart)
+
+
+def test_power(image):
+    power(image, delay=2)
+    power(image, delay=1, tee_error=True)
+    print('Sky1 mailbox, hub, PSCI and OP-TEE dispatch passed')
+
+
+
 if __name__ == '__main__':
     if not __debug__:
         raise SystemExit('assertions required')
-    test_amu(Linked(Path(sys.argv[1])))
+    image = Linked(Path(sys.argv[1]))
+    test_amu(image)
+    test_power(image)
