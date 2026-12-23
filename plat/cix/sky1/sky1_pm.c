@@ -14,6 +14,9 @@
 #include "plat_pwrc.h"
 #include <drivers/delay_timer.h>
 #include <plat/common/platform.h>
+#if defined(SKY1_SUSPEND_TRACE)
+#include <sky1_trace.h>
+#endif
 #include <drivers/arm/css/scmi.h>
 #include <sky1_plat.h>
 #include <mailbox.h>
@@ -474,6 +477,9 @@ void sky1_pwr_domain_suspend(const psci_power_state_t *target_state)
 
 	/* Perform system domain state saving if issuing system suspend */
 	if (SYSTEM_PWR_STATE(target_state) == CIX_LOCAL_STATE_OFF) {
+#if defined(SKY1_SUSPEND_TRACE)
+		sky1_trace_arm();
+#endif
 		pciehub_power_ctrl(PWR_OFF);
 		sky1_pwr_cluster_dynamic_ctrl(PWR_OFF, CIX_LOCAL_STATE_OFF);
 		plat_cix_gic_save(&sky1_gic_ctx);
@@ -565,9 +571,15 @@ void sky1_pwr_domain_suspend_finish(const psci_power_state_t *target_state)
 	if (SYSTEM_PWR_STATE(target_state) == CIX_LOCAL_STATE_OFF) {
 		/* Initialize the console */
 		cix_console_runtime_init();
+#if defined(SKY1_SUSPEND_TRACE)
+		sky1_trace_mark('W');
+#endif
 		/* Assert system power domain is available on the platform */
 		plat_cix_gic_resume(&sky1_gic_ctx);
 		pciehub_power_ctrl(PWR_ON);
+#if defined(SKY1_SUSPEND_TRACE)
+		sky1_trace_mark('D');
+#endif
 	#ifdef CIX_GENERIC_TIMER_BASE
 		cix_configure_sys_timer();
 	#endif
@@ -603,7 +615,13 @@ void sky1_pwr_domain_suspend_finish(const psci_power_state_t *target_state)
 #endif
 	}
 
+#if defined(SKY1_SUSPEND_TRACE)
+	sky1_trace_mark('C');
+#endif
 	sky1_core_pd_enable_ctrl(PWR_ON);
+#if defined(SKY1_SUSPEND_TRACE)
+	sky1_trace_mark('K');
+#endif
 	/* Enable the gic cpu interface */
 	plat_cix_gic_cpuif_enable();
 }

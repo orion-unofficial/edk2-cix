@@ -1045,6 +1045,9 @@ sve_not_enabled:
 	 * Exit EL3 via ERET to a lower exception level.
  	 * ----------------------------------------------------------
  	 */
+#if IMAGE_BL31 && defined(SKY1_SUSPEND_TRACE)
+	bl	sky1_trace_exit
+#endif
 	bl	restore_gp_pmcr_pauth_regs
 	ldr	x30, [sp, #CTX_GPREGS_OFFSET + CTX_GPREG_LR]
 

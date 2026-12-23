@@ -12,6 +12,7 @@ import tempfile
 
 from unicorn import UC_ARCH_ARM64, UC_HOOK_CODE, UC_MODE_ARM, Uc
 from unicorn.arm64_const import UC_ARM64_REG_LR as LR, UC_ARM64_REG_SP as SP
+from unicorn.arm64_const import UC_ARM64_REG_FP as FP
 from unicorn.arm64_const import UC_ARM64_REG_PC as PC, UC_ARM64_REG_X0 as X0
 
 BASE = 0x80200000
@@ -48,7 +49,7 @@ class Linked:
 
 def run(u, entry):
     u.reg_write(LR, END)
-    u.emu_start(entry, END, count=10000)
+    u.emu_start(entry, END, count=140000)
     assert u.reg_read(PC) == END, hex(u.reg_read(PC))
 
 
@@ -144,7 +145,7 @@ def test_amu(image):
 
 # Simulate peripheral access at the instruction boundary. BL31 supplies the
 # actual power policy, message framing, handler tables and call ordering.
-def power(image, delay=0, tee_error=False, full=False):
+def power(image, delay, tee_error=False, full=False, ns=True):
     from struct import pack, unpack
     from unicorn import UC_HOOK_MEM_WRITE
     sym = image.symbol
@@ -165,7 +166,7 @@ def power(image, delay=0, tee_error=False, full=False):
         cm_prepare_el3_exit_ns
     """.split()}
     regs = dict(mpidr_el1=0xa00, s3_0_c15_c3_6=0, s3_0_c15_c2_7=0,
-                tpidr_el3=state+256, scr_el3=1)
+                tpidr_el3=state+256, scr_el3=1, midr_el1=0x410fd811, mdcr_el3=0)
     hub, strap, its = 0xd008000, 0xe000300, 0xe050000
     uart = 0x40d0000
 
@@ -191,7 +192,11 @@ def power(image, delay=0, tee_error=False, full=False):
             u.reg_write(PC, pc+4)
         if op == 'msr':
             name, x = args[0].split(', ')
-            regs[name] = u.reg_read(X0+int(x[1:]))
+            if name == 'spsel':
+                assert x == '#0x1'
+                u.reg_write(SP, state+1024)
+            else:
+                regs[name] = u.reg_read(X0+int(x[1:]))
             u.reg_write(PC, pc+4)
 
     def write(u, access, address, size, value, arg):
@@ -217,18 +222,30 @@ def power(image, delay=0, tee_error=False, full=False):
     u.mem_write(sym['psci_plat_pm_ops'], pack('<Q', sym['plat_cix_psci_pm_ops']))
     u.mem_write(sym['psci_spd_pm'], pack('<Q', sym['opteed_pm']))
     u.hook_add(UC_HOOK_MEM_WRITE, write)
+    traced = 'sky1_trace_arm' in sym
+    if traced:
+        # Secondary boots must never emit a resume marker.
+        run(u, sym['sky1_trace_warm'])
+        u.reg_write(X0, ord('N'))
+        run(u, sym['sky1_trace_mark'])
+        run(u, sym['sky1_trace_exit'])
+        assert not writes
     u.reg_write(X0, state)
     run(u, sym['sky1_pwr_domain_suspend'])
     assert events.count('doorbell') == 1
     assert events.count('mdelay') == delay
     assert events.index('plat_cix_gic_save') < events.index('doorbell')
     assert events.index('doorbell') < events.index('scmi_sys_pwr_state_set')
+    # Model core reset/MMU enable. No warm UART access until re-init.
+    if traced:
+        run(u, sym['sky1_trace_warm'])
+        run(u, sym['sky1_trace_exit'])  # intermediate secure entry
     u.reg_write(X0, 10)
     u.reg_write(X0+1, state)
     pc = sym['psci_cpu_suspend_finish']
     if tee_error:
         u.reg_write(LR, END)
-        u.emu_start(pc, END, count=10000)
+        u.emu_start(pc, END, count=140000)
         assert events[-1] == 'do_panic' and 'amu_context_restore' not in events
     else:
         run(u, pc)
@@ -238,6 +255,23 @@ def power(image, delay=0, tee_error=False, full=False):
                   'sdei_cpu_wakeup_init', 'cm_prepare_el3_exit_ns']
         positions = [events.index(s) for s in stages]
         assert positions == sorted(positions)
+        # Resume at the instruction after PSCI (locks and EL1/2 context
+        # preparation modelled). Supply the saved exception frame and
+        # execute the actual late return path up to, excluding, ERET.
+        frame = state + 1024
+        gp = list(range(501, 532))
+        u.mem_write(frame, pack('<31Q', *gp))
+        u.mem_write(frame+256, pack('<5Q', ns, 0, 0, 0x3c9, 0x90000000))
+        start, = [a + 4 for a, ins in image.asm.items()
+                  if ins[0] == 'bl' and '<psci_warmboot_entrypoint>' in ins[1]]
+        stop = min(a for a, ins in image.asm.items() if a > sym['el3_exit'] and ins[0] == 'eret')
+        u.emu_start(start, stop, count=140000)
+        assert u.reg_read(PC) == stop and regs['elr_el3'] == 0x90000000
+        assert regs['spsr_el3'] == 0x3c9 and regs['scr_el3'] == ns
+        assert gp == [u.reg_read(r) for r in [*range(X0, X0+29), FP, LR]]
+        if traced:
+            regs['scr_el3'] = 1
+            run(u, sym['sky1_trace_exit'])  # single consumption
     assert regs['cntfrq_el0'] == 100000000
     assert [(a, v) for a, v in writes if a != uart] == [
         (its, 0x80000000), (strap, 0x80000007), (hub, 0x100),
@@ -246,8 +280,14 @@ def power(image, delay=0, tee_error=False, full=False):
 
 
 def test_power(image):
-    power(image, delay=2)
-    power(image, delay=1, tee_error=True)
+    traced = 'sky1_trace_arm' in image.symbol
+    prefix = b'^S^W^D^C^K^G^B' if traced else b''
+    done = prefix + b'^T^A^N' if traced else b''
+    assert power(image, delay=2) == (done + b'^E' if traced else b'')
+    assert power(image, delay=1, tee_error=True) == prefix
+    if traced:
+        assert power(image, delay=1, ns=False) == done
+        assert power(image, delay=2, full=True) == b''
     print('Sky1 mailbox, hub, PSCI and OP-TEE dispatch passed')
 
 

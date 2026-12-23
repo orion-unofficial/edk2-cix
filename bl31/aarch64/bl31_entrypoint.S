@@ -228,6 +228,9 @@ func bl31_warm_entrypoint
 	bl	pauth_init_enable_el3
 #endif /* ENABLE_PAUTH */
 
+#if defined(SKY1_SUSPEND_TRACE)
+	bl	sky1_trace_warm
+#endif
 	bl	psci_warmboot_entrypoint
 
 #if ENABLE_RUNTIME_INSTRUMENTATION
@@ -247,6 +250,10 @@ func bl31_warm_entrypoint
 
 	mrs	x0, cntpct_el0
 	str	x0, [x19]
+#endif
+#if defined(SKY1_SUSPEND_TRACE)
+	mov	w0, #'N'
+	bl	sky1_trace_mark
 #endif
 	b	el3_exit
 endfunc bl31_warm_entrypoint

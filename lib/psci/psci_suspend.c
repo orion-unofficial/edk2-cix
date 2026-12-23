@@ -18,6 +18,9 @@
 #include <lib/pmf/pmf.h>
 #include <lib/runtime_instr.h>
 #include <plat/common/platform.h>
+#if defined(SKY1_SUSPEND_TRACE)
+#include <sky1_trace.h>
+#endif
 
 #include "psci_private.h"
 
@@ -294,6 +297,9 @@ void psci_cpu_suspend_finish(unsigned int cpu_idx, const psci_power_state_t *sta
 	 * situation.
 	 */
 	psci_plat_pm_ops->pwr_domain_suspend_finish(state_info);
+#if defined(SKY1_SUSPEND_TRACE)
+	sky1_trace_mark('G');
+#endif
 
 #if !(HW_ASSISTED_COHERENCY || WARMBOOT_ENABLE_DCACHE_EARLY)
 	/* Arch. management: Enable the data cache, stack memory maintenance. */
@@ -318,13 +324,22 @@ void psci_cpu_suspend_finish(unsigned int cpu_idx, const psci_power_state_t *sta
 	if ((psci_spd_pm != NULL) && (psci_spd_pm->svc_suspend_finish != NULL)) {
 		max_off_lvl = psci_find_max_off_lvl(state_info);
 		assert(max_off_lvl != PSCI_INVALID_PWR_LVL);
+#if defined(SKY1_SUSPEND_TRACE)
+		sky1_trace_mark('B');
+#endif
 		psci_spd_pm->svc_suspend_finish(max_off_lvl);
+#if defined(SKY1_SUSPEND_TRACE)
+		sky1_trace_mark('T');
+#endif
 	}
 
 	/* Invalidate the suspend level for the cpu */
 	psci_set_suspend_pwrlvl(PSCI_INVALID_PWR_LVL);
 
 	PUBLISH_EVENT(psci_suspend_pwrdown_finish);
+#if defined(SKY1_SUSPEND_TRACE)
+	sky1_trace_mark('A');
+#endif
 
 	/*
 	 * Generic management: Now we just need to retrieve the
