@@ -160,7 +160,11 @@ func console_cix_uart_putc
 	ASM_ASSERT(ne)
 #endif /* ENABLE_ASSERTIONS */
 	ldr	x1, [x1, #CONSOLE_T_BASE]
+#if IMAGE_BL31 && defined(SKY1_SUSPEND_TRACE)
+	b	sky1_trace_putc
+#else
 	b	console_cix_uart_core_putc
+#endif
 endfunc console_cix_uart_putc
 
 	/* ---------------------------------------------
@@ -245,5 +249,9 @@ func console_cix_uart_flush
 	ASM_ASSERT(ne)
 #endif /* ENABLE_ASSERTIONS */
 	ldr	x0, [x0, #CONSOLE_T_BASE]
+#if IMAGE_BL31 && defined(SKY1_SUSPEND_TRACE)
+	b	sky1_trace_drain
+#else
 	b	console_cix_uart_core_flush
+#endif
 endfunc console_cix_uart_flush

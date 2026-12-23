@@ -19,6 +19,9 @@
 #include <lib/extensions/amu.h>
 
 #include <plat/common/platform.h>
+#if IMAGE_BL31 && defined(SKY1_SUSPEND_TRACE)
+#include <sky1_trace.h>
+#endif
 
 #ifdef CONFIG_CIX_HW_SPINLOCK
 #include  "hwspinlock.h"
@@ -580,6 +583,10 @@ static void *amu_context_restore(const void *arg)
 
 	unsigned int core_pos;
 	struct amu_ctx *ctx;
+#if IMAGE_BL31 && defined(SKY1_SUSPEND_TRACE)
+	bool trace = sky1_trace_active();
+	uint16_t warm0, warm1;
+#endif
 
 	uint64_t id_aa64pfr0_el1_amu;	/* AMU version */
 	uint64_t amcgcr_el0_cg0nc;	/* Number of group 0 counters */
@@ -593,6 +600,11 @@ static void *amu_context_restore(const void *arg)
 
 	id_aa64pfr0_el1_amu = read_id_aa64pfr0_el1_amu();
 	if (id_aa64pfr0_el1_amu == ID_AA64PFR0_AMU_NOT_SUPPORTED) {
+#if IMAGE_BL31 && defined(SKY1_SUSPEND_TRACE)
+		if (trace) {
+			sky1_trace_mark('X');
+		}
+#endif
 		return (void *)0;
 	}
 
@@ -614,13 +626,36 @@ static void *amu_context_restore(const void *arg)
 	 * PE reset need not reset AMU. Either group can be running on its
 	 * own, and writes to enabled counters are unpredictable.
 	 */
-	write_amcntenclr0_el0_px(read_amcntenset0_el0_px());
+#if IMAGE_BL31 && defined(SKY1_SUSPEND_TRACE)
+	if (trace) {
+		/* Sky1 always builds auxiliary AMU support. Sample both
+		 * masks before either clear, then stop before logging.
+		 */
+		warm0 = read_amcntenset0_el0_px();
+		warm1 = (amcfgr_el0_ncg > 0U) ? read_amcntenset1_el0_px() : 0U;
+		write_amcntenclr0_el0_px(warm0);
+		if (amcfgr_el0_ncg > 0U) {
+			write_amcntenclr1_el0_px(warm1);
+		}
+	} else
+#endif
+	{
+		write_amcntenclr0_el0_px(read_amcntenset0_el0_px());
 #if ENABLE_AMU_AUXILIARY_COUNTERS
-	if (amcfgr_el0_ncg > 0U) {
-		write_amcntenclr1_el0_px(read_amcntenset1_el0_px());
+		if (amcfgr_el0_ncg > 0U) {
+			write_amcntenclr1_el0_px(read_amcntenset1_el0_px());
+		}
+#endif
+	}
+	isb();
+#if IMAGE_BL31 && defined(SKY1_SUSPEND_TRACE)
+	if (trace) {
+		uint16_t aux = present & ((1ULL << amcgcr_el0_cg1nc) - 1U);
+
+		sky1_trace_masks('M', amcfgr_el0_ncg > 0U ? '+' : '-',
+				  warm0, warm1, aux);
 	}
 #endif
-	isb();
 
 	/*
 	 * Restore the counter values from the local context.
@@ -672,6 +707,21 @@ static void *amu_context_restore(const void *arg)
 #if ENABLE_AMU_AUXILIARY_COUNTERS
 	if (amcfgr_el0_ncg > 0) {
 		write_amcntenset1_el0_px(ctx->group1_enable);
+	}
+#endif
+
+#if IMAGE_BL31 && defined(SKY1_SUSPEND_TRACE)
+	if (trace) {
+		uint16_t after0, after1;
+		bool match;
+
+		isb();
+		after0 = read_amcntenset0_el0_px();
+		after1 = (amcfgr_el0_ncg > 0U) ? read_amcntenset1_el0_px() : 0U;
+		match = (after0 == ctx->group0_enable) &&
+			     ((amcfgr_el0_ncg == 0U) || (after1 == ctx->group1_enable));
+
+		sky1_trace_masks('R', match ? '=' : '!', after0, after1, 0U);
 	}
 #endif
 

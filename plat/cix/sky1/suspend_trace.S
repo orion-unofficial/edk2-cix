@@ -42,6 +42,15 @@ func sky1_trace_warm
 1:	ret
 endfunc sky1_trace_warm
 
+	.globl sky1_trace_active
+func sky1_trace_active
+	slot
+	ldrb	w0, [x1]
+	cmp	w0, #2
+	cset	w0, eq
+	ret
+endfunc sky1_trace_active
+
 	.globl sky1_trace_mark
 func sky1_trace_mark
 	slot
@@ -90,5 +99,24 @@ func emit
 	mov	w3, w0
 	mov	w0, wzr
 	b	1b
-3:	ret
+3:	cmp	w3, #'E'
+	b.ne	4f
+	mov	x0, x1
+	b	sky1_trace_drain
+4:	ret
 endfunc emit
+
+	/* Tail-called from emit on the last non-secure return. Never use
+	 * the stack or spill registers into the saved exception frame.
+	 * FIFO empty alone does not mean the shift register is empty.
+	 */
+	.globl sky1_trace_drain
+func sky1_trace_drain
+	mov	w1, #65536
+1:	ldr	w2, [x0, #UARTFR]
+	tbnz	w2, #CIX_UARTFR_BUSY_BIT, 2f
+	tbnz	w2, #7, 3f	/* TXFE */
+2:	subs	w1, w1, #1
+	b.ne	1b
+3:	ret
+endfunc sky1_trace_drain

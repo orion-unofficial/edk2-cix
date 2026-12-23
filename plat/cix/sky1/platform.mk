@@ -208,7 +208,7 @@ SKY1_SUSPEND_TRACE ?= 0
 $(eval $(call assert_boolean,SKY1_SUSPEND_TRACE))
 ifeq (${SKY1_SUSPEND_TRACE},1)
 $(eval $(call add_define,SKY1_SUSPEND_TRACE))
-BL31_SOURCES += ${SKY1_BASE}/suspend_trace.S
+BL31_SOURCES += ${SKY1_BASE}/suspend_trace.S ${SKY1_BASE}/amu_trace.c
 endif
 
 ENABLE_TF_A_FIXES ?= 0
