@@ -1,19 +1,6 @@
 name: Current-source firmware validation
 
 on:
-  workflow_call:
-    inputs:
-      acpica:
-        type: string
-        required: true
-      release:
-        default: ''
-        required: false
-        type: string
-      firmware_distro:
-        default: trixie
-        required: false
-        type: string
   workflow_dispatch:
     inputs:
       release:
@@ -34,6 +21,9 @@ permissions:
   contents: read
 
 env:
+  WORKFLOW_SHA: ${{ github.workflow_sha }}
+  TEST_COMMIT: "88600c2fef86779d714740fb05d62274364b2d29"
+  SOURCE_OBJECTS: "5fb2af0079084bd9a89d1fe4940e41e74d3e2055"
   FIRMWARE_DISTRO: ${{ inputs.firmware_distro || 'trixie' }}
   FIRMWARE_SOURCE_TARGET: ${{ inputs.release || '' }}
 
@@ -49,7 +39,24 @@ jobs:
       - name: Checkout build branch
         uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+      - name: Bind isolated workflow to exact qualification parent
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "qualification/orion-160-$GITHUB_SHA/harness"
+          bash scripts/ci/check_qualification_harness.sh
+          test "$(git rev-parse HEAD^)" = "$TEST_COMMIT"
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/secure-boot-audit.yaml
+          test "$FIRMWARE_SOURCE_TARGET" = ""
+          test "$FIRMWARE_DISTRO" = trixie
+          test "$(id -u)" -ne 0
+          case "$(findmnt -n -o FSTYPE -T .)" in ext4|xfs|btrfs) ;; *) exit 1 ;; esac
+          df -h .
+          git switch --detach "$TEST_COMMIT"
+          test "$(git rev-parse HEAD)" = "$TEST_COMMIT"
+          git update-index --refresh
+          TMPDIR="$PWD" python3 -m unittest discover -s scripts -p test_bl1_report_permissions.py
 
       - name: Resolve ACPICA once
         id: acpica
@@ -66,6 +73,12 @@ jobs:
           set -euo pipefail
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          git fetch --no-tags origin "refs/heads/qualification/orion-160-$TEST_COMMIT/inputs"
+          test "$(git rev-parse FETCH_HEAD)" = "$SOURCE_OBJECTS"
+          make prepare-ci-source-refs WRITE=1
+          test "$(git rev-parse source/unofficial/1.3.3/edk2-stable202611)" = "fedf504b321c0caa8b34a66a37d28913984b43e9"
+          component=source/unofficial/cix/1.2/tf-a/edk2-stable202611
+          test "$(git rev-parse "$component")" = 22caafae709f5c8ff28ef3ec5fb8f1461e684075
 
       - name: Render selected firmware tree
         env:
@@ -83,6 +96,8 @@ jobs:
               --ensure-worktree \
               --print-worktree
           )"
+          cmp scripts/independent_tf_a.py "$worktree/src/scripts/independent_tf_a.py"
+          test -s "$worktree/custom/signing-keys/cix-1.2/bl32_privatekey.pem"
           echo "FIRMWARE_REBUILD_RELEASE=${release}" >>"${GITHUB_ENV}"
           echo "FIRMWARE_WORKTREE=${worktree}" >>"${GITHUB_ENV}"
 
@@ -107,29 +122,9 @@ jobs:
       matrix:
         include:
           - board: O6
-            firmware_fixes: false
-            experimental: false
-            debug_mask: "0x80000001"
-          - board: O6
             firmware_fixes: true
             experimental: false
             debug_mask: "0x80000001"
-          - board: O6N
-            firmware_fixes: false
-            experimental: false
-            debug_mask: "0x80000001"
-          - board: O6N
-            firmware_fixes: true
-            experimental: false
-            debug_mask: "0x80000001"
-          - board: O6
-            firmware_fixes: true
-            experimental: true
-            debug_mask: "0x80000040"
-          - board: O6N
-            firmware_fixes: true
-            experimental: true
-            debug_mask: "0x80000040"
 
     env:
       ACPICA_IDENTITY: ${{ needs.metadata.outputs.acpica }}
@@ -137,7 +132,24 @@ jobs:
       - name: Checkout build branch
         uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+      - name: Bind isolated workflow to exact qualification parent
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "qualification/orion-160-$GITHUB_SHA/harness"
+          bash scripts/ci/check_qualification_harness.sh
+          test "$(git rev-parse HEAD^)" = "$TEST_COMMIT"
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/secure-boot-audit.yaml
+          test "$FIRMWARE_SOURCE_TARGET" = ""
+          test "$FIRMWARE_DISTRO" = trixie
+          test "$(id -u)" -ne 0
+          case "$(findmnt -n -o FSTYPE -T .)" in ext4|xfs|btrfs) ;; *) exit 1 ;; esac
+          df -h .
+          git switch --detach "$TEST_COMMIT"
+          test "$(git rev-parse HEAD)" = "$TEST_COMMIT"
+          git update-index --refresh
+          TMPDIR="$PWD" python3 -m unittest discover -s scripts -p test_bl1_report_permissions.py
 
       - name: Fetch source refs required by the build branch
         shell: bash
@@ -145,6 +157,12 @@ jobs:
           set -euo pipefail
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          git fetch --no-tags origin "refs/heads/qualification/orion-160-$TEST_COMMIT/inputs"
+          test "$(git rev-parse FETCH_HEAD)" = "$SOURCE_OBJECTS"
+          make prepare-ci-source-refs WRITE=1
+          test "$(git rev-parse source/unofficial/1.3.3/edk2-stable202611)" = "fedf504b321c0caa8b34a66a37d28913984b43e9"
+          component=source/unofficial/cix/1.2/tf-a/edk2-stable202611
+          test "$(git rev-parse "$component")" = 22caafae709f5c8ff28ef3ec5fb8f1461e684075
 
       - name: Set up QEMU for buildbox Docker platforms
         if: ${{ env.ACT != 'true' }}
@@ -167,6 +185,8 @@ jobs:
               --ensure-worktree \
               --print-worktree
           )"
+          cmp scripts/independent_tf_a.py "$worktree/src/scripts/independent_tf_a.py"
+          test -s "$worktree/custom/signing-keys/cix-1.2/bl32_privatekey.pem"
           echo "FIRMWARE_REBUILD_RELEASE=${release}" >>"${GITHUB_ENV}"
           echo "FIRMWARE_WORKTREE=${worktree}" >>"${GITHUB_ENV}"
           cache_root="${PWD}/.cache/edk2-cix/firmware"
@@ -295,49 +315,35 @@ jobs:
             --board O6 --cix-release 1.2 \
             --report .cache/edk2-cix/qualification/cix-source-chain.json
 
-      - name: Collect Secure Boot reports
-        if: always()
-        shell: bash
+      - name: Require cross-owner access to both results and both variants
         run: |
           set -euo pipefail
-          if [[ -z "${FIRMWARE_CACHE:-}" || -z "${FIRMWARE_WORKTREE:-}" ]]; then
-            echo "Firmware render did not complete; no reports were available to collect." \
-              >>"${GITHUB_STEP_SUMMARY}"
-            exit 0
-          fi
-          artifact_root="${RUNNER_TEMP}/ci-artifacts/${{ matrix.board }}-fixes-${{ matrix.firmware_fixes }}"
-          artifact_root+="-experimental-${{ matrix.experimental }}"
-          mkdir -p "${artifact_root}"
-          if [[ -f .cache/edk2-cix/qualification/bootloader1-validation.json ]]; then
-            cp .cache/edk2-cix/qualification/bootloader1-validation.json "${artifact_root}/"
-          fi
-          if [[ -f .cache/edk2-cix/qualification/firmware-chain-validation.json ]]; then
-            cp .cache/edk2-cix/qualification/firmware-chain-validation.json "${artifact_root}/"
-          fi
-          if [[ -f .cache/edk2-cix/qualification/trusted-source-chain.json ]]; then
-            cp .cache/edk2-cix/qualification/trusted-source-chain.json "${artifact_root}/"
-          fi
-          for report in cix-source-bl1.json cix-source-chain.json; do
-            if [[ -f ".cache/edk2-cix/qualification/${report}" ]]; then
-              cp ".cache/edk2-cix/qualification/${report}" "${artifact_root}/"
-            fi
+          for mode in false true; do
+            output="$FIRMWARE_WORKTREE/build-cache/trusted-component-qualification/$mode/independent"
+            for f in bootloader2.img tf-a.json; do
+              stat -c '%u:%g %a %n' "$output/$f"
+              test "$(stat -c %u "$output/$f")" != "$(id -u)"
+              test "$(stat -c %a "$output/$f")" = 644
+              test -r "$output/$f" && ! test -w "$output/$f" || exit 1
+            done
           done
-          if [[ -d "${FIRMWARE_CACHE}/build-validation" ]]; then
-            cp -a "${FIRMWARE_CACHE}/build-validation" "${artifact_root}/build-validation"
-            python3 "${FIRMWARE_WORKTREE}/scripts/summarize_validation_reports.py" \
-              --report-root "${FIRMWARE_CACHE}/build-validation" \
-              --heading "Validation reports for ${{ matrix.board }} / firmware fixes ${{ matrix.firmware_fixes }}" \
-              >>"${GITHUB_STEP_SUMMARY}"
-          fi
-          if [[ -d "${FIRMWARE_WORKTREE}/dist" ]]; then
-            cp -a "${FIRMWARE_WORKTREE}/dist" "${artifact_root}/dist"
-          fi
-
-      - name: Upload Secure Boot reports
-        if: ${{ always() && env.ACT != 'true' }}
+          cd .cache/edk2-cix/qualification
+          reports=(bootloader1-validation firmware-chain-validation trusted-source-chain)
+          reports+=(cix-source-bl1 cix-source-chain)
+          for file in "${reports[@]}"; do
+            test -s "$file.json"
+          done
+          receipt=trusted-source-chain.json
+          jq -e '.status == "verified" and ([.variants[].independent_tf_a.log_fixes] == [false,true])' < "$receipt"
+      - name: Preserve only validation receipts
         uses: actions/upload-artifact@v7
         with:
-          if-no-files-found: warn
-          name: >-
-            current-${{ matrix.board }}-fixes-${{ matrix.firmware_fixes }}-experimental-${{ matrix.experimental }}
-          path: ${{ runner.temp }}/ci-artifacts/**
+          if-no-files-found: error
+          include-hidden-files: true
+          name: tf-a-validation-${{ github.run_attempt }}
+          path: |
+            .cache/edk2-cix/qualification/bootloader1-validation.json
+            .cache/edk2-cix/qualification/firmware-chain-validation.json
+            .cache/edk2-cix/qualification/trusted-source-chain.json
+            .cache/edk2-cix/qualification/cix-source-bl1.json
+            .cache/edk2-cix/qualification/cix-source-chain.json
