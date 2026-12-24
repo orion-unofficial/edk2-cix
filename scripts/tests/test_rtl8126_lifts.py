@@ -70,7 +70,12 @@ class ExitTests(unittest.TestCase):
                                  rb'export PACKAGES_PATH="\$\(REPO_ROOT\)/custom/overlay-snp-events:')
                 self.assertIn(b'cp -p "$(call BUILD_CONFIG_STAMP,$*)"', make)
                 self.assertIn(b'$(REPO_ROOT)/scripts/inline_ecc.py', make)
-                self.assertIn(b'$(error Explicit Inline ECC requires a full SPI image)', make)
+                self.assertIn(b'override ORION_FULL_ONLY := $(strip $(filter unofficial,$(ORION_TFA)) '
+                              b'$(filter-out auto,$(ORION_ECC)))', read("scripts/orion-options.mk"))
+                self.assertIn(b'ifneq ($(ORION_FULL_ONLY),)\n'
+                              b'CIX_FLASH := $(filter-out %/cix_flash_ota.bin,$(CIX_FLASH))', make)
+                self.assertIn(b'ifneq ($(ORION_FULL_ONLY),)\n'
+                              b'\t$(error This component selection requires a full SPI image)', make)
                 self.assertEqual(read(events + "SnpDxe.inf"), read(stock + "SnpDxe.inf"))
                 for path in entries:
                     if path.startswith(stock) and path not in (stock + "Snp.c", stock + "SnpDxe.inf"):
