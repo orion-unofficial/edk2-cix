@@ -19,7 +19,7 @@
         endoneof;
 #endif
 
-#if (EXPERIMENTAL_UEFI_SETTINGS_O6_ONLY_ENABLE == TRUE)
+#if defined (ORION_SETUP_SRIOV) || (!defined (ENABLE_FIRMWARE_FIXES) && (EXPERIMENTAL_UEFI_SETTINGS_O6_ONLY_ENABLE == TRUE))
         oneof varid     = ExperimentalPcieSrIovSetupVar.SrIovSupport,
             prompt      = STRING_TOKEN(STR_PCIE_SRIOV_PROMPT),
             help        = STRING_TOKEN(STR_PCIE_SRIOV_PROMPT_HELP),
