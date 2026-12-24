@@ -48,11 +48,13 @@ class Machine:
         self.pending = 0
         self.tx = bytearray()
         self.reads = []
-        for page in [PWPR, 0xfc50000, MASK & ~4095, 0x83bf0000, 0x16002000, UART, *map(core, range(12))]:
+        for page in [PWPR, 0xfc50000, MASK & ~4095, 0x83bf0000, 0x83c00000,
+                     0x16002000, UART, *map(core, range(12))]:
             self.u.mem_map(page, 4096)
         self.u.hook_add(UC_HOOK_MEM_WRITE, self.write)
         self.u.hook_add(UC_HOOK_MEM_READ, self.read)
         self.u.mem_write(PWPR, pack('<III', policy, 0, status))
+        self.u.mem_write(0x83c0000c, pack('<I', 32768))
         self.u.mem_write(0x16002020, pack('<I', 100000000))
         self.u.mem_write(SCRATCH+8, pack('<Q', 0x80201234))
         for n in range(12):
@@ -102,7 +104,8 @@ class Machine:
             combined = 0
             for hint in self.hints:
                 combined |= hint & 3
-            values = dict(mpidr_el1=n << 8, tpidr_el3=self.sym['percpu_data'] + 64*n,
+            values = dict(scr_el3=0x501, sctlr_el1=0, sctlr_el2=0,
+                          mpidr_el1=n << 8, tpidr_el3=self.sym['percpu_data'] + 64*n,
                           isr_el1=self.pending, s3_0_c15_c3_1=0x20, s3_0_c15_c3_7=combined,
                           midr_el1=0x410fd801 if n < 4 else 0x410fd811)
             values.update({HINT: self.hints[n], CORE: self.ctrl[n]})
@@ -128,7 +131,7 @@ class Machine:
         return self.u.reg_read(X0) & 0xffffffff
 
     def start(self, n):
-        assert self.call(BOOT, 'psci_cpu_on_start', n << 8, SCRATCH) == 0
+        assert self.call(BOOT, 'psci_cpu_on', n << 8, 0x90000000, 0) == 0
         assert self.writes == [(vector(n), 0x80201234), (core(n), 0x108)]
 
     def warm(self, n):
@@ -136,10 +139,7 @@ class Machine:
         assert self.ctrl[n] == 0x20 and not self.writes
 
     def idle(self, n, level):
-        self.u.mem_write(SCRATCH, bytes(3))
-        assert self.call(n, 'sky1_validate_power_state', (level << 24) | 0x10000, SCRATCH) == 0
-        assert tuple(self.u.mem_read(SCRATCH, 3)) == (2, 2 if level else 0, 0)
-        self.call(n, 'psci_cpu_suspend_start', SCRATCH+256, level, SCRATCH, 1)
+        self.call(n, 'psci_cpu_suspend', (level << 24) | 0x10000, 0x90000000, 0)
         assert self.wfi != bool(self.pending)
 
 
@@ -167,37 +167,54 @@ def lifecycle(image, n, policy, legacy):
     # A masked target fails before RVBAR or PPU programming. The same
     # target can be retried; neither duplicate start can issue a request.
     m.u.mem_write(MASK, pack('<I', 1 << n))
-    assert m.call(BOOT, 'psci_cpu_on_start', n << 8, SCRATCH) == 0xfffffffa
+    assert m.call(BOOT, 'psci_cpu_on', n << 8, 0x90000000, 0) == 0xfffffffa
     assert not m.writes
     m.u.mem_write(MASK, bytes(4))
     m.start(n)
-    assert m.call(BOOT, 'psci_cpu_on_start', n << 8, SCRATCH) == 0xfffffffb
+    assert m.call(BOOT, 'psci_cpu_on', n << 8, 0x90000000, 0) == 0xfffffffb
     assert not m.writes
     m.warm(n)
-    assert m.call(BOOT, 'psci_cpu_on_start', n << 8, SCRATCH) == 0xfffffffc
+    assert m.call(BOOT, 'psci_cpu_on', n << 8, 0x90000000, 0) == 0xfffffffc
     assert not m.writes
     m.pending = 1
+    before = m.hints.copy()
     m.idle(n, 1)
     assert not m.writes and m.target is None
+    assert m.hints == before
     m.pending = 0
     for cpu in [n, BOOT]:
         m.idle(cpu, 0)
         assert m.target == (2, 0, 0) and m.ctrl[cpu] == 0x21
-    assert all(not (hint & 3) for hint in m.hints)
+    for cpu in [n, BOOT]:
+        assert m.hints[cpu] == (4 if legacy else 5)
     assert m.value(PWPR) == (OFF if legacy else policy)
     m.warm(BOOT)
     m.warm(n)
-    # Whichever PE is last, normal coordinated cluster idle uses MEM_RET.
+    # ClusterPD requests vote for MEM_RET even when peers are still on.
     m.idle(n, 1)
     assert m.target == (2, 0, 0)
+    assert m.hints[n] == (4 if legacy else 6)
     m.idle(BOOT, 1)
     assert m.target == (2, 2, 0) and m.value(PWPR) == RET
     assert m.hints[BOOT] == 6
     m.warm(BOOT)
-    assert m.hints[BOOT] & 1
+    assert m.hints[BOOT] == (7 if legacy else 5)
     m.warm(n)
     assert off(m, BOOT) == ([(PWPR, OFF)] if legacy else [])
     assert m.value(PWPR) == (OFF if legacy else RET)
+    # The first waker (and owner of the RUN hint) has left. Previously
+    # there was no veto if the remaining PE next chose only CPU powerdown.
+    m.idle(n, 0)
+    assert m.target == (2, 0, 0)
+    assert (m.hints[n] & 3) == (0 if legacy else 1)
+    m.warm(n)
+    # Now the PE explicitly allows cluster retention, even if its previous
+    # wake left PWRDN set. No subsequent stale PWRDN or MEMRET on CPU_OFF.
+    m.idle(n, 1)
+    assert m.target == (2, 2, 0) and m.value(PWPR) == RET
+    assert m.hints[n] == 6
+    m.warm(n)
+    assert off(m, n, 2, 2) == [(PWPR, OFF)]
 
 
 def last(image, legacy):
@@ -215,9 +232,35 @@ def last(image, legacy):
     # bank or programming an unsupported cluster power mode.
     m = Machine(image, status=0)
     m.hints[BOOT] = 7
-    assert m.call(BOOT, 'psci_cpu_on_start', 6 << 8, SCRATCH) == 0
+    assert m.call(BOOT, 'psci_cpu_on', 6 << 8, 0x90000000, 0) == 0
     assert m.hints[BOOT] == (6 if legacy else 7)
     assert m.writes[1:-1] == ([(PWPR, 0x100010f)] if legacy else [])
+
+
+def peers(image, legacy):
+    m = Machine(image)
+    others = [n for n in range(12) if n != BOOT]
+    # Distinct ON_PENDING targets, reverse completion, then serialize the
+    # final two takedowns with an intervening wake request still pending.
+    for n in others:
+        m.start(n)
+    for n in reversed(others):
+        m.warm(n)
+    for n in others:
+        assert off(m, n) == ([(PWPR, OFF)] if legacy else [])
+    m.start(1)
+    m.start(6)
+    m.warm(6)
+    m.idle(BOOT, 1)
+    assert off(m, 6, 2, 0) == [(PWPR, OFF if legacy else RET)]
+    m.warm(1)
+    m.warm(BOOT)
+    assert m.value(PWPR) == (OFF if legacy else RET)
+    assert not any(m.u.mem_read(m.sym['psci_locks'], 8))
+    assert m.call(BOOT, 'psci_cpu_on', 12 << 8, 0x90000000, 0) == 0xfffffffe
+    assert not m.writes
+    assert m.call(BOOT, 'psci_cpu_on', 6 << 8, 0, 0) == 0xfffffff7
+    assert not m.writes
 
 
 if __name__ == '__main__':
@@ -229,4 +272,5 @@ if __name__ == '__main__':
         for policy in (0x70008, 8, RET):
             lifecycle(image, n, policy, legacy)
     last(image, legacy)
+    peers(image, legacy)
     print('Original policy defects reproduced' if legacy else 'Coordinated hotplug passed')

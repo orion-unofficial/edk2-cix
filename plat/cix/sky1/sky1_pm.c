@@ -5,6 +5,7 @@
  */
 
 #include <lib/psci/psci.h>
+#include <lib/el3_runtime/cpu_data.h>
 #include <platform_def.h>
 #include <arch_helpers.h>
 #include <lib/cassert.h>
@@ -448,14 +449,25 @@ void sky1_pwr_domain_suspend(const psci_power_state_t *target_state)
 	/* Prevent interrupts from spuriously waking up this cpu */
 	plat_cix_gic_cpuif_disable();
 
-	/* Cluster is to be turned off, so disable coherency */
-	if (CLUSTER_PWR_STATE(target_state) == CIX_LOCAL_STATE_OFF &&
-			SYSTEM_PWR_STATE(target_state) != CIX_LOCAL_STATE_OFF) {
-	#if HW_ASSISTED_COHERENCY
-		write_clusterpwrdn(read_clusterpwrdn() | DSU_CLUSTER_PWR_RET);
-		sky1_cluster_pwrctrl(CLUSTER_PWR_DYNAMIC_MEM_RET);
-	#endif
+#if HW_ASSISTED_COHERENCY
+	/*
+	 * A previous ClusterPD can leave a dynamic MEM_RET floor even
+	 * after its first waker has been hot-unplugged. Vote from this
+	 * PE's actual suspend level, saved by psci_suspend_to_pwrdown_start
+	 * before this callback. A coordinated RUN alone cannot distinguish
+	 * Powerdown from a ClusterPD request waiting for the last peer.
+	 */
+	if (state != CIX_LOCAL_STATE_OFF) {
+		if (get_cpu_data(psci_svc_cpu_data.target_pwrlvl) == MPIDR_AFFLVL1) {
+			sky1_cluster_hint(DSU_CLUSTER_PWR_RET);
+			if (CLUSTER_PWR_STATE(target_state) == CIX_LOCAL_STATE_OFF) {
+				sky1_cluster_pwrctrl(CLUSTER_PWR_DYNAMIC_MEM_RET);
+			}
+		} else {
+			sky1_cluster_hint(DSU_CLUSTER_PWR_ON);
+		}
 	}
+#endif
 
 	/* Perform system domain state saving if issuing system suspend */
 	if (SYSTEM_PWR_STATE(target_state) == CIX_LOCAL_STATE_OFF) {
@@ -585,12 +597,7 @@ void sky1_pwr_domain_suspend_finish(const psci_power_state_t *target_state)
 	if (CLUSTER_PWR_STATE(target_state) == CIX_LOCAL_STATE_OFF ||
 			CLUSTER_PWR_STATE(target_state) == CIX_LOCAL_STATE_RET) {
 #if HW_ASSISTED_COHERENCY
-		uint32_t reg;
-
-		reg = read_clusterpwrdn();
-		reg &= ~DSU_CLUSTER_PWR_MASK;
-		reg |= DSU_CLUSTER_PWR_ON;
-		write_clusterpwrdn(reg);
+		sky1_cluster_hint(DSU_CLUSTER_PWR_ON);
 #ifdef SKY1_CPU_RAS_SUPPORT
 		sky1_ras_dsu_cache_resume();
 #endif

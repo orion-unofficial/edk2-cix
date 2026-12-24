@@ -196,7 +196,7 @@ def power(image, delay, tee_error=False, full=False, ns=True, stuck=False):
         mpmm_enable sky1_hwspinlock_unlock sky1_cpu_ras_cpu_on_init sdei_cpu_wakeup_init
         cm_prepare_el3_exit_ns
     """.split()}
-    regs = dict(mpidr_el1=0xa00, s3_0_c15_c3_6=0, s3_0_c15_c2_7=0,
+    regs = dict(mpidr_el1=0xa00, s3_0_c15_c3_6=7, s3_0_c15_c2_7=0,
                 tpidr_el3=state+256, scr_el3=1, midr_el1=0x410fd811, mdcr_el3=0)
     # Execute the subscriber itself inside PSCI. Model a zero saved
     # mask (cleared cold BSS) and warm hardware with both groups running.
@@ -288,10 +288,16 @@ def power(image, delay, tee_error=False, full=False, ns=True, stuck=False):
         assert not writes
     u.reg_write(X0, state)
     run(u, sym['sky1_pwr_domain_suspend'])
+    assert regs['s3_0_c15_c3_6'] == 4  # no PWRDN or MEMRET veto
+    assert unpack('<I', u.mem_read(0xf030000, 4))[0] == 0x01000100
+    assert unpack('<I', u.mem_read(0xfa80000, 4))[0] == 0x100
     assert events.count('doorbell') == 1
     assert events.count('mdelay') == delay
     assert events.index('plat_cix_gic_save') < events.index('doorbell')
     assert events.index('doorbell') < events.index('scmi_sys_pwr_state_set')
+    # Supply the CSU_PM wake policy independently of the CPU hint.
+    u.mem_write(0xf030000, pack('<I', 8))
+    regs['s3_0_c15_c3_6'] = 0
     # Model core reset/MMU enable. No warm UART access until re-init.
     if traced:
         run(u, sym['sky1_trace_warm'])
@@ -331,6 +337,8 @@ def power(image, delay, tee_error=False, full=False, ns=True, stuck=False):
             run(u, sym['sky1_trace_exit'])  # single consumption
     final = traced and ns and not full and not tee_error
     assert len(drained) == ((65536 if stuck else 3) if final else 0)
+    assert regs['s3_0_c15_c3_6'] == 1
+    assert unpack('<I', u.mem_read(0xf030000, 4))[0] == 8
     assert regs['cntfrq_el0'] == 100000000
     assert [(a, v) for a, v in writes if a != uart] == [
         (its, 0x80000000), (strap, 0x80000007), (hub, 0x100),
