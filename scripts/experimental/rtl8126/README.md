@@ -118,3 +118,29 @@ full DXE dispatch and physical network boot remain unqualified.
 Use a constant workspace path for comparisons. GenFw embeds the absolute
 DEBUG/OrionSnp.dll path in the PE. In the tested container the root
 workspace was `/lab` for 202611 and `/lab/old` for 202208.
+
+### Private O6 exit observation
+
+For a matched diagnostic only, append the following to the rendered
+OrionSnp.inf in an isolated copy. Keep the ordinary image for comparison.
+
+```ini
+[BuildOptions]
+  GCC:*_*_AARCH64_CC_FLAGS = -DORION_SNP_EXIT_TRACE=1
+```
+
+Run `exit_trace.py OrionSnp.efi cix_flash_all.bin path/to/edk2` on the
+202611 pair's traced build. Capture raw UART2 through loader exit. The
+observer assumes a responsive, configured PL011 at 0x040d0000 with no
+competing writer. Each record shares a budget of 16384 FR reads. No wait
+for drain. Discard partial or interleaved records. Silence is inconclusive.
+
+`@B0107720.@E0120020.` shows early cleanup then final handoff on bus 01.
+After @ comes B (BeforeExit), E (final return path), or ! (final stop
+failure before halt), two hex digits for the bus (FF unavailable), two
+for initial flags, one stop nibble, two for final flags, and a dot.
+Flags in hex are 01 armed, 02 mapping held, 04 buffer held, 08 quarantine,
+10 fault, 20 exiting. Stop is 0 if skipped, otherwise 4 plus 1 for
+successful device stop and 2 for confirmed bus-master clearance.
+The fields describe driver ownership and returned statuses. They cannot
+prove bus silence, Linux takeover or receipt of a packet by a peer.

@@ -179,6 +179,7 @@ class Guest:
         self.owners = set()
         self.private = self.snp = self.binding = None
         self.cfg = bytearray(256)
+        self.bus_number = {3: 1, 4: 0x31}.get(root, 0xff)
         self.base = ROOTS[root][0]
         pack_into('<HH', self.cfg, 0, 0x10ec, 0x8126)
         pack_into('<I', self.cfg, 24, self.base + 4)
@@ -355,7 +356,11 @@ class Guest:
 
     def pci(self, op, b, c, d, e, f):
         nic, cpu = self.nic, self.cpu
-        if op == 0x280:
+        if op == 0x270:
+            require(not self.exiting, 'late PCI location query')
+            for slot, value in zip((b, c, d, e), (0, self.bus_number, 0, 0)):
+                self.store(slot, value)
+        elif op == 0x280:
             require(b == 2, 'access to non-MMIO BAR')
             size = 4096 if self.faulted('bar') else 65536
             descriptor = pack('<BHBBBQQQQQBB', 0x8a, 43, 0, 0, 0, 64, self.base,
