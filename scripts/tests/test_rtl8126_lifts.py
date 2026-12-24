@@ -102,6 +102,10 @@ class ExitTests(unittest.TestCase):
                         self.check_overlay(*key)
                         platforms.add(key)
                 policy, header = exit_core.extract(lambda path: data[DXE + path])
+                # A known DXE implementation can still be wrong for this lift.
+                expected = ("final-only" if base in ("202208", "202211") else
+                            "every-attempt" if base < "202502" else "first-attempt")
+                self.assertEqual(policy, expected)
                 if policy != "final-only":
                     guid, = re.findall(rb"gEfiEventBeforeExitBootServicesGuid\s*=\s*([^\r\n]+)",
                                        data["edk2/MdePkg/MdePkg.dec"])

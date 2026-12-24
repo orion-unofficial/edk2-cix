@@ -185,6 +185,7 @@ class Guest:
         pack_into('<I', self.cfg, 24, self.base + 4)
         self.fault = None
         self.signals = 0
+        self.stalls = 0
         self.tpl = 4
         self.exiting = False
         self.map_key = 1
@@ -283,6 +284,7 @@ class Guest:
             self.tpl = a
         elif op == 0xf8:
             require(a <= 100000, 'unbounded stall')
+            self.stalls += 1
         elif op == 0x170:
             require(a == BEFORE and b == 8 and cpu.mem_read(e, 16) == BEFORE_ID, 'before-exit group')
             if self.faulted('before'):
@@ -483,8 +485,55 @@ def exchange(g):
     require(g.ptr(desc + 8) >> 63, 'RX not returned')
 
 
+def link_readiness(g):
+    """Separate carrier, TX completion and peer response on a single binding."""
+    local, peer = bytes([192, 0, 2, 1]), bytes([192, 0, 2, 2])
+    arp = bytes.fromhex('0806 0001 0800 06 04')
+    request = (PEER + MAC + arp + b'\0\1' + MAC + local + PEER + peer).ljust(60, b'\0')
+    reply = (MAC + PEER + arp + b'\0\2' + PEER + peer + MAC + local).ljust(60, b'\0')
+    g.nic.regs[0x6c] = 0
+    g.init()
+    g.net(6, 1, 4, 0, 0, 0)  # Unicast only.
+    # AArch64 SNP.Mode (slot 15), EFI_SIMPLE_NETWORK_MODE.MediaPresent.
+    media = g.ptr(g.snp + 15 * 8) + 10 * 4 + 19 * 32 + 4
+    stalls = g.stalls
+    g.cpu.mem_write(TX, request)
+    for up in (False, True):
+        g.nic.regs[0x6c] = 2 if up else 0
+        g.net(11, 0, 0)
+        require(g.cpu.mem_read(media, 1) == bytes([up]), 'stale carrier')
+
+    # Lose carrier between GetStatus and Transmit. Each send must check it.
+    g.nic.regs[0x6c] = 0
+    g.net(12, 0, len(request), TX, expected=BUSY)
+    require(g.nic.tx is None and g.cpu.mem_read(media, 1) == b'\0', 'stale link on TX')
+    g.nic.regs[0x6c] = 2
+    for _ in range(2):
+        g.net(12, 0, len(request), TX)
+        require(g.cpu.mem_read(media, 1) == b'\1', 'carrier did not recover')
+        g.nic.complete(request)
+        recycle(g, TX)
+        require(g.ptr(TX + 256) == 2, 'TX completion alone signalled RX')
+        g.store(TX + 128, len(reply))
+        g.net(13, 0, TX + 128, TX, 0, 0, 0, expected=BUSY)
+
+    # Keep carrier up. Only the caller's retry receives a reply.
+    g.nic.deliver(reply)
+    g.net(11, TX + 256, 0)
+    require(g.ptr(TX + 256) == 1, 'missing RX indication')
+    g.net(13, 0, TX + 128, TX, 0, 0, 0)
+    require(g.ptr(TX + 128) == len(reply) and g.cpu.mem_read(TX, len(reply)) == reply,
+            'wrong reply after link recovery')
+    require(g.stalls == stalls, 'blocking wait in carrier or packet path')
+    g.net(5)
+    g.net(2)
+    g.unbind()
+
+
 def exercise(raw, iommu):
     for root, rev in zip((3, 4), REVISIONS, strict=True):
+        link_readiness(Guest(raw, iommu, root, rev))
+        print(f'PCI{root} {rev:#x}: carrier changes, unanswered request and directed ARP retry passed')
         g = Guest(raw, iommu, root, rev, 0 if root == 3 else 1 << 32)
         call(g.cpu, g.ptr(g.binding), g.binding, HANDLE, 0)
         g.clean()

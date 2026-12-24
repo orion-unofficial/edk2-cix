@@ -251,7 +251,7 @@ help-vars:
 	print_help_line 'ENABLE_DEVICETREE=true|false' 'Keep dual-mode firmware by default. Use false for one custom ACPI-only build.'; \
 	print_help_line 'FIRMWARE_NETWORK=auto|on|off|no-boot' 'Custom builds. Preserve the board default, include firmware networking, remove it, or keep it without built-in PXE and HTTP boot.'; \
 	print_help_line 'ENABLE_INLINE_ECC=auto|false|true' 'Experimental vendor-SE DDR request. Explicit values require full SPI application and recovery.'; \
-	print_help_line 'RTL8126_DRIVER=auto|undi|snp|off' 'Select vendor UNDI (automatic), experimental native RTL8126 SNP or neither.'; \
+	print_help_line 'RTL8126_DRIVER=auto|undi|snp|off' 'Select vendor UNDI (default with networking), native RTL8126 SNP or neither.'; \
 	print_help_line 'RTL8126_UNDI=auto|on|off' 'Select Realtek UNDI independently. Auto follows firmware networking. On requires networking.'; \
 	print_help_line 'X86_OPROM_EMULATOR=auto|on|off' 'Select the x64 UEFI emulator independently. Auto includes it on O6 only. All three switches also accept true/false, yes/no and 1/0.'; \
 	print_help_line 'SFH=vendor|source' 'Sensor fusion hub. Source requires an O6 RELEASE full-image build on maintained Radxa 1.2.4 or 1.3.3 with EDK2 202611 and vendor early boot. Default: vendor.'; \

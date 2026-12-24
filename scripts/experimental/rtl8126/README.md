@@ -1,11 +1,48 @@
-# Experimental Orion RTL8126 SNP
+# Native Orion RTL8126 SNP
 
-The AArch64 driver is selectable in custom builds. The automatic selection
-remains vendor UNDI pending physical qualification. NetworkPkg/MnpDxe opens
+The AArch64 driver is supported as an explicit option in maintained
+Unofficial custom builds. Automatic selection retains vendor UNDI.
+This directory and the original qualification comments in the pinned
+sources record the driver's development history. The [build options](../../../docs/src/build-variables.md#native-rtl8126-networking)
+describe current support. NetworkPkg/MnpDxe opens
 Simple Network Protocol directly on the MAC child. The driver supports
 BAR2 MMIO on 10ec:8126 with TX_CONFIG masked by 0x7cf00000 equal to
-0x64900000 or 0x64a00000. The board inventory establishes the device
-IDs, not which XID each physical endpoint returns.
+0x64900000 or 0x64a00000.
+
+## O6 hardware evidence
+
+The 32 GiB O6 ran Radxa 1.2.4 with EDK2 202611, RELEASE, firmware fixes
+and the ordinary network stack. Both controllers reported XID `0x64900000`.
+On the wired port a directed ARP request completed and SNP delivered a
+matching unicast reply. Shutdown, Stop, a second initialization and native
+disconnect/rebind succeeded. Linux bound both devices with r8169.
+
+* The first untraced exchange timed out after a one-second carrier
+  settling interval. The instrumented run succeeded after the probe
+  observed 12 seconds of continuous carrier. These observations establish
+  neither a minimum wait nor the cause of the timeout. `GetStatus` and
+  `Transmit` sample carrier. TX recycling alone says nothing about peer
+  receipt. Keep bounded retries in the calling protocol. The linked test
+  exercises carrier loss between the two calls, recovery, an unanswered
+  request and a successful retry without reinitialization or a fixed wait.
+* The matched RELEASE pair differed only in OrionSnp among 139 inner
+  firmware files. The trace added a PCI location query at bind, two
+  private state bytes and bounded UART reporting of the existing exit
+  decisions. The ordinary driver matched the untraced control byte for
+  byte. On both ports the trace reported a successful stop, bus mastering
+  disabled and mappings and buffers released before exit. The final
+  callbacks found both ports clean. This is driver evidence, without
+  independent observation of bus traffic.
+* In the separate matched untraced comparison, warm `DxeMainEnd` to
+  `BmAfterConsole` took 0.834 and 0.832 s with SNP versus 3.747 and
+  3.742 s with UNDI. First cold observations were 41.516 and 44.307 s
+  respectively. The shared first-boot delay remains unexplained. These
+  intervals include other boot work and exclude the probe's settling time.
+
+Physical DHCP, PXE/TFTP, traffic on the uncabled port, the second XID,
+O6N and earlier EDK2 handoffs remain open. The driver excludes RTL8125.
+Keep vendor UNDI as the default pending broader compatibility and boot
+coverage.
 
 ## Offline build and execution
 
@@ -75,8 +112,6 @@ helper applies only to its historical preimages.
 `FIRMWARE_NETWORK=no-boot` keeps the stack without PXE and HTTP boot.
 `FIRMWARE_NETWORK=off` excludes both drivers. Legacy `RTL8126_UNDI=off` alone
 keeps its original meaning. Selecting native SNP removes RTL8125 support.
-Before changing defaults, qualify both physical MAC revisions, RTL8125
-compatibility, PHY and link, network boot, shutdown and Linux DMA takeover.
 Fixes-enabled SnpDxe event cleanup is separate from proprietary UNDI DMA
 ownership and does not resolve its mapping or failed-start behaviour.
 
@@ -112,8 +147,8 @@ remaining stop without relying on timer events or callback order.
 If drain, reset or bus-master disable cannot be established, the driver
 halts before OS takeover. Recovery may require independent power
 control. Runtime reservation cannot isolate a remapped bus address.
-Real PHY training, DMA quiescence, Linux SMMU takeover, loader retry,
-full DXE dispatch and physical network boot remain unqualified.
+The hardware observations above cover normal exit. Stale map-key retries,
+delayed cleanup and the failure paths have only been exercised offline.
 
 Use a constant workspace path for comparisons. GenFw embeds the absolute
 DEBUG/OrionSnp.dll path in the PE. In the tested container the root
