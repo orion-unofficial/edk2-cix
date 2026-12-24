@@ -29,6 +29,41 @@
 
 #if CTX_INCLUDE_EL2_REGS
 
+#include <common/ep_info.h>
+#include <cortex_hunter.h>
+
+/*
+ * Cortex-A720 3699561, adapted from Arm TF-A (Govindraj Raja,
+ * 050c4a38a335 and the GIC context helpers at 87cc23006627).
+ * Copyright (c) 2025, Arm Limited and Contributors. BSD-3-Clause.
+ *
+ * w1 identifies the owner, not necessarily the current SCR_EL3.NS.
+ * Select its bank for VMCR alone. x9 (HCR) and x10 (VMCR) are live.
+ * The unsigned MIDR delta matches exactly Hunter r0p0 through r0p2.
+ */
+	.macro	access_ich_vmcr_el2 instruction:vararg
+	mrs	x11, midr_el1
+	mov_imm	x12, CORTEX_HUNTER_MIDR
+	sub	w11, w11, w12
+	cmp	w11, #2
+	b.hi	1f
+
+	mrs	x12, scr_el3
+	bic	x13, x12, #SCR_NS_BIT
+	orr	x14, x12, #SCR_NS_BIT
+	cmp	w1, #SECURE
+	csel	x13, x13, x14, eq
+	msr	scr_el3, x13
+	isb
+	\instruction
+	msr	scr_el3, x12
+	isb
+	b	2f
+1:
+	\instruction
+2:
+	.endm
+
 /* -----------------------------------------------------
  * The following function strictly follows the AArch64
  * PCS to use x9-x16 (temporary caller-saved registers)
@@ -82,7 +117,7 @@ func el2_sysregs_context_save
 	stp	x15, x16, [x0, #CTX_HSTR_EL2]
 
 	mrs	x9, ICH_HCR_EL2
-	mrs	x10, ICH_VMCR_EL2
+	access_ich_vmcr_el2 mrs x10, ICH_VMCR_EL2
 	stp	x9, x10, [x0, #CTX_ICH_HCR_EL2]
 
 	mrs	x11, mair_el2
@@ -214,7 +249,7 @@ func el2_sysregs_context_save
 #endif /* ENABLE_FEAT_CSV2_2 */
 
 #if ENABLE_FEAT_HCX
-	mrs	x14, hcrx_el2
+	mrs	x14, HCRX_EL2
 	str	x14, [x0, #CTX_HCRX_EL2]
 #endif /* ENABLE_FEAT_HCX */
 
@@ -276,7 +311,7 @@ func el2_sysregs_context_restore
 
 	ldp	x9, x10, [x0, #CTX_ICH_HCR_EL2]
 	msr	ICH_HCR_EL2, x9
-	msr	ICH_VMCR_EL2, x10
+	access_ich_vmcr_el2 msr ICH_VMCR_EL2, x10
 
 	ldp	x11, x12, [x0, #CTX_MAIR_EL2]
 	msr	mair_el2, x11
@@ -409,7 +444,7 @@ func el2_sysregs_context_restore
 
 #if ENABLE_FEAT_HCX
 	ldr	x14, [x0, #CTX_HCRX_EL2]
-	msr	hcrx_el2, x14
+	msr	HCRX_EL2, x14
 #endif /* ENABLE_FEAT_HCX */
 
 	ret

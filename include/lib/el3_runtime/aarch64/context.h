@@ -509,8 +509,8 @@ void el1_sysregs_context_save(el1_sysregs_t *regs);
 void el1_sysregs_context_restore(el1_sysregs_t *regs);
 
 #if CTX_INCLUDE_EL2_REGS
-void el2_sysregs_context_save(el2_sysregs_t *regs);
-void el2_sysregs_context_restore(el2_sysregs_t *regs);
+void el2_sysregs_context_save(el2_sysregs_t *regs, uint32_t security_state);
+void el2_sysregs_context_restore(el2_sysregs_t *regs, uint32_t security_state);
 #endif
 
 #if CTX_INCLUDE_FPREGS

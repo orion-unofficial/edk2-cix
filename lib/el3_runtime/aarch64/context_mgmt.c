@@ -794,7 +794,7 @@ void cm_el2_sysregs_context_save(uint32_t security_state)
 		ctx = cm_get_context(security_state);
 		assert(ctx != NULL);
 
-		el2_sysregs_context_save(get_el2_sysregs_ctx(ctx));
+		el2_sysregs_context_save(get_el2_sysregs_ctx(ctx), security_state);
 	}
 }
 
@@ -816,7 +816,7 @@ void cm_el2_sysregs_context_restore(uint32_t security_state)
 		ctx = cm_get_context(security_state);
 		assert(ctx != NULL);
 
-		el2_sysregs_context_restore(get_el2_sysregs_ctx(ctx));
+		el2_sysregs_context_restore(get_el2_sysregs_ctx(ctx), security_state);
 	}
 }
 #endif /* CTX_INCLUDE_EL2_REGS */
