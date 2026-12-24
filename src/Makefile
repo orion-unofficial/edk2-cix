@@ -497,10 +497,11 @@ CIX_FLASH := $(foreach i, $(patsubst edk2-platforms/Platform/%.dsc,%,$(DSC)), Bu
 				 $(foreach i, $(patsubst edk2-platforms/Platform/%.dsc,%,$(DSC)), Build/$(lastword $(subst /, ,$(i)))/$(UEFI_TARGET)_GCC5/cix_flash_ota.bin)
 BUILD_OUTPUT_DIR = Build/$1/$(UEFI_TARGET)_GCC5
 BUILD_STAGE_DIR = Build/$1/$(UEFI_TARGET)_GCC5.build
-ifneq ($(ORION_ECC),auto)
+ifneq ($(ORION_FULL_ONLY),)
 CIX_FLASH := $(filter-out %/cix_flash_ota.bin,$(CIX_FLASH))
 endif
 
+override ORION_TFA_SOURCE := cix-v1.2/tf-a-unofficial
 BUILD_CONFIG_STAMP = $(call BUILD_OUTPUT_DIR,$1)/.edk2-cix-build-config
 CIX_RELEASE_BOOTLOADER2_STAMP = $(call BUILD_STAGE_DIR,$1)/.cix-release-bootloader2-inputs
 ACTIVE_CIX_RELEASE_BOOTLOADER2_STAMP = $(if $(and $(filter custom,$(ARTEFACT_MODE)),$(filter 1.2 unofficial,$(CIX_RELEASE_NORMALIZED))),$(call CIX_RELEASE_BOOTLOADER2_STAMP,$1))
@@ -867,7 +868,7 @@ preflight-inputs:
 		echo "[config] CIX_RELEASE=$(CIX_RELEASE_NORMALIZED) enables the curated CIX V1.2 source-and-payload path"; \
 	fi; \
 	if [ -n "$(strip $(ENABLE_TF_A_FIXES_NORMALIZED))" ] && [ "$(ENABLE_TF_A_FIXES_NORMALIZED)" = "TRUE" ]; then \
-		if [ -z "$(strip $(CIX_RELEASE_NORMALIZED))" ]; then \
+		if [ -z "$(strip $(CIX_RELEASE_NORMALIZED)$(filter unofficial,$(ORION_TFA)))" ]; then \
 			echo "[config] warning: ENABLE_TF_A_FIXES=true has no effect unless CIX_RELEASE selects the source-built TF-A path." >&2; \
 		else \
 			echo "[config] ENABLE_TF_A_FIXES=true enables custom TF-A fixes"; \
@@ -989,6 +990,7 @@ $(call BUILD_CONFIG_STAMP,%): FORCE $(ACPICA_SELECTION)
 		'ENABLE_FIRMWARE_FIXES=$(ENABLE_FIRMWARE_FIXES_NORMALIZED)' \
 		$(if $(filter true,$(ORION_EXT4)),'ENABLE_EXT4=true') \
 		$(if $(filter-out auto,$(ORION_DRIVER)),'RTL8126_DRIVER=$(ORION_DRIVER)') \
+		$(if $(filter-out auto,$(ORION_TFA)),'TF_A=$(ORION_TFA)' 'TF_A_LOG=$(ORION_TFA_LOG)') \
 		$(if $(filter-out auto,$(ORION_ECC)),'ENABLE_INLINE_ECC=$(ORION_ECC)') \
 		$(if $(filter false,$(ORION_DT)),'ENABLE_DEVICETREE=false') \
 		'ENABLE_CORE_ORDER=$(ENABLE_CORE_ORDER_NORMALIZED)' \
@@ -1023,8 +1025,8 @@ $(call BUILD_CONFIG_STAMP,%): FORCE $(ACPICA_SELECTION)
 
 .SILENT: Build/%/$(UEFI_TARGET)_GCC5/cix_flash_ota.bin
 Build/%/$(UEFI_TARGET)_GCC5/cix_flash_ota.bin: $(call BUILD_CONFIG_STAMP,%) preflight-% Build/%/$(UEFI_TARGET)_GCC5/Firmwares/bootloader2.img Build/%/$(UEFI_TARGET)_GCC5/Firmwares/bootloader3.img | $(CIX_PACKAGE_TOOL_BIN)
-ifneq ($(ORION_ECC),auto)
-	$(error Explicit Inline ECC requires a full SPI image)
+ifneq ($(ORION_FULL_ONLY),)
+	$(error This component selection requires a full SPI image)
 endif
 	@$(ENSURE_REPO_LOCK)
 	@find_platform_match() { \
@@ -1183,6 +1185,12 @@ Build/%/$(UEFI_TARGET)_GCC5/cix_flash_all.bin: $(call BUILD_CONFIG_STAMP,%) $(if
 		rm -f "$$final_dir/cix_flash_ota.bin" "$$stage_dir/cix_flash_ota.bin" || exit 2; \
 		python3 "$(REPO_ROOT)/scripts/inline_ecc.py" "$(ORION_ECC)" "$$stage_dir/Firmwares/memory_config.bin" "$$tmp_all" > "$$final_dir/inline-ecc.json" || exit 2; \
 	else rm -f "$$final_dir/inline-ecc.json"; fi && \
+	if [[ "$(ORION_TFA)" == unofficial ]]; then \
+		rm -f "$$final_dir/cix_flash_ota.bin" "$$stage_dir/cix_flash_ota.bin" && \
+		python3 scripts/independent_tf_a.py verify "$(PACKAGE_TOOL)" "$$tmp_all" \
+			"$$stage_dir/Firmwares/tf-a.json" "$(ORION_TFA_LOG)" && \
+		cp "$$stage_dir/Firmwares/tf-a.json" "$$final_dir/tf-a.json" || exit 2; \
+	else rm -f "$$final_dir/tf-a.json" "$$stage_dir/Firmwares/tf-a.json" "$$final_dir/Firmwares/tf-a.json"; fi && \
 	if [[ "$(ARTEFACT_MODE)" == "custom" ]]; then python3 "$(FIRMWARE_CHAIN_VALIDATOR)" --allow-large-bl33 "$(or $(DEBUG_ALLOW_LARGE_IMAGE),0)" --flash-image "$$tmp_all" --reference-dir "$(abspath $(PACKAGE_TOOL))" --cix-release "$(CIX_RELEASE)" --report "$$final_dir/firmware-chain-validation.json"; fi && \
 	mv -f "$$tmp_all" "$@" && \
 	if [[ -d "$$stage_dir/Firmwares" ]]; then \
@@ -1237,6 +1245,19 @@ $(call CIX_RELEASE_BOOTLOADER2_STAMP,%): \
 endif
 
 .SILENT: $(call BUILD_STAGE_DIR,%)/Firmwares/bootloader2.img
+ifeq ($(ORION_TFA),unofficial)
+$(call BUILD_STAGE_DIR,%)/Firmwares/bootloader2.img: \
+	$(call BUILD_CONFIG_STAMP,%) \
+	$(call BUILD_STAGE_DIR,%)/Firmwares/dummy.bin \
+	$(call BUILD_STAGE_DIR,%)/certs/trusted_key_no.crt \
+	scripts/independent_tf_a.py FORCE | $(FIPTOOL_BIN)
+	@$(ENSURE_REPO_LOCK)
+	@python3 scripts/independent_tf_a.py --source "$(ORION_TFA_SOURCE)" \
+		--key ../custom/signing-keys/cix-1.2/cix_privatekey.pem --package "$(PACKAGE_TOOL)" \
+		--cache "$(call BUILD_STAGE_DIR,$*)/tf-cache" --jobs "$(or $(HELPER_BUILD_JOBS),1)" \
+		--cross "$(GCC_AARCH64_REAL_PREFIX)$(GCC5_AARCH64_REAL_PREFIX)" \
+		--output "$@" $(if $(filter on,$(ORION_TFA_LOG)),--fixes)
+else
 $(call BUILD_STAGE_DIR,%)/Firmwares/bootloader2.img: \
 	$(call BUILD_CONFIG_STAMP,%) \
 	$(call BUILD_STAGE_DIR,%)/Firmwares/dummy.bin \
@@ -1276,6 +1297,8 @@ $(call BUILD_STAGE_DIR,%)/Firmwares/bootloader2.img: \
 		exit 1; \
 	fi && \
 	mv -f "$$tmp_output" "$@"
+
+endif
 
 .SILENT: Build/%/$(UEFI_TARGET)_GCC5/Firmwares/bootloader2.img
 Build/%/$(UEFI_TARGET)_GCC5/Firmwares/bootloader2.img: \
