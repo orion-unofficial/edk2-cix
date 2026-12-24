@@ -1,1 +1,0 @@
-../../../../../../../../src/edk2/BaseTools/Source/Python/UPT/Parser/InfParserMisc.py
