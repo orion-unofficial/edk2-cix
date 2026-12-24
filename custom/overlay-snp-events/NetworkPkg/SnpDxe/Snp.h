@@ -1,1 +1,0 @@
-../../../../src/edk2/NetworkPkg/SnpDxe/Snp.h
