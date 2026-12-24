@@ -162,14 +162,29 @@ def build(args):
                 if error.errno not in (errno.EEXIST, errno.ENOTEMPTY):
                     raise
                 # A parallel build installed the same input set. Verify its result below.
-    report = json.loads((cache / "tf-a.json").read_bytes())
+    receipt = (cache / "tf-a.json").read_bytes()
+    report = json.loads(receipt)
     signed = bind(stock, selected, chain.read(cache / "bl31.bin"), chain.read(cache / "soc-fw.crt"))
     require(all(report[k] == v for k, v in identity.items()) and report["signed_fip"] == sha256(signed)
             and report["bl31"] == sha256(parse_fip(signed)["soc-fw"]), "stale TF-A cache")
-    for dest, data in ((args.output, signed), (args.output.parent / "tf-a.json", (cache / "tf-a.json").read_bytes())):
-        with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as f:
-            f.write(data)
-        Path(f.name).replace(dest)
+    export_outputs(args.output, signed, receipt)
+
+
+def export_outputs(output, signed, receipt):
+    # The host verifies these two buildbox outputs under a different UID.
+    # Set the final mode on the completed inode, never on a key or cache path.
+    for dest, data in ((output, signed), (output.parent / "tf-a.json", receipt)):
+        stream = tempfile.NamedTemporaryFile(dir=dest.parent, delete=False)
+        temporary = Path(stream.name)
+        try:
+            with stream:
+                stream.write(data)
+                stream.flush()
+                os.fchmod(stream.fileno(), 0o644)
+            temporary.replace(dest)
+        except OSError:
+            temporary.unlink(missing_ok=True)
+            raise
 
 
 def main():
