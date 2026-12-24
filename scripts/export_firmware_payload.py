@@ -8,6 +8,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import zipfile
@@ -296,6 +297,8 @@ def payload_mapping(
         (repo_root / ("custom" if artefact_mode == "custom" else "src") / "scripts" / "startup.nsh", pathlib.Path("startup.nsh")),
     ]
     stamp = build_dir / ".edk2-cix-build-config"
+    if os.path.lexists(build_dir / "tf-a.json") and not stamp.is_file():
+        raise RuntimeError("TF-A receipt without build selection")
     if (build_dir / "inline-ecc.json").exists() and not stamp.is_file():
         raise RuntimeError("Inline ECC receipt without build selection")
     if artefact_mode == "custom" and stamp.is_file():
@@ -312,6 +315,14 @@ def payload_mapping(
                 raise RuntimeError("Inline ECC requires a verified full image without OTA")
             payload = [entry for entry in payload if entry[1].name != "cix_flash_ota.bin"]
             payload.append((receipt, pathlib.Path("inline-ecc.json")))
+        if choices.get("TF_A") == "unofficial":
+            sys.path.insert(0, str(repo_root / "src/scripts"))
+            from independent_tf_a import check_output
+            check_output(repo_root, build_dir, choices["TF_A_LOG"] == "on")
+            payload = [entry for entry in payload if entry[1].name != "cix_flash_ota.bin"]
+            payload.append((build_dir / "tf-a.json", pathlib.Path("tf-a.json")))
+        elif os.path.lexists(build_dir / "tf-a.json"):
+            raise RuntimeError("stale TF-A selection")
         if choices.get("RTL8126_DRIVER") == "snp":
             driver = repo_root / "custom/overlay/edk2-platforms/Platform/Radxa/Drivers/OrionSnp"
             payload.append((driver / "rge-license", pathlib.Path("rge-license")))
