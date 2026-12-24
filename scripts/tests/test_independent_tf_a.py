@@ -1,11 +1,13 @@
 """Exercise the independent TF-A selector over the maintained inventory."""
+import os
 from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from firmware_chain import ChainError, parse_fip
-from independent_tf_a import bind, chain, COMPONENT, DEVELOPMENT_KEY, sha256, source_hash
+from independent_tf_a import bind, chain, COMPONENT, DEVELOPMENT_KEY, export_outputs, sha256, source_hash
 from reconstruction_common import ref_manifest_records, unofficial_component_steps
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -59,6 +61,48 @@ class IndependentTfATests(unittest.TestCase):
                                          (stock, binary, members["tos-fw-cert"])):
                     with self.assertRaises(ChainError):
                         bind(bad, profile, image, cert)
+
+    def test_buildbox_exports_are_host_readable_at_replacement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            image = root / "bootloader2.img"
+            receipt = root / "tf-a.json"
+            expected = {image: b"signed image", receipt: b"validated receipt"}
+            key = root / "key"
+            key.write_bytes(b"private")
+            key.chmod(0o600)
+            for dest in expected:
+                dest.write_bytes(b"previous")
+                dest.chmod(0o600)
+
+            replace = Path.replace
+
+            def observe(temp, dest):
+                self.assertEqual(temp.parent, dest.parent)
+                self.assertEqual(dest.read_bytes(), b"previous")
+                self.assertEqual(temp.read_bytes(), expected[dest])
+                self.assertEqual(temp.stat().st_mode & 0o777, 0o644)
+                return replace(temp, dest)
+
+            mask = os.umask(0o077)
+            try:
+                with patch.object(Path, "replace", observe):
+                    export_outputs(image, expected[image], expected[receipt])
+            finally:
+                os.umask(mask)
+            for dest, data in expected.items():
+                self.assertEqual(dest.read_bytes(), data)
+                self.assertEqual(dest.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(key.stat().st_mode & 0o777, 0o600)
+
+    def test_failed_export_keeps_the_previous_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp, "bootloader2.img")
+            image.write_bytes(b"previous")
+            with patch("os.fchmod", side_effect=PermissionError), self.assertRaises(PermissionError):
+                export_outputs(image, b"new", b"receipt")
+            self.assertEqual(image.read_bytes(), b"previous")
+            self.assertEqual(list(image.parent.iterdir()), [image])
 
     def test_cache_tracks_uncommitted_sources(self):
         with tempfile.TemporaryDirectory() as tmp:
