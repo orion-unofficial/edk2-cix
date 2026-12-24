@@ -5,12 +5,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "160fb8ebbb60584cf80437573968f2cfe9c5995c",
-      "object_id": "96133154dc8543b7eec5488f51bd27c774f8b615",
+      "object_id": "e6cc57d26ed0bf505775e148da4a98cbd8a4dce9",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202208",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/vendor/radxa/1.2.1/edk2-stable202208",
       "ref": "source/unofficial/1.2.1/edk2-stable202208",
-      "tree_id": "f5572cfae7074251bec221df499f6d8a1a90b56f",
+      "tree_id": "bac393129d8a9d7c390f9fecd84bce1f9b4f611c",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -18,12 +18,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "d1fae2c067eb08e51f323aeeb05d45922f544eb2",
-      "object_id": "1fa7651860e620abc22caec8699cfccf1f7d8dbe",
+      "object_id": "869234484c71c1bc13c475b89928d0df902d6159",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202211",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202211",
       "ref": "source/unofficial/1.2.1/edk2-stable202211",
-      "tree_id": "cf754d4f8b6a25db9579b0eb695a131458a1206b",
+      "tree_id": "b44a688d975e3a3c111f421bb72e75cb7e413050",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -31,12 +31,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "026d4ca4c8a51343d5c18fba3436f12f8a8d89a8",
-      "object_id": "dc5b556e2de32bcf71130eb20fd8660524b92e77",
+      "object_id": "1014e1646df939562c7569cf82e861bb622fa1c4",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202302",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202302",
       "ref": "source/unofficial/1.2.1/edk2-stable202302",
-      "tree_id": "951d3d7019a6c99765b90a86bfd02d088e7c233b",
+      "tree_id": "140986da75378e9d5bc162067f3e64d33fbd9bcd",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -44,12 +44,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "aced4c16c427d1b5b0e69d665a1f35fc8f20b04f",
-      "object_id": "c6923594a05cc55c6810d9eb77894c419757f822",
+      "object_id": "d7a2a7b962e62a86fa680f71675ca7384043f478",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202305",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202305",
       "ref": "source/unofficial/1.2.1/edk2-stable202305",
-      "tree_id": "30309e7adf517ab6477f278c78cd1347943b6778",
+      "tree_id": "03bf3a23bee42b2a7dac9e94f26f6fa1857bc02a",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -57,12 +57,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "0e207323656f91107ae317051d69ceca24c09f45",
-      "object_id": "c64f141b4438360f26dcf1181564bfeb14c20cf5",
+      "object_id": "c99bb01bd3f417fdbd0c3f7b7f7abd70497f14f3",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202308",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202308",
       "ref": "source/unofficial/1.2.1/edk2-stable202308",
-      "tree_id": "739a113f178d282c55d0f4c86be5b3e33251847c",
+      "tree_id": "6a3223b7b1003875f7ac81f80bc91aeb4b896063",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -70,12 +70,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "fe0d9a9b9221c4b6a10b29ba3ef276067c8afc47",
-      "object_id": "75d01a5009134ec541816cb03edcd764bbd3ac3c",
+      "object_id": "5f3c60212cb1dc27ad3d0f70346fbdde2cd7c0bf",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202311",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202311",
       "ref": "source/unofficial/1.2.1/edk2-stable202311",
-      "tree_id": "93f034c0a33662c9fad046b7dbdd1059ed2e3d88",
+      "tree_id": "69fe6dfa2fabad9b47c8215dfed0337565ec97df",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -83,12 +83,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "502ddd64790e18bd4421afb9e514bfe7252ab4fc",
-      "object_id": "2f603c6b0fec219b5b835db8cb7812b93982b274",
+      "object_id": "0fb36f763483cf1a46a823966fbf73f5181a73e3",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202402",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202402",
       "ref": "source/unofficial/1.2.1/edk2-stable202402",
-      "tree_id": "2166a4d1ea24d3d12e1127c2037911fe653fa3ce",
+      "tree_id": "93c89264a1b0544267320de4c9cd2b3ea212a13c",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -96,12 +96,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "4b0873e1470a92044d8c9b7e3d5ee93120ada37c",
-      "object_id": "201849c65b2b774137b5fc2d325af2822a768087",
+      "object_id": "7dc3ce74e4ab9a9846296e8944d14c4a8b389882",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202405",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202405",
       "ref": "source/unofficial/1.2.1/edk2-stable202405",
-      "tree_id": "71567e2f1204c82b5669149552b0ae9270833a52",
+      "tree_id": "15de64811fe89c565121c4aa4060f644252ae302",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -109,12 +109,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "aa90a10bfa703035b86cb0b35c9e3046d8003632",
-      "object_id": "c26655e8466307453fb7bd17b903ee10f3c67cbd",
+      "object_id": "9850ef3e84778ed55e25ef3edf0345413d264736",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202408",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202408",
       "ref": "source/unofficial/1.2.1/edk2-stable202408",
-      "tree_id": "fb51dba1071ff1a4470af190e30d54b7a07d0b93",
+      "tree_id": "a2e7d841951955c1afee277c82076bc97430aa59",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -122,12 +122,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "a07cbe5818319a676965c259e3cdabc7cf8dbf73",
-      "object_id": "ff409de5e466b6031c6ead59fc49f87bd52696a0",
+      "object_id": "e3eabd9ab021c9d554dbf1c33e8efcac5c8de264",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202408.01",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202408.01",
       "ref": "source/unofficial/1.2.1/edk2-stable202408.01",
-      "tree_id": "864d675085c900672a2794f2825773701ff8e8de",
+      "tree_id": "dac84bb5a3fc8fcca7fb79412cafaff2f5c585fa",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -135,12 +135,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "1ab305f3c5fdd189db296df5aeae74a74d494558",
-      "object_id": "d98b8ad238208a947ceae40c45f71fdca08b15e1",
+      "object_id": "f8e200a876814bfc551cecc4e15fce015e6ee761",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202411",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202411",
       "ref": "source/unofficial/1.2.1/edk2-stable202411",
-      "tree_id": "5982fbbaf8afc8824ea51c9d7b7f90acc474a7ad",
+      "tree_id": "a477915b937dd47c64d7dffbad43e886e5fc3427",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -148,12 +148,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "f97dc8612197df4f1010d1c601846f9501987d14",
-      "object_id": "8b1c9931ec707870e83ffdea822ee8888a3fd66d",
+      "object_id": "b078a8e4d27d5d36a29e7f1ad176a11736d8188a",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202502",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202502",
       "ref": "source/unofficial/1.2.1/edk2-stable202502",
-      "tree_id": "55f4e6cf0a18b6ff5a5dc613f06a6afd96f3e83e",
+      "tree_id": "52814d0adb23cc47d8bc8081ea5d46b09121ea2d",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -161,12 +161,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "9bb49575f5e94d649d76f0e9455c2e066cd70120",
-      "object_id": "3e720f2a4ce7329bcadd80377ed6ca35664d99c1",
+      "object_id": "c8b508d215bfe531e778b99ed49ed7a46496ba63",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202505",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202505",
       "ref": "source/unofficial/1.2.1/edk2-stable202505",
-      "tree_id": "9741761d32b983186e872bb08603de37387104ff",
+      "tree_id": "615c57638133b4dd02b3375bef1c2127da880a10",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -174,12 +174,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "15782cc3d290e350a8edfed376229388bf640ab9",
-      "object_id": "592233f1c79251f51fff0717267b83636eac0a8d",
+      "object_id": "dd645e660e1642c4aca489d08d7271652a391bb5",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202508",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202508",
       "ref": "source/unofficial/1.2.1/edk2-stable202508",
-      "tree_id": "4d36269ef20f0021e835b50a2d96a44225b5b33d",
+      "tree_id": "1d98d0f8a4c0bf61029bc3cdd695c10c18a8d10e",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -188,7 +188,7 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "5d69637c3086841158cd342075dddd0a1e9a8144",
-      "object_id": "ff319602117d688b08a5ce968e9066a12b35be93",
+      "object_id": "74eb07cd791d19cc188c687eece899cb57a09f0b",
       "previous_radxa_source_object_id": "06f3c82ca32afedcd1f724ca14b0eae352a818bd",
       "previous_unofficial_object_id": "49f798306db81ebfa751f8f4ebddde60fa245e36",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202508",
@@ -196,7 +196,7 @@
       "radxa_source_object_id": "b67164c013f2bbf82c9beeee1b1f8b5e4f59cff7",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202508.01",
       "ref": "source/unofficial/1.2.1/edk2-stable202508.01",
-      "tree_id": "aee0e2f758f7b3376172e97c1122b258025d96ca",
+      "tree_id": "2dd9117fe74d2df52bd1af0bae004d134f744a9b",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -204,12 +204,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "12d9b1034ed28e51fcadc211f48fa812b9c4d914",
-      "object_id": "b887da965ff31e1bdd3c3e89631d1813b2081c55",
+      "object_id": "92a289580464c658800025eca5508e83e2398c58",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202511",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202511",
       "ref": "source/unofficial/1.2.1/edk2-stable202511",
-      "tree_id": "6787b70e1c0e82cb6d5671b7697446986a2e219d",
+      "tree_id": "533590b84b6ed01d7da7b98872a0b6701416cdd6",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -217,12 +217,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "84568055d616a9c796f2e3ed83982a9ccc4294ed",
-      "object_id": "f84afb4fe3680444f371fcc4a1589ce760175830",
+      "object_id": "a78524d27554342ed199e4ac60039a93583a2a06",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202602",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202602",
       "ref": "source/unofficial/1.2.1/edk2-stable202602",
-      "tree_id": "894a415ba4da306e9bc1684479ea943760ed5042",
+      "tree_id": "7a8e2fbd96c3c2a2afaf0123b4c1aaeab70bf1c9",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -230,12 +230,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "844857c9e6cc8330c0474a70d923613cc93ce0fc",
-      "object_id": "3cdb1dd9c465d06de7249509b63c33310fe2a73e",
+      "object_id": "e8b2dff96ee23ec688fbc0abbb228999ec0f32f6",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202605",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202605",
       "ref": "source/unofficial/1.2.1/edk2-stable202605",
-      "tree_id": "1e3ac22b39588d46997c01271bb9c9225f85cb7c",
+      "tree_id": "cd72418a85b613dea0436835fea3b7909a1fae08",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -243,12 +243,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "e3e25ebb403d7086bd7eb93b92cf7c889b87652b",
-      "object_id": "4beed09897bc552490fb9af3b0045468337ac534",
+      "object_id": "e9c82bd2384ea3fd51d487bd5d9def6fe9978d5c",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202605",
       "radxa_release": "1.2.1",
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202608",
       "ref": "source/unofficial/1.2.1/edk2-stable202608",
-      "tree_id": "6c1d3ca0870b955025f53622ba51428c5913380d",
+      "tree_id": "5ea8b2e97e1dbb64ee83d69077d3e173aeae1d29",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -257,7 +257,7 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "f18c7a1f16fea8ffc44f0f5f61e534e7e97c320d",
-      "object_id": "66a80078ff3c569a3424aa4b498d8244b9780a75",
+      "object_id": "abb40a278eca6730e77d9b9ee1053ba80a487bb3",
       "previous_radxa_source_object_id": "fb932e5de114620bdae799db355e1cc274b48e0c",
       "previous_unofficial_object_id": "b0a898fb870b0682ca694b9c65b1141425fbc6b5",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202608",
@@ -266,7 +266,7 @@
       "radxa_source_ref": "source/port/radxa/1.2.1/edk2-stable202611",
       "ref": "source/unofficial/1.2.1/edk2-stable202611",
       "resolution_object_id": "f9deb34fdf91e4be9deb5bcbf96cf4b1eebfaffd",
-      "tree_id": "bf766aae881352f00efbcfab3e87e0b90f1d89f2",
+      "tree_id": "e0a3b6cc374b33b78e37c5dcfc9eb88e15eddaa6",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -274,12 +274,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "a4c0c37ea51005090aaffa286b2d5dce6946f95d",
-      "object_id": "760395c2b1ba499c2f5ffba0a5292312213fb055",
+      "object_id": "4cfadb5ccbe27096159af3cd77997500164d9096",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202208",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/vendor/radxa/1.2.2/edk2-stable202208",
       "ref": "source/unofficial/1.2.2/edk2-stable202208",
-      "tree_id": "044331b79b8e2956246f63cd40540668275185a3",
+      "tree_id": "76ac5a619cad5d529f96c917d480d5e8bf754d2d",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -287,12 +287,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "f9090f3a747b2d239dd964d6de7433aa92f5a619",
-      "object_id": "fde27f03b758cd0e0cbdebb65bc2c0700f7f2e9a",
+      "object_id": "16e200fd67c4ac303a4414f7e9db0349ff696845",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202211",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202211",
       "ref": "source/unofficial/1.2.2/edk2-stable202211",
-      "tree_id": "fce0fcdff9d3b4f556688fb534fc6d9485be6a54",
+      "tree_id": "d903bd4aebdaceb826a6584a1371df673db24991",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -300,12 +300,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "623d6b88053d21448358de3804df1b8597ff97c3",
-      "object_id": "4f1d96deb018100992b2b7d83275cbacb3ee394b",
+      "object_id": "09a45494285604cd2427dd0ef1da216f423029c9",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202302",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202302",
       "ref": "source/unofficial/1.2.2/edk2-stable202302",
-      "tree_id": "6569869036e66ec3d3426d4e5eecd578bb2f9f04",
+      "tree_id": "bf93323a8af0e98042dae945443e32703671bb81",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -313,12 +313,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "7f7d4533ddeea87f27575ee2cbd0cec5f3c9e415",
-      "object_id": "091fab6e60156a58f527757849a9ec2ff7c624e3",
+      "object_id": "2fce0cb50b0aa89818db8e1223ef00c9e65b06fa",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202305",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202305",
       "ref": "source/unofficial/1.2.2/edk2-stable202305",
-      "tree_id": "28e8c7049e70ec73ffe4b8eb7c022b1afa00be92",
+      "tree_id": "f9e7f3c0c348129fbbd268906279d500871d95cb",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -326,12 +326,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "daef7b2244f65c18d604ee640f3ab07424995f4f",
-      "object_id": "7bb696053847c5cc83bfcd508c900f13586d0915",
+      "object_id": "92d668bc1ebe1299a6b2f1c1330b56b3fe2357ec",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202308",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202308",
       "ref": "source/unofficial/1.2.2/edk2-stable202308",
-      "tree_id": "acae41c55702fbdcce26bf6ab9c6f92f22503d1f",
+      "tree_id": "1091ec9f6f77472b7c2533387f21a70026d56a87",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -339,12 +339,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "0af52f28ea084a4ae4659773c005151f14167c13",
-      "object_id": "6dc4d7906694f15a5eb3e65e44f9b799117abc5a",
+      "object_id": "91ce5cd5f1a22a84b64de5c0543e12b198543e09",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202311",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202311",
       "ref": "source/unofficial/1.2.2/edk2-stable202311",
-      "tree_id": "bf55d8ce76b2bde53ddbb6a1988a66387ea1629d",
+      "tree_id": "414186091347cfeefea3625e7fc318e057125589",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -352,12 +352,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "8f5d53ba6365852ea941f996298fab9f89a1b1cf",
-      "object_id": "10ff8538813e672c3b87ba859cc9ade191bf8387",
+      "object_id": "8daed5e83db5a044907b0d2f12d614399982e6ed",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202402",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202402",
       "ref": "source/unofficial/1.2.2/edk2-stable202402",
-      "tree_id": "e2e1af1dae4f581f0797f464c26a765b6d7d4984",
+      "tree_id": "fa25d8caaa6aaea9db86dbf7f87e38b2251798f3",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -365,12 +365,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "440c6c532004edea67796bea7fe6669e67f99418",
-      "object_id": "3ea445e12bcd12ac5381d46db9d3b32f9e9883b9",
+      "object_id": "82a4bfb15f1a3297c86f7ac1609b0719d4105bd7",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202405",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202405",
       "ref": "source/unofficial/1.2.2/edk2-stable202405",
-      "tree_id": "16eacb4ba2121172db4d8f2e38e99a63e10b9abd",
+      "tree_id": "9cfbbe50634f30c75e18a424e03411af33393e8f",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -378,12 +378,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "9c524853b539160cbf7cfe2ffcf67c4f3f3b6002",
-      "object_id": "8760bf19ef11c392a478272e63ed9f1643a16273",
+      "object_id": "5a4bee3e131dd88d16b799ce8ab607953dab25dd",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202408",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202408",
       "ref": "source/unofficial/1.2.2/edk2-stable202408",
-      "tree_id": "483b004c61a29e728cd1cb26bb8a251a8b30a7bc",
+      "tree_id": "a5de99521ab7aa467df64d7ef920cd5ab0c7ab6c",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -391,12 +391,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "c5e14c8b229c3aba9fd7208577d2176e0c9d06bf",
-      "object_id": "e579b29bdcfa1cc1d6de42783c17a1c3a582347c",
+      "object_id": "2312a707a1ab6291ac4eed1d8599a12f4a0fa0bf",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202408.01",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202408.01",
       "ref": "source/unofficial/1.2.2/edk2-stable202408.01",
-      "tree_id": "71f8c9d93d3017e095bbd1019d1b696dea595c74",
+      "tree_id": "a5aa16c69c24a460066f9c71a3193b8e846e44b4",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -404,12 +404,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "64111648fa8502bc66585bf3e4fded1c87bb7342",
-      "object_id": "76d741090961008fffffaba6c7d819b5ca7569ee",
+      "object_id": "6857649274633fdd51c7e33de2bb0e17dd9ad329",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202411",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202411",
       "ref": "source/unofficial/1.2.2/edk2-stable202411",
-      "tree_id": "369f79e1d5857b6c47b750635fb7084475c17852",
+      "tree_id": "3547c0a97da20aa69f10baa190a90d146b753e56",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -417,12 +417,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "ba4d98c07cb97c2b7d1a99104a9fc58e16dbc080",
-      "object_id": "822d3859d8374177efddc22d644ed4adc7796728",
+      "object_id": "d51648b9e655d51368d063b72cad5fd030ac3116",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202502",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202502",
       "ref": "source/unofficial/1.2.2/edk2-stable202502",
-      "tree_id": "19bdfb155218c24444bff89470e76a3d9bf7c413",
+      "tree_id": "dbf25d986e32de575a51559635e5cde0bddeeb7a",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -430,12 +430,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "64cba26c67d78f11e8bcbf47e70a4fc84a7aae5f",
-      "object_id": "2b0d0413fc31895852d44921e3f5093a548f930b",
+      "object_id": "b2184ac22adae8e05b6c11a659e6fa4201816b44",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202505",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202505",
       "ref": "source/unofficial/1.2.2/edk2-stable202505",
-      "tree_id": "4f11ec4795c295db3397d4da9307c6fb2849508e",
+      "tree_id": "97f7d4e64e689a9aedff661120242b80db6b94f7",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -443,12 +443,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "a90c0f8e9e6ec58c9c05a265e1fad3d409149bc7",
-      "object_id": "2c631c23f5c57e17a18f712ccc0b91448a37850a",
+      "object_id": "3c1dfee32a614c12a8bf3663f8bd757a72c8c4b9",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202508",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202508",
       "ref": "source/unofficial/1.2.2/edk2-stable202508",
-      "tree_id": "9562bf1a6d580e6fa136a71f9409e22b5805efcb",
+      "tree_id": "ae2d3a744444d7a6e2da39dc3729722ce04f2794",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -457,7 +457,7 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "ff0c630bf174dd40ff86c41e867e22ed8df44d0a",
-      "object_id": "f86bd35649300221265176ade6115db3b926c6df",
+      "object_id": "e9f117d5cebb98dd40be39f3a41e2e8e42e56a5b",
       "previous_radxa_source_object_id": "bfe4adafb80a280bd05596cbf536dd44b13ff8da",
       "previous_unofficial_object_id": "b6874f79ea0b8480981c0c2fa255980ec3380be2",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202508",
@@ -465,7 +465,7 @@
       "radxa_source_object_id": "a7e40441dbb49fadf84f85286fe3d431be38b99a",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202508.01",
       "ref": "source/unofficial/1.2.2/edk2-stable202508.01",
-      "tree_id": "5511f89b575a60fc05eddc291162d82e18a20962",
+      "tree_id": "efc845337a0e07a6e90c3acc8e0cab0d4301ba58",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -473,12 +473,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "276e729e03ccf901db9ec05603547b35f68c3533",
-      "object_id": "bbeec26667dab52b2332df430b8a4ea6f0bd6f5d",
+      "object_id": "4719de7f07d287d0b1b9ae71952d38bb3eef9e87",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202511",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202511",
       "ref": "source/unofficial/1.2.2/edk2-stable202511",
-      "tree_id": "c939dff09fe361039939940eb47df1859aedc501",
+      "tree_id": "2428f6157b3f83fb03ef169e3f47dc0c9c4fc30b",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -486,12 +486,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "b052b7428520a4390e78fef3299929b2a30f450c",
-      "object_id": "fab27c690dc690ec479a3b686df6ee8b58564301",
+      "object_id": "1f953415766fac3d54531922719fd36db51ef593",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202602",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202602",
       "ref": "source/unofficial/1.2.2/edk2-stable202602",
-      "tree_id": "d8c9439c8d294f18472a152b9b0474ce33cd232a",
+      "tree_id": "7f9f6bf903e61352ab0ba7c0aa40adc51d3847c3",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -499,12 +499,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "98732c03876f387a398178203af2edf299dc378b",
-      "object_id": "8a41ced604a4859005d3893eb5bcfef22e8acb39",
+      "object_id": "5ba76e675065f9d358ab25673b86d77e7ef33dc1",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202605",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202605",
       "ref": "source/unofficial/1.2.2/edk2-stable202605",
-      "tree_id": "d4f687ff54cc8bc45082a68e26a67d35e0ee79c3",
+      "tree_id": "865e0ce6d63cef83f6449d12a852d8a67b25cc46",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -512,12 +512,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "baf2484e9c7fd99324793089f77d2bd71226ab0e",
-      "object_id": "e7f970c842a9c24c641cf9d0c8acd5aacac5b372",
+      "object_id": "e4188373e448984afda96c063693a9f55e27c0d0",
       "previous_unofficial_ref": "source/unofficial/1.2.1/edk2-stable202608",
       "radxa_release": "1.2.2",
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202608",
       "ref": "source/unofficial/1.2.2/edk2-stable202608",
-      "tree_id": "743977079a0984a2584181646bd1435c3d0f4c02",
+      "tree_id": "e4198df42eec93a76f8768904f9d0a175d5c0b7e",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -526,7 +526,7 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "7cb4f662f2cf5de1a644fcf1212a358e1db66d1e",
-      "object_id": "8100ea4e7fd9178fa561285b45a0909bace77efd",
+      "object_id": "7949ec9fe98c3a96bccaf8394cc4e65c2d08c914",
       "previous_radxa_source_object_id": "e75c14e3423ebed28df2eea4fb2a845829bae603",
       "previous_unofficial_object_id": "b8d8b1ae3e1a48199addb71e359902a350d699c2",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202608",
@@ -535,7 +535,7 @@
       "radxa_source_ref": "source/port/radxa/1.2.2/edk2-stable202611",
       "ref": "source/unofficial/1.2.2/edk2-stable202611",
       "resolution_object_id": "9f17dd80e8645565bb92b59d2b849515beed1af1",
-      "tree_id": "02d11dc062e3c0090651bf8dd575806167dade65",
+      "tree_id": "7042e53a7aff3886a2e40a48f3eb41ea2bf803cc",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -543,12 +543,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "35c2766be5a14058bf1f0d3293d4e2b3374ab0ef",
-      "object_id": "35dc43afe21a22de30f9ee5b09fb7a80456851f3",
+      "object_id": "0850dbcd493137c5b079ec5d32e3fb3783b325e8",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202208",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/vendor/radxa/1.2.3/edk2-stable202208",
       "ref": "source/unofficial/1.2.3/edk2-stable202208",
-      "tree_id": "ea7cfa050ce6cae676153a2758b27f0b81e7d2a2",
+      "tree_id": "0c5d3b6eb925e7afe7cd167cae258691da72216d",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -556,12 +556,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "ed4fecdfa4c510b2abfbe4c9796727a7452324c3",
-      "object_id": "a1f8cf088a09b336b5beb62fee301541d83e9ed1",
+      "object_id": "c81a49eec2a2c7f689f25fdb30766f8b207c5077",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202211",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202211",
       "ref": "source/unofficial/1.2.3/edk2-stable202211",
-      "tree_id": "718658dc31b8b3a24014bad9dd2c0b996f7648ba",
+      "tree_id": "e6e85022f09422dccb8e6ee2d23f22e5b080ba7a",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -569,12 +569,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "b3351094a5dfb235666a7d20dc4f177784d113c2",
-      "object_id": "9a4a440a2aabc3d039913a727572711c6ce04df5",
+      "object_id": "8df38f890f2841780b6366dfa0216267cb314a4a",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202302",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202302",
       "ref": "source/unofficial/1.2.3/edk2-stable202302",
-      "tree_id": "c907fb502e0ccd83885282e4d5b708cf66e75df7",
+      "tree_id": "e39e2ca0b39985da7b09939584155da2edf79347",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -582,12 +582,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "f826a76bc035ec71f5763bb897897bb304775bd7",
-      "object_id": "b4c17e161a4d1525da82adf87dfc918cce5775c0",
+      "object_id": "67a9bdc8e1d6d3da605e6c3eac4355daff9a0a6e",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202305",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202305",
       "ref": "source/unofficial/1.2.3/edk2-stable202305",
-      "tree_id": "5eb5b29da8f8cd1e7d62fa4f27125409a5805f51",
+      "tree_id": "008ae6a4042f44c914c675ff73ee802fcd93017d",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -595,12 +595,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "b012fc998104de643c2d5e713767e990feb22622",
-      "object_id": "2f6d1e3e2018b36d02792a06d03861277d2fe11d",
+      "object_id": "de00e3c00f48476413ff19f84a7569ed4323f17b",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202308",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202308",
       "ref": "source/unofficial/1.2.3/edk2-stable202308",
-      "tree_id": "61ffe5873a7c3ed6005c7bdcab59e3e708b88bb4",
+      "tree_id": "6e1586dcd0bc3db371f91a6916520860733ae3fd",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -608,12 +608,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "17b500b618f95bdbb23dc8927bc8c17b87e7d5b0",
-      "object_id": "7c44dc1e0f24d51570eb1b4ea29002e4960bce11",
+      "object_id": "7aba2e6752a34ab5c53b6f6d949311fdeeff4815",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202311",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202311",
       "ref": "source/unofficial/1.2.3/edk2-stable202311",
-      "tree_id": "7e7f96b398655f33dc0cdb3cdcfff6e1713f2ec4",
+      "tree_id": "15b0896e4a1306de3a210d03e5623de52e11a4d1",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -621,12 +621,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "4e16a1c4f79c5b90442fa7f5887d8659e90db734",
-      "object_id": "76fda13337d0e6f70ab2d0056a9dea6788866e44",
+      "object_id": "2fa2fdcbc65ad3f5fd4de555d66b2970e96bba99",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202402",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202402",
       "ref": "source/unofficial/1.2.3/edk2-stable202402",
-      "tree_id": "a004ac425ff228e92753466ae50b16104b2a8bbc",
+      "tree_id": "92cddf788bab27abb6329a1342d867c831d87716",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -634,12 +634,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "764ef56d158aa97f552e4bc5d48a52c4f233534c",
-      "object_id": "fcc7a0d335c2803c7b9a4a43b3fa830362cab7a8",
+      "object_id": "78495c956d4230033b5b32263bc7b7254aff0f3c",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202405",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202405",
       "ref": "source/unofficial/1.2.3/edk2-stable202405",
-      "tree_id": "c797224bcb11c8522452430eadd0cdd0c03f3b9a",
+      "tree_id": "370a2042c9c5562b962cedbe4977f42633514a1c",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -647,12 +647,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "8436d6d308a7d687c3efa59eacc252f961f81487",
-      "object_id": "9caef5b95b73afbdf894936cb9a811b40b020e17",
+      "object_id": "b6d9f12f39faed8c40f39cf5d0856d130614bb29",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202408",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202408",
       "ref": "source/unofficial/1.2.3/edk2-stable202408",
-      "tree_id": "ea222126a309553285d0d28920e9992194aea6d4",
+      "tree_id": "e421a50a6134cc9d9f6ecce6dcecc2f1f1839b4e",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -660,12 +660,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "0916b42021ede90b84ff830f0bbdbb31c6ec65ee",
-      "object_id": "32eb1b0132295751eec621bed8ea4dada5da2563",
+      "object_id": "e8c7d5423142ef6d8a0ebea8a4b677d02cba8a0c",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202408.01",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202408.01",
       "ref": "source/unofficial/1.2.3/edk2-stable202408.01",
-      "tree_id": "8716034f6baee3e3d9416478fd50770967dd2077",
+      "tree_id": "33d3e3b8aef6498c63ba0786846f332fa18a8128",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -673,12 +673,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "7b48f26da0f142fdb7c9240e9c87d280625f9f61",
-      "object_id": "ca80b9011c57b3b837e802d12ca117075ff05554",
+      "object_id": "4ffbbcaff5831bc30a7e77b49b951bd18183ad9c",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202411",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202411",
       "ref": "source/unofficial/1.2.3/edk2-stable202411",
-      "tree_id": "d8c7e0b13f5c34606d16cfb155016d1d45000781",
+      "tree_id": "ad62fdd04994b4ccb1679db5c87fae9d9ce24448",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -686,12 +686,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "21a7d4b6becc60a5cfa032c9a4c1adf82dac3974",
-      "object_id": "e0b2dcf3d93e4deb1e81b39fe0fe898d9a7d87db",
+      "object_id": "c9b2d75800693976d2538e8e7463a9e49a7b4303",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202502",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202502",
       "ref": "source/unofficial/1.2.3/edk2-stable202502",
-      "tree_id": "629b19cdc1695ddb0555fc59104f1dc30fa8ce7e",
+      "tree_id": "98694112380d59184243c609778eb32b668028a9",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -699,12 +699,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "85f84619d4c52acac751c92233c09e522ddaf8e9",
-      "object_id": "f83346aa1b533c665ad00a74a69d68ace8d4d916",
+      "object_id": "bbb5a423860bddf5ca04828ffdc93921188353ac",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202505",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202505",
       "ref": "source/unofficial/1.2.3/edk2-stable202505",
-      "tree_id": "d6f89bb11e0c7cc04e4865ecaa1af74649564a65",
+      "tree_id": "1523769267530707dff9492996522f8305375978",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -712,12 +712,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "19d276a98217c6348132a8a841171cb1ca15b628",
-      "object_id": "7d5c37eac2fde01832391198009eb2caa4a7b3f7",
+      "object_id": "0873b59c7a220ea2d5335026304ee9216cc250a7",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202508",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202508",
       "ref": "source/unofficial/1.2.3/edk2-stable202508",
-      "tree_id": "440b576998da0303464e5de1c64371349272e310",
+      "tree_id": "9d89ceb0bc04fbc39c538e5c8d2069134f618438",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -726,7 +726,7 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "7067d78a1227a7ccf30f9e90919590730c52d6ed",
-      "object_id": "9d2699124ccc3561fb3ec761d4ab7b845fea85ac",
+      "object_id": "52ef39cfc472bb28e1fda9f260a7306585ec1f99",
       "previous_radxa_source_object_id": "564a12c5ded738eaaec44bcdb87971121640105c",
       "previous_unofficial_object_id": "11e145bf7b0cf73e910f873498412bf0de09112f",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202508",
@@ -734,7 +734,7 @@
       "radxa_source_object_id": "4ecc806a9ff6b1b5e3ff711f3dda78f9bb8147e8",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202508.01",
       "ref": "source/unofficial/1.2.3/edk2-stable202508.01",
-      "tree_id": "a30a9081ce8b4754bd14f339144da281415699a9",
+      "tree_id": "7c384eb91f9a7bcc525b6cf56ffdc51a6f9dee48",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -742,12 +742,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "8f06dbf79c6c7012a08baeed15dcf8949aa20cb7",
-      "object_id": "0b65330c5c04872e552ea6cd853a8c89a02e4b71",
+      "object_id": "df6bb10de4896b16822c19f678f1ab01b1b220e8",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202511",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202511",
       "ref": "source/unofficial/1.2.3/edk2-stable202511",
-      "tree_id": "8194048f0f49ee8d2645aa0b23e593d72d617bd0",
+      "tree_id": "6b67fb9cf58736bbe3d423ebb3f4f6051007d931",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -755,12 +755,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "686a6aec34a662e97923b14dd267fabb5ec132a5",
-      "object_id": "0e0f0c292368357c92746358b18721b0ca71131b",
+      "object_id": "028bcd06052cb810e433a8ebafdb0c3b712dabd2",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202602",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202602",
       "ref": "source/unofficial/1.2.3/edk2-stable202602",
-      "tree_id": "47813c363388de4761628629189fab1415a109c1",
+      "tree_id": "b27a0557221b02f58da502115fa26e7ffdbb8a05",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -768,12 +768,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "f3ca18e08c2442e4680188fc12a57086159bde86",
-      "object_id": "471f5b7d9e5d6acffe1bee70270a2cd65956aa25",
+      "object_id": "64c611f59a51625f521a047903807c71fb79cdfe",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202605",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202605",
       "ref": "source/unofficial/1.2.3/edk2-stable202605",
-      "tree_id": "4d7fcdd1ba725f477e3e7b5abc03d143fff02d7a",
+      "tree_id": "66f282d63e703f627cf8ca9a1d84af10f345d63d",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -781,12 +781,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "6e258485f0f3cd582f6ebe0d0baedc22dfd13006",
-      "object_id": "9c59db3bf76f0a33461646de65f09b2a5b9d7f65",
+      "object_id": "cbfdf00f66411ca57ae0b1c37d731b4373072de1",
       "previous_unofficial_ref": "source/unofficial/1.2.2/edk2-stable202608",
       "radxa_release": "1.2.3",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202608",
       "ref": "source/unofficial/1.2.3/edk2-stable202608",
-      "tree_id": "9af1764fc934d96713a4b5ad2f66f17795479d2b",
+      "tree_id": "1b99241e9cf3a0d76fabed3dd78effa93c7a5f0b",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -795,7 +795,7 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "1bd2e36dd2ebf2123b94cccc127fee633aeaa941",
-      "object_id": "6d4b7292323b9a3b0490fbb643536f78e9c7f27b",
+      "object_id": "e258c5e075ed76fa23438d65ea3d6bdef2dea69b",
       "previous_radxa_source_object_id": "40fca9173712853d13cbaa79a26198fea47918a5",
       "previous_unofficial_object_id": "b0d835ad3afa4e41b7b47526cf6e8ba850d5975c",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202608",
@@ -803,7 +803,7 @@
       "radxa_source_object_id": "fb0c3cdab9ef462e70fc71b33fd6ef23cb803274",
       "radxa_source_ref": "source/port/radxa/1.2.3/edk2-stable202611",
       "ref": "source/unofficial/1.2.3/edk2-stable202611",
-      "tree_id": "cbe8dca06e0a36cfce74f5cd0d98f4bdcda88c07",
+      "tree_id": "69585a4270fd736bba659491798ac98c9fc85e84",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -811,12 +811,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "d61cbe0e5ce2be5e6af81bd8d2457015a43e4e25",
-      "object_id": "8d290b861ef854cd48f24ccb6f629c6ba30342a9",
+      "object_id": "f3e20359760bd8fea0f5e898beb84f8482ed0e8c",
       "previous_unofficial_ref": "source/unofficial/edk2-stable202208",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/vendor/radxa/1.2.4/edk2-stable202208",
       "ref": "source/unofficial/1.2.4/edk2-stable202208",
-      "tree_id": "7f3f7b3889944afa40e5b401dfd7f97300e62070",
+      "tree_id": "16ecfe3a416cf1a781a8fac9d20bf8117e20d500",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -824,12 +824,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "f1c473e71b896dc2152e139517896f2069c8a39b",
-      "object_id": "8d3a3e6937e4f47c19f9cf1a6915d5f7852d492b",
+      "object_id": "48319f096a4252df6df4b3356e5c652e96edf81d",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202211",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202211",
       "ref": "source/unofficial/1.2.4/edk2-stable202211",
-      "tree_id": "df2f42ec945bf2cc465e4cb95427dfd387028e4d",
+      "tree_id": "d65748607de6d362d5eba257b8aab57dcd2a5c64",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -837,12 +837,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "ec6c6a6863850c47d507630070b0c6a2cc0911c4",
-      "object_id": "00bf181c8c76fa84ca9398b43306a5f72b6a086c",
+      "object_id": "659d4f810680947dc7e5a6cfb2fcdcec78f92f11",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202302",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202302",
       "ref": "source/unofficial/1.2.4/edk2-stable202302",
-      "tree_id": "a6896a1952113c799eede2178ab014d5fb103ae2",
+      "tree_id": "69110bebbb4b239e3ded1c5891bb4ef8697e1dd7",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -850,12 +850,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "4755ecd0ba6e6cade12d18a67efc319e6052affa",
-      "object_id": "a85ecd9acf4bfe0a09ebd90573bb7e12c9e29978",
+      "object_id": "575bbf5faf6f9f6c056d69823db9b6f2be6a9611",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202305",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202305",
       "ref": "source/unofficial/1.2.4/edk2-stable202305",
-      "tree_id": "7f11e6a672f20205dbf016ce27828044de21255b",
+      "tree_id": "714693b56af23d8bce25be6c9326805ea25a7e6c",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -863,12 +863,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "f6a5d9e0b78e0e54dcb8b96c5302dad4fbcc3478",
-      "object_id": "db7500883a17355a2ee733cf37aedc1eb134deb0",
+      "object_id": "94228bd2ffbfed64342bb9906cff886b9b79899f",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202308",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202308",
       "ref": "source/unofficial/1.2.4/edk2-stable202308",
-      "tree_id": "9fb829611d62a2f1ec5668b0dafae23f30a4bf26",
+      "tree_id": "d3388718c0852faf2eebd74cc100cae2874b0501",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -876,12 +876,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "1cec4f7016f784b558680c50be7d05cd11ca93de",
-      "object_id": "0cd9c2a8938b4355f5aabeb5bb56932da57e65fd",
+      "object_id": "9b3736e37ff717cb5b25599ef2e366f19c61a917",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202311",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202311",
       "ref": "source/unofficial/1.2.4/edk2-stable202311",
-      "tree_id": "a999e22300ba1d34c5629746de4f6eb62991dde7",
+      "tree_id": "68d8a86062169d26d7208202b326d3b4734ae719",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -889,12 +889,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "e95e9a02211a0ac94cd9bb4da930b486cc3513f5",
-      "object_id": "5d739055d3948e76058126742cfc3370a0d992d5",
+      "object_id": "fb4d88bad4cac149b5cc6290ed6d581d0f914725",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202402",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202402",
       "ref": "source/unofficial/1.2.4/edk2-stable202402",
-      "tree_id": "9a63ce3a663999bfac94d285a2959ce37eeadd24",
+      "tree_id": "7a6beea44f627d14002810d9662fc88f3c92cd32",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -902,12 +902,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "f45c3bc251de6d84dd2119fae86711088a616a8d",
-      "object_id": "e4f9e1717094407812124872ead680b6b6cd86e4",
+      "object_id": "04c2694193abc370cbad8f0faa58a90ce13bef52",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202405",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202405",
       "ref": "source/unofficial/1.2.4/edk2-stable202405",
-      "tree_id": "96237101d06aae6ffac66141e73c05157512c881",
+      "tree_id": "050fe79432c365e037a05236502cd46215c460dc",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -915,12 +915,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "82ea6da02c109c166f140bdba7804e1379329d58",
-      "object_id": "e853fd8b5b27256cfcdd2a46f6c139fbfbe73c48",
+      "object_id": "332f6439e50beeb92468ed8dbab6bbcecaa68734",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202408",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202408",
       "ref": "source/unofficial/1.2.4/edk2-stable202408",
-      "tree_id": "642eb90b0be4bb6da5790c1c726e8cf0d112b9ce",
+      "tree_id": "adeaf617a499cc965385e49d06af8c88b7fe7772",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -928,12 +928,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "7d431bc792e9dd4fade6001151bd94a1b78729bc",
-      "object_id": "9c824bae449568eb947d9dfce3813c2e3775f056",
+      "object_id": "75cb5bdc8c1de72b1c695668b61aebf318104887",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202408.01",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202408.01",
       "ref": "source/unofficial/1.2.4/edk2-stable202408.01",
-      "tree_id": "3208dcf4b482ddc9a75da086055dce3968039153",
+      "tree_id": "066a764d23b7d4a2441c105f7200775cebb56278",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -941,12 +941,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "b96257a0ca533eaf7f536c52f1f6ba1403e6ac52",
-      "object_id": "ead3c6bc41c810e39f89e95ed5253d08b5069b43",
+      "object_id": "fa55176808f57b5c7697f26685ff09d579ba56b4",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202411",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202411",
       "ref": "source/unofficial/1.2.4/edk2-stable202411",
-      "tree_id": "0e040bf8e93b87fa4bb0b4455863956fd780cf6d",
+      "tree_id": "4d54cedeceb126bcde1f4f3166ead9a08914063f",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -954,12 +954,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "b1a46e746316ac00d42a383317c508a8f3d33e3e",
-      "object_id": "79a19994f3de8823fe57a9f5d4dd984e0949b2fa",
+      "object_id": "ac19fd8257dfd1efcc1380603396448962ffd14a",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202502",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202502",
       "ref": "source/unofficial/1.2.4/edk2-stable202502",
-      "tree_id": "8a371b6448333e0ac8f1dc285a8574ba2b3047d5",
+      "tree_id": "aa6b39634c39191107263585339092e21a4f256c",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -967,12 +967,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "5c9a1a4876004faf35dc4890d5fc5c25bd2da419",
-      "object_id": "5f72dbb01a0016bd8baa21d048ea0d587cf8f2f7",
+      "object_id": "d7bb4799353c169432bb5ec39249b5d66c67f44c",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202505",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202505",
       "ref": "source/unofficial/1.2.4/edk2-stable202505",
-      "tree_id": "ccff12e67802d6329af49c4f024a37a5ac677c1d",
+      "tree_id": "cc17a0c1dc0d433232bae4acf5d3ba0edd6edd90",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -980,12 +980,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "cafa183a9c7993813c627c8be44338296f90d90a",
-      "object_id": "ef9e5b8007db767a636eaf3941113db9a18bfbe7",
+      "object_id": "d912c491de4dd07f437fe4a0e575669a243ffa4f",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202508",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202508",
       "ref": "source/unofficial/1.2.4/edk2-stable202508",
-      "tree_id": "b07cf502d49cc30573588827fa158d3ffa1d1a54",
+      "tree_id": "44048539fe15ca091b61a752fb84413332d6c9c7",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -994,7 +994,7 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "10ad9a1ed02ae905f37542ea463c2da92b133f46",
-      "object_id": "2e507b1b025ac60791d9c890c1eb3f4897089e09",
+      "object_id": "eb483404a79864e1e5ae25ab7e8a4ea90afbb388",
       "previous_radxa_source_object_id": "3c1dd9e5678e073c99695d2b89c973396199ccb5",
       "previous_unofficial_object_id": "321bcccde5caea2e782352f08f4a8f4367246d39",
       "previous_unofficial_ref": "source/unofficial/1.2.4/edk2-stable202508",
@@ -1002,7 +1002,7 @@
       "radxa_source_object_id": "c2d7109743051ed21985317a4d51726e3ecdd728",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202508.01",
       "ref": "source/unofficial/1.2.4/edk2-stable202508.01",
-      "tree_id": "7196aee45d82b46493a64ad2457150c4a42923e1",
+      "tree_id": "406f93bcad042aea046a9d555dd47d5ab6fa19b2",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1010,12 +1010,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "5c56a81076f1840be62efee3cc3e055683f9a3b7",
-      "object_id": "3506ac7eecd688b1e191f467c12fc82e98802dd5",
+      "object_id": "bb9bab88b6cb2ce0f916772a794fca8dfe8f609f",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202511",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202511",
       "ref": "source/unofficial/1.2.4/edk2-stable202511",
-      "tree_id": "7c077909d2b38c78d03010c8a6a0d39db8170052",
+      "tree_id": "c1bc2c7fb1c73ed0ae6aaaab3543ac3d4098ba73",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1023,12 +1023,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "083f725bd2f1d358d4a972b5c8722f4aa4b97140",
-      "object_id": "36b337ee00e64e389dd86e53d98091e721121b03",
+      "object_id": "c22fc45cf7cc3eab5844fd7cd1320fd2bca23348",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202602",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202602",
       "ref": "source/unofficial/1.2.4/edk2-stable202602",
-      "tree_id": "c5731d83f5e55efba5e7b74d69e42c820b1345a8",
+      "tree_id": "19ae0ad838dda062ff759de1e360490fe70cd58e",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1036,12 +1036,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "afff8f8d7efb96d7ac460b6ac3f0712d25721a85",
-      "object_id": "cdbc5b042495b499e79254c49ae206cba1bfdae1",
+      "object_id": "8edb52ef669b47c0ca72d5a5197c6948663af8f3",
       "previous_unofficial_ref": "source/unofficial/1.2.3/edk2-stable202605",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202605",
       "ref": "source/unofficial/1.2.4/edk2-stable202605",
-      "tree_id": "687bcb565a8458e5e4a88628d2c53d65aa57a066",
+      "tree_id": "914ec78e90456df241c240470cd1c12dd8012f8c",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1049,12 +1049,12 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "f8d4292943d4edd69c1395cb4192bd27c6cfb273",
-      "object_id": "a1046ac8395d4403c86750a19232270a21a7d25b",
+      "object_id": "e0f5ba7b4ff21c2bd145a21da7a777bac5ab32d6",
       "previous_unofficial_ref": "source/unofficial/1.2/current",
       "radxa_release": "1.2.4",
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202608",
       "ref": "source/unofficial/1.2.4/edk2-stable202608",
-      "tree_id": "dfebece076d15a133ae10e57d1fe2b5fe21098f8",
+      "tree_id": "be052c398b01630e978c5d61726c02c32451fe1d",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1063,7 +1063,7 @@
       "immutable": true,
       "line": "1.2",
       "maintenance_base_object_id": "4b74b0d23dae9f53bb461bc0162b3bbe64c11524",
-      "object_id": "34e53b00726dd08720ea55fe119aa81e76979bb6",
+      "object_id": "b1fe667487fdf4f1e7723fe172a9f3a0b1e7f6e0",
       "previous_radxa_source_object_id": "5033ebfe4e38bb163098ffe2fbd14526bc48bf12",
       "previous_unofficial_object_id": "1c430b1553db49008870a01b9eaece5d2c5b3543",
       "previous_unofficial_ref": "source/unofficial/1.2.4/edk2-stable202608",
@@ -1072,7 +1072,7 @@
       "radxa_source_ref": "source/port/radxa/1.2.4/edk2-stable202611",
       "ref": "source/unofficial/1.2.4/edk2-stable202611",
       "resolution_object_id": "84f32d44ef15411eb39be6e254fff0ce992c32ba",
-      "tree_id": "15cabb5f00ac4fe830dfd93c7a1fc7189a2ae2b3",
+      "tree_id": "527567c5dc398aa1ee141e8eb72095953dd65d7f",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1088,12 +1088,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "53b4837290624a828456f31891e631a7dfc6a5e0",
-      "object_id": "6e42e76fb5cad2aecbc7b9c6a7e2cabe9849f957",
+      "object_id": "fced2f12595e2ed3cbc9600ae7b6247b5b9dd699",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202208",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/vendor/radxa/1.3.0/edk2-stable202208",
       "ref": "source/unofficial/1.3.0/edk2-stable202208",
-      "tree_id": "5a114326aae10443a3c1d6c3eb0479ce6cdc5e63",
+      "tree_id": "807fc99a2ad91fe19adc99a3ef0665392f7e4f5e",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1101,12 +1101,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "81ab91fff7f2851d11a3e5de4927b5a36b8e7789",
-      "object_id": "11be11b9877d130f4e7aeacba769101483e0d30f",
+      "object_id": "8550c3610e1d026dc91032e7f386ed899f3d4477",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202208",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202211",
       "ref": "source/unofficial/1.3.0/edk2-stable202211",
-      "tree_id": "a8596d4e81e742abb50ea6593107a188884cdce8",
+      "tree_id": "920c8a7de24f5cacbe97342520b6eb7ec1a62769",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1114,12 +1114,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "c6db68c699f50924c318e8ef3bf63f5498ac7093",
-      "object_id": "3db954bb3f2804ea671d4901d5fbbc5ae4f53c6f",
+      "object_id": "1a8911dbc96af8d920f96709de6ad0c5a15250d6",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202211",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202302",
       "ref": "source/unofficial/1.3.0/edk2-stable202302",
-      "tree_id": "230a29ec3d4bc69244e630c819ba72ff32b211e8",
+      "tree_id": "c84958b6c060b17fbc802224ee7447fa941b7442",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1127,12 +1127,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "2748e346d4fe3d1e296461585cc9533c7ded9250",
-      "object_id": "d19827446ac601c7ff05accaf0147dc1a9f886da",
+      "object_id": "b7860fc8daaf85788f692bf8f53e2a272e4dd5bb",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202302",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202305",
       "ref": "source/unofficial/1.3.0/edk2-stable202305",
-      "tree_id": "e53f810b073f7a05e35e4725d2cffdff6b58e4d3",
+      "tree_id": "cbd86e20bd36344235db9c9e6041261a21aec6ae",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1140,12 +1140,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "11b6570123a4aa35b5e7f3982dfd24d7f14b23b4",
-      "object_id": "fd3418af99c7883038ab4217ef2a4f1c5df5b02a",
+      "object_id": "b0eb06ac3908590e0d1fc009171860334a977f05",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202305",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202308",
       "ref": "source/unofficial/1.3.0/edk2-stable202308",
-      "tree_id": "9a715fc90fe12f44a5a3ccc0198af8154b7be7c0",
+      "tree_id": "46a00c3a087f2afae9c5af87f31c7d69aced8c00",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1153,12 +1153,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "a62ecbb6eb3201ea8aa4514e4ac9fe60aa0c6f33",
-      "object_id": "d10e5848e0806eff53ed5c0e783e71af4a614f41",
+      "object_id": "4682deea42a37096b801dcc5789df4ec65f76ec4",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202308",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202311",
       "ref": "source/unofficial/1.3.0/edk2-stable202311",
-      "tree_id": "6a1d25eda6b960fe1faf0f2c7a5f50cc9be6ef54",
+      "tree_id": "3f2054a0286fb30554d322d4985686dbe9be9649",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1166,12 +1166,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "28cb6026bd3e200c75d18f51a245d8139c39d435",
-      "object_id": "3fc1fc48074080f91e0b7fed2f81ca45c62c20c3",
+      "object_id": "af1abeb05a7013cb057c56c0efb318eb0cead2f3",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202311",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202402",
       "ref": "source/unofficial/1.3.0/edk2-stable202402",
-      "tree_id": "4a389c55c6aca24b107f5cbc24cb8b840ed83b25",
+      "tree_id": "7675c94d6e37217eea44d4c7758340fe46b78387",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1179,12 +1179,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "94c76f793fe6d911a0231e6c09e8a4e7485e6e8d",
-      "object_id": "c4a620220c95e3aef0dae956c4f1e4e8c26e33ab",
+      "object_id": "df9e1f86889ed1a010f73e0921e3ddb68c88620e",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202402",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202405",
       "ref": "source/unofficial/1.3.0/edk2-stable202405",
-      "tree_id": "37ce604c2fec7f7d79d7f773806de93a1c22c954",
+      "tree_id": "34e4517d0cea7421048745cf3bf244e27e2ea1ab",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1192,12 +1192,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "ec66923552b00969ff07cecdd234d732033cd43d",
-      "object_id": "899746509ff881b22912609b38227e25731e73c7",
+      "object_id": "59ba10559429115491c86c11ab8276ef5d5fcc26",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202405",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202408",
       "ref": "source/unofficial/1.3.0/edk2-stable202408",
-      "tree_id": "9d252bb900219c059686231c2c960f04dc133314",
+      "tree_id": "916021e13d08597701eeb1649bb4df0f2c7d03ca",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1205,12 +1205,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "22bde730197a521bac1086833a90d20b2209a5cf",
-      "object_id": "d11bce38bdd65d6a1e2e31b0fe97755915673792",
+      "object_id": "cf3b5c0aab351a6d36061c61fb528f203e1fb6e8",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202408",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202408.01",
       "ref": "source/unofficial/1.3.0/edk2-stable202408.01",
-      "tree_id": "8397790e7ae4162ccbfaad7b7506282ce11d278d",
+      "tree_id": "607e5b190227bc581df78a89346f5d2bdd0c6360",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1218,12 +1218,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "4e01a6ab4ab3ca67dbf2c4442e0e216b29e7c232",
-      "object_id": "88857dd6a7aef639af8cdcc9657fc4664287762a",
+      "object_id": "223314da8c305f2f2e64686f0ff78ec4bd41f728",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202408.01",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202411",
       "ref": "source/unofficial/1.3.0/edk2-stable202411",
-      "tree_id": "3520fbd8a6c6652810856f51253ccc9fac60b93a",
+      "tree_id": "4fe43761857d9de9f4cd6808bb0b0a472be4f54f",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1231,12 +1231,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "35d1bb4f2ddec750286f34d11ead9f158b43b98f",
-      "object_id": "76771c1d10fa5ca74138d0b7b5036870e051184f",
+      "object_id": "8c04b083ec89705ad477c65323bea2787ef31815",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202411",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202502",
       "ref": "source/unofficial/1.3.0/edk2-stable202502",
-      "tree_id": "13a69e57528a092c6957888400ebe452ba198b83",
+      "tree_id": "15644d86152036dfd8f80e74eebbc5a4d5f8da3a",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1244,12 +1244,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "13286cdfe98e6fce890f501fbd93797fa4b36763",
-      "object_id": "59081ba1c0202b69e03b543d2b24afce7a715af1",
+      "object_id": "3e22c2e32afea688bba61c7eff44440dce733a7e",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202502",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202505",
       "ref": "source/unofficial/1.3.0/edk2-stable202505",
-      "tree_id": "66b60fa24aef53fc9d1d8a64398420825a3adafd",
+      "tree_id": "5128bb806f66d54800346aefd48dbc9573bd7062",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1257,12 +1257,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "55542f8588e2f72ec24ce8053300c3438736342a",
-      "object_id": "f7dd678aea265a57842c69197ece9c68e97ed3ce",
+      "object_id": "1d575a4bab1fdf98080098a5848612317dfd0111",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202505",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202508",
       "ref": "source/unofficial/1.3.0/edk2-stable202508",
-      "tree_id": "6a74a7f778a3b3549e720ca54b930a99db0f4871",
+      "tree_id": "3418e8a295be9ddec7771e2e28135b46e1c710df",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1271,7 +1271,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "6c9117644a916532a5b3735403a41d2c30040e5e",
-      "object_id": "2a2cffd85c4e717901a3fd54c191f6064ecdcb88",
+      "object_id": "eb89e6f2d2743c68e079019364678aa16ccf5825",
       "previous_radxa_source_object_id": "8e23af1855a290ac3deceeb596563541ca5921f3",
       "previous_unofficial_object_id": "542209904fad9271347b448c261338820c1a1113",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202508",
@@ -1279,7 +1279,7 @@
       "radxa_source_object_id": "5614328139022bc9e6e9ea5e9abb2d4d0bc5e266",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202508.01",
       "ref": "source/unofficial/1.3.0/edk2-stable202508.01",
-      "tree_id": "30913bf0c3b9c0666803362bf9c3c9e0e3f7cec0",
+      "tree_id": "d341434eb120c01c2ad914a0463cf3a02d62d603",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1287,12 +1287,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "6ba68f63668b763314d58c9eef37d1f3d03a2859",
-      "object_id": "d1faaee1381b2687db4710335c24d3f2065738f7",
+      "object_id": "a1f2118832767981762b61994f6f29bceb1a4cb2",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202508",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202511",
       "ref": "source/unofficial/1.3.0/edk2-stable202511",
-      "tree_id": "78726f89722378acaa7a60d1cc1df7756712961b",
+      "tree_id": "37e07a060831db91beda0549a10cb4a7c33092af",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1300,12 +1300,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "0619e5618d88dcce01e5e74a2cb97e49b6d74d0e",
-      "object_id": "d58e64912d49eb3aecc7a388cde1908f257ca10c",
+      "object_id": "46b8132368e539f07067bb45a1c88d7f6229864b",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202511",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202602",
       "ref": "source/unofficial/1.3.0/edk2-stable202602",
-      "tree_id": "e5bc9e55d6ee436393e2c9367bd0b8cabfc0f849",
+      "tree_id": "a40bfd128223638cd5564c90069cb81a1749406b",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1313,12 +1313,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "62e7fe6540c3c174491caee259b04e870eef1c01",
-      "object_id": "e51e10dde5ce119307d44be5d47f4d1aff959d16",
+      "object_id": "3e904e48b3ad3363b429d48afb1355f4e38934bb",
       "previous_unofficial_ref": "source/unofficial/1.2.4/edk2-stable202605",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202605",
       "ref": "source/unofficial/1.3.0/edk2-stable202605",
-      "tree_id": "f23205aeacd6aa6a527edc5a87331b05de49336d",
+      "tree_id": "1947135ce655e81cf32e726333e46effa0f98b7f",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1326,12 +1326,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "958228d7249085a0bb6d19caee55f269b79d867c",
-      "object_id": "7a58960c73f1f2595e08d568a906b94823ede29b",
+      "object_id": "cb4988537b8e304007730bb3c39e9e1c40c1902a",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202608",
       "radxa_release": "1.3.0",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202608",
       "ref": "source/unofficial/1.3.0/edk2-stable202608",
-      "tree_id": "42773bdbb3e987ae1e3d7e188ab158caba91e4df",
+      "tree_id": "b8450edff408a704d621898d7889d74d253833c0",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1340,7 +1340,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "8331df2813883f3ac710ab9fcc4508630f488816",
-      "object_id": "b9e2877122e0d053e8441a2562bf9c1431bb0663",
+      "object_id": "80cc0301dde1eda90e01c7d0b0703d59a2939bf1",
       "previous_radxa_source_object_id": "2f085466f19fdd9759d552bbec293eb960910fc9",
       "previous_unofficial_object_id": "b95aa2b3d7a911c86322603e3e335910177703fa",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202608",
@@ -1348,7 +1348,7 @@
       "radxa_source_object_id": "051327f3c2cf439ca06ac4bf3986c875d9c9ddef",
       "radxa_source_ref": "source/port/radxa/1.3.0/edk2-stable202611",
       "ref": "source/unofficial/1.3.0/edk2-stable202611",
-      "tree_id": "c2954a4a2fe3f1cb86096ae00e209f9877f20abc",
+      "tree_id": "19cc0e9b48969f5b9dd107decf56a0938863c2ca",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1356,12 +1356,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "2edf28979e7369ccdefa18a22b9698411d6f1161",
-      "object_id": "ab44fa3709a812284be3803ad69d0262870b92bf",
+      "object_id": "58cd7e4d0bfd2a392189e74661e2d07d81fd4916",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202608",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/vendor/radxa/1.3.1/edk2-stable202208",
       "ref": "source/unofficial/1.3.1/edk2-stable202208",
-      "tree_id": "169570e2c3d517d3e2efb8e0279e7ca8340246e6",
+      "tree_id": "1fea1c749d2788e6f85baf79b7cca7f3dcfdf8ee",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1369,12 +1369,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "b65b504b3dd8ee01b15c5d7b5012667b2e5b19dd",
-      "object_id": "44226e4f7796ef891299094beee179d67cb18294",
+      "object_id": "3cf207322ff18cc9f6cb12c9901cb42c165c67cc",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202208",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202211",
       "ref": "source/unofficial/1.3.1/edk2-stable202211",
-      "tree_id": "0554712afdd6526adfbd819ed331f90bc82c5384",
+      "tree_id": "fa6f2185d08463a3000d555c723aab38591d8b97",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1382,12 +1382,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "3dc9402a7bd042c843cdbf0c4e99e73b6871f88e",
-      "object_id": "c5f3d23c4b5eb822352517b14f856e72e1bacf57",
+      "object_id": "86ffb5c359259f4637fb3cd93c616ed5ce8f660d",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202211",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202302",
       "ref": "source/unofficial/1.3.1/edk2-stable202302",
-      "tree_id": "d5e70a91fa748be7a7414af7682fda4c02af54bd",
+      "tree_id": "3ca09991b8c76b0759301e1c3e2e46ff31e89bd3",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1395,12 +1395,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "750929f5916507d7d982f02c4e6aa2d8979ebac6",
-      "object_id": "de0759f53dae2e4effe5b42d237a95643b345759",
+      "object_id": "8025980101021aa4dfbe8c3a512f4d2ef53fed9a",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202302",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202305",
       "ref": "source/unofficial/1.3.1/edk2-stable202305",
-      "tree_id": "62932a8ce94e6a780592d882f0afd6adf5d0b19f",
+      "tree_id": "347048c6ef19417c7642d26c5c36cdb022e50329",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1408,12 +1408,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "e3814ed04a41a9a68bfd12b05accded7c31e30e9",
-      "object_id": "9423aaa3a3fe84f0da7c9b2cdb625baecf61dce8",
+      "object_id": "7c0ec2f480a772a7716684a122ad9a5b3807cb2a",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202305",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202308",
       "ref": "source/unofficial/1.3.1/edk2-stable202308",
-      "tree_id": "597344b82488233863177bd78b491f6806c77d7a",
+      "tree_id": "a86218acefbd8c4969f0c7797a2342487e9dd987",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1421,12 +1421,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "168c86d262d322b68b363a6c1961e41734009013",
-      "object_id": "791ebc09e12ace8cd7201781f1d5a46db6e8617e",
+      "object_id": "ad20b57504322a72aaeb19d40276c32065ce4e64",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202308",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202311",
       "ref": "source/unofficial/1.3.1/edk2-stable202311",
-      "tree_id": "fe6e3bc27c5755ad7bfc44e06be041b17b28455a",
+      "tree_id": "bc1118f969c53c78d202174269412710656ae5e6",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1434,12 +1434,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "1867a37e3c2435e2204355a994e60890acd3895c",
-      "object_id": "feadfe1acaa6f378bbba53f7161d649caea2398d",
+      "object_id": "aeef476cd7c9c588d4ffd62dc9584f3ac4a6b5d2",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202311",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202402",
       "ref": "source/unofficial/1.3.1/edk2-stable202402",
-      "tree_id": "e6e2d3de3ec25ce9693fd211469b5814a6435fad",
+      "tree_id": "8af61287a838547ddf1769fc6275b68693b6b005",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1447,12 +1447,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "4e83606dd0ca64646fcc5eb11283e9d0b650448a",
-      "object_id": "8131b1e69ccefd0b342b5da65a6284a1472e11ee",
+      "object_id": "dd428287cc412e0cb031254286827d277bb76580",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202402",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202405",
       "ref": "source/unofficial/1.3.1/edk2-stable202405",
-      "tree_id": "bb9c4167d3978b032ef0d0d2da8234fb7e6ec0d1",
+      "tree_id": "cedfb443c2554953ebe24110f00db10a50a32727",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1460,12 +1460,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "1086658a11e35ae4672a205c24b55433e95cab92",
-      "object_id": "5b1ad5ad4001a2021be61431b0601aa65ab59062",
+      "object_id": "61685c5165f76f286c871e81c3a9fad59db6369f",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202405",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202408",
       "ref": "source/unofficial/1.3.1/edk2-stable202408",
-      "tree_id": "cfb0013ea62c75d35f217d45f46251945e8b6e34",
+      "tree_id": "190df5ef51e3a094ca147b7e81ebaaed383b7c81",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1473,12 +1473,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "f26c04d0ef20726f9a885c740a4852d04ea74516",
-      "object_id": "738b628ae61011b045d6a5572437b1c99e39961c",
+      "object_id": "96bb399063cdde11ae63d117e5ba221f81071e2c",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202408",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202408.01",
       "ref": "source/unofficial/1.3.1/edk2-stable202408.01",
-      "tree_id": "ac2ea7253584ba2cb9d687903c8163d09db5c708",
+      "tree_id": "e658ceb098a0e15cca0e58a9f3558c200ecf0ca1",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1486,12 +1486,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "a4f7f2ab12fcbf92e5cffbb52e3068f920b88540",
-      "object_id": "44cf2a0861d483cfce0904273edd2df01bbe820c",
+      "object_id": "b6a80c10394c8859290bd443596ef6ebb1d3a63e",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202408.01",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202411",
       "ref": "source/unofficial/1.3.1/edk2-stable202411",
-      "tree_id": "b7f56b2ac0d06cec63ea9f2b7fe639c644ea06bd",
+      "tree_id": "5def44a653f51323bb40bb1d08a99263d3f06016",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1499,12 +1499,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "6b9f949912d9af13d84a48003d4dce740db9a200",
-      "object_id": "573cfd7a66c2eea81093b0fb06c6d48f3e1b469d",
+      "object_id": "23f9ac60f20fc16cc2eb978aa85629153ae32565",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202411",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202502",
       "ref": "source/unofficial/1.3.1/edk2-stable202502",
-      "tree_id": "18892d9d99a656a963d69d26502cefcc32c3f23f",
+      "tree_id": "edee1f2d0e015b91379f6ae65f9d7fc4ca4d9d26",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1512,12 +1512,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "88f6e1a07a8c02c57a4c73a528a0d5207f4dca11",
-      "object_id": "8d739b842fbdff0b4e4f5208c635573649278a9e",
+      "object_id": "58dfe4a557ee2cbf1890bff837477dec6d2e78cf",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202502",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202505",
       "ref": "source/unofficial/1.3.1/edk2-stable202505",
-      "tree_id": "b93b22541c88fda57d02b9f20f42a721109a9229",
+      "tree_id": "776618cf68538854ed5ca7868dc341470ec51fe2",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1525,12 +1525,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "0c33eb4b37396aa86b71e9a033fcd90516651931",
-      "object_id": "aebfcdcc45c2f9f24c2344d082dcaad25e831761",
+      "object_id": "b9bd49b6edbdeeda16d903ad6cf1be2be1102280",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202505",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202508",
       "ref": "source/unofficial/1.3.1/edk2-stable202508",
-      "tree_id": "f3c116b3cda21abfba2d42a93b575136a782856a",
+      "tree_id": "0795ec06859c322d6f1c936393dd30cedc028a49",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1539,7 +1539,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "48671c653ddb100055277a6204e23291954a1082",
-      "object_id": "82cbca2b0dd976c5ac79cbfd6f41d4a6b246d9be",
+      "object_id": "0273e30400e197db73cae2ec662377cb3d3cf007",
       "previous_radxa_source_object_id": "d6312061eee0fda893148ef62e3b5b4f27fb58ec",
       "previous_unofficial_object_id": "caf30e0d4a5da593e75d69d1adc49412938cc817",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202508",
@@ -1547,7 +1547,7 @@
       "radxa_source_object_id": "edfd9457e2a0a4887039887b4a5af54afa92dab0",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202508.01",
       "ref": "source/unofficial/1.3.1/edk2-stable202508.01",
-      "tree_id": "5ec204ae4a6604942edaced2de7a7a848852245f",
+      "tree_id": "2210a5418536647bf990987592774e9c1479fb2e",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1555,12 +1555,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "fb4a5ed2cdaa0b10cd9c380fb004a9d4fae714ba",
-      "object_id": "1b5c317b1e3ce0b802506df8bd6a6a684ede9fbf",
+      "object_id": "093d57c39bf6bb71f5787eed3ddcf96777f7161a",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202508",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202511",
       "ref": "source/unofficial/1.3.1/edk2-stable202511",
-      "tree_id": "18aafb964df33ab44b281792dc260c4e0006539d",
+      "tree_id": "ed6bc633cf0403e9d2d67c19a0a8218ff097a837",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1568,12 +1568,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "69410d6a00d0b72206eddccb020c5af2a2aa9d8c",
-      "object_id": "c862b3f2cf51779c901c96d62a7327b648a42510",
+      "object_id": "0bc0853b1e93344020bfc312988078bca0bd9fba",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202511",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202602",
       "ref": "source/unofficial/1.3.1/edk2-stable202602",
-      "tree_id": "43e3244cb6db547ca311c92a729170f769643755",
+      "tree_id": "cd0ead4ac50839b0f59ddc4b1aa41689d8efba43",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1581,12 +1581,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "5eda68df04a5e9f1a8759e689b0bdd89f6284245",
-      "object_id": "fae44d89f1b3ab1ad5792eb5eda7e206419673dd",
+      "object_id": "0b413f129c3b7acd1978695a8497b02f0ffcc5c0",
       "previous_unofficial_ref": "source/unofficial/1.3.0/edk2-stable202605",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202605",
       "ref": "source/unofficial/1.3.1/edk2-stable202605",
-      "tree_id": "17377fbedb82c25403d2969a89ff780281fba4aa",
+      "tree_id": "0d548f1a1a7c1134a74ea062e3fa0ba8cfba75e2",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1594,12 +1594,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "6c113d258eb4b31ac137de843d63d899f2780ca7",
-      "object_id": "0001c3dd869a05da9b6cf868d4df227232a100aa",
+      "object_id": "b073ae95d8c9c0874d5fabe45d15568ced8bdc88",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202605",
       "radxa_release": "1.3.1",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202608",
       "ref": "source/unofficial/1.3.1/edk2-stable202608",
-      "tree_id": "9ba734646070650ff9359877fc4b184d35c1be63",
+      "tree_id": "f8704b9a32fd4f182ddd1773d105226f78d88408",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1608,7 +1608,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "cb759cd74a181d17c082396a2d8801fce28e1877",
-      "object_id": "e08aed2e283459aa028736be73907ae41506728e",
+      "object_id": "01fec1a90d1346d917f9ae942175937dcd860003",
       "previous_radxa_source_object_id": "9b1007a548239f4d9f65ad12cb1ecde7cb2c8780",
       "previous_unofficial_object_id": "0d8a7b0020b3c52113974f32fe7a7e377e7dced3",
       "previous_unofficial_ref": "source/unofficial/history/1.3.1/edk2-stable202608",
@@ -1616,7 +1616,7 @@
       "radxa_source_object_id": "f20721951071fec403202b6959fba7ac11d8b697",
       "radxa_source_ref": "source/port/radxa/1.3.1/edk2-stable202611",
       "ref": "source/unofficial/1.3.1/edk2-stable202611",
-      "tree_id": "e59f2d72d871f05e59cdcb0dbfd8d5504dda4514",
+      "tree_id": "48441f292e808e20d135bc55c04458b2e0781bf2",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1624,12 +1624,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "4548d2024e38359c7b8fee15df4300f04b0319fc",
-      "object_id": "b4fbea6efb1b0bb96e7e0eafa35074858f1767da",
+      "object_id": "87789e929810a46835b36c1207dd707abef45549",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202208",
       "radxa_release": "1.3.2",
       "radxa_source_ref": "source/vendor/radxa/1.3.2/edk2-stable202208",
       "ref": "source/unofficial/1.3.2/edk2-stable202208",
-      "tree_id": "cb01dea307f0e1412dea4b105a21403833324310",
+      "tree_id": "8102875cfe7fa0f402497da45e390e71d3f44e17",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1637,14 +1637,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "228dd1ebe54ac8896b26dc5eb40cacd13929db1e",
-      "object_id": "0e35b12494215782428a92d5b8fbb089aba2f03f",
+      "object_id": "f0a43d28c20ec25fc646aeb3ff57e37374aa8641",
       "previous_radxa_source_object_id": "638c33eb98c358aab0c025bb1b06a359027e5ff2",
       "previous_unofficial_object_id": "01f7fc650bd31a7996b9cef4d5d13fc31254a62b",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202208",
       "radxa_release": "1.3.2",
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202211",
       "ref": "source/unofficial/1.3.2/edk2-stable202211",
-      "tree_id": "3b483228f4e9c136370c3fcab6683ba7a6e66363",
+      "tree_id": "9732db0710f0b0ec40cdbe6f1af53c43c43e6758",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1652,14 +1652,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "55c0a85c0b3253dbffc1c6ac5ffd1ad25c5ea5e1",
-      "object_id": "b8cca9c7d09d5f91c1a49282269013967ba01324",
+      "object_id": "4ec31710c1cf64bf4247076fe2de524f045b5029",
       "previous_radxa_source_object_id": "d59cc7757a9717dbf4fecd7bbee71cf62e4a048e",
       "previous_unofficial_object_id": "228dd1ebe54ac8896b26dc5eb40cacd13929db1e",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202211",
       "radxa_release": "1.3.2",
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202302",
       "ref": "source/unofficial/1.3.2/edk2-stable202302",
-      "tree_id": "b8101036dc3cd6cc3a0d318b57aed5d86a1ae1f4",
+      "tree_id": "6b9f767d7e665c1b55f355c2068547f267692dd2",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1667,14 +1667,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "4e874bc7e098cd22847427575315049e95b734d4",
-      "object_id": "81195cd0d2f54394fb1247378dc7299489fc724c",
+      "object_id": "6a883e1f37c04f83b17499ed614ccb16a6e9b9ee",
       "previous_radxa_source_object_id": "c1f149bbc511a8b1d736449fb2163045e2f4bfa6",
       "previous_unofficial_object_id": "55c0a85c0b3253dbffc1c6ac5ffd1ad25c5ea5e1",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202302",
       "radxa_release": "1.3.2",
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202305",
       "ref": "source/unofficial/1.3.2/edk2-stable202305",
-      "tree_id": "964989c6b9ad2aea74744329e1a586df34407d42",
+      "tree_id": "2ef85fd26fd10d959f9e390e806be787917045f5",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1682,14 +1682,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "3641ad6410f03a8bd0b6b0e0ebed729f2c0006ab",
-      "object_id": "d2ec6b94628710d3ed931158059b7dc1db73fbc9",
+      "object_id": "e6b48a218466f4010b26dd096a21793854934c40",
       "previous_radxa_source_object_id": "a23fdb4d8bce10394fdd5381a373fbadcdb06d85",
       "previous_unofficial_object_id": "4e874bc7e098cd22847427575315049e95b734d4",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202305",
       "radxa_release": "1.3.2",
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202308",
       "ref": "source/unofficial/1.3.2/edk2-stable202308",
-      "tree_id": "3489881a2d252bfbbcfec81590404315328bb5cb",
+      "tree_id": "3388d27468d55d41fcbdbd9b07a22edcc6a7e3ef",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1697,14 +1697,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "610e001bb1d1c7664bdf45b906908e01c4f81075",
-      "object_id": "1a064df2217831ce1a52e4d971a9bc79deb8c615",
+      "object_id": "96e803f764f3675715fe421956e05264ca24e7af",
       "previous_radxa_source_object_id": "cf0ff51ba8c382730665ab2092bb4d06cd068ab8",
       "previous_unofficial_object_id": "3641ad6410f03a8bd0b6b0e0ebed729f2c0006ab",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202308",
       "radxa_release": "1.3.2",
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202311",
       "ref": "source/unofficial/1.3.2/edk2-stable202311",
-      "tree_id": "e2c73f45aa157ad208f10f8a64df4fdf35bd5860",
+      "tree_id": "2137a2ac562106829b4dd0572a8ffb1a781f36a0",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1712,7 +1712,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "5001bffa80b8647b30845b25a1f594a223fcf19e",
-      "object_id": "5cc335149d5245bfd547cf8ec5fafa4ff1131a9a",
+      "object_id": "1232587246c0e462fa86f91d0c37bc9c251afc7b",
       "previous_radxa_source_object_id": "7d96e08435d6aba504979cb16cd0e349ee049ea3",
       "previous_unofficial_object_id": "610e001bb1d1c7664bdf45b906908e01c4f81075",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202311",
@@ -1720,7 +1720,7 @@
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202402",
       "ref": "source/unofficial/1.3.2/edk2-stable202402",
       "resolution_object_id": "68b9e1a5703a4b6e61bf481bfa12ec7a9d022c2a",
-      "tree_id": "4f2530ecf45374f73a05b06bd46c78f683afe669",
+      "tree_id": "83da1987d6b0e47b0ab548bcf5a7fb7906035509",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1728,7 +1728,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "977eaa69c34e3219f8d56673db8916472622855b",
-      "object_id": "49a60e1a2730eca59e110e3ebb5fb181d1199828",
+      "object_id": "fbefbe1e62bb10c44a21a6a84e3112a4e70dac75",
       "previous_radxa_source_object_id": "4234954e8cca1b96b56ef44ca79c76e4b17470a1",
       "previous_unofficial_object_id": "5001bffa80b8647b30845b25a1f594a223fcf19e",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202402",
@@ -1736,7 +1736,7 @@
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202405",
       "ref": "source/unofficial/1.3.2/edk2-stable202405",
       "resolution_object_id": "1a1fbd781b1f2d6cd66ad0799604a8abd38c5728",
-      "tree_id": "c3e476937ce078ecc10ae8bc4db5101b416335fc",
+      "tree_id": "fda94b275321e6c83b0fb98fe73861cbffffc7d9",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1744,7 +1744,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "54ea0347afecf689aeac82f999cea01f36f8ebf5",
-      "object_id": "fce9d98265d8c0efdd232041226a1c107f9c4d04",
+      "object_id": "b9bfe50364afaaeec643bfc75e2ec1383d89e77d",
       "previous_radxa_source_object_id": "8f79089836c8a996e21439fc7a37f1d12fc0cdef",
       "previous_unofficial_object_id": "977eaa69c34e3219f8d56673db8916472622855b",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202405",
@@ -1752,7 +1752,7 @@
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202408",
       "ref": "source/unofficial/1.3.2/edk2-stable202408",
       "resolution_object_id": "774d89837bb4a993b2d257ce1f9b6109a9e019d7",
-      "tree_id": "286a70f0146bca72ea8040cdf6c94e06a92bcfe3",
+      "tree_id": "aa3694865eb018c551ae7139e1a84cac22e79815",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1760,14 +1760,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "a52dc70b6c3c2fb05dcd1b4b8cd108fcc6fe3419",
-      "object_id": "2e8c15eb92b8026582ce9af2433a46360d89ed3a",
+      "object_id": "a456732b197ba789b5d6ca6ad39e7942df4894f6",
       "previous_radxa_source_object_id": "2279efc67f2fb6056c164b067a149baaae0eab28",
       "previous_unofficial_object_id": "54ea0347afecf689aeac82f999cea01f36f8ebf5",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202408",
       "radxa_release": "1.3.2",
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202408.01",
       "ref": "source/unofficial/1.3.2/edk2-stable202408.01",
-      "tree_id": "c5d1ed3bec60136140388bec9e92973329a954f1",
+      "tree_id": "b99b02ddaccde280faf06901afebb48f0f365f61",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1775,7 +1775,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "54ba9dfbb7bd7dcb3120c149811c4050fde8d1b0",
-      "object_id": "f66372bb6f0dc4baf2eadcdb449d7a3af8ec2171",
+      "object_id": "d71eb118edb3ea06b16ec75da65a390d9babf3d0",
       "previous_radxa_source_object_id": "ef63931374c4262d66a1c6e4a19fd92287a35f4a",
       "previous_unofficial_object_id": "a52dc70b6c3c2fb05dcd1b4b8cd108fcc6fe3419",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202408.01",
@@ -1783,7 +1783,7 @@
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202411",
       "ref": "source/unofficial/1.3.2/edk2-stable202411",
       "resolution_object_id": "97d66497a0b5af4d69e163e9b6d9dec93f29bb38",
-      "tree_id": "e55c0bfd543632c6969b9a9703dc9ac9f3e1a530",
+      "tree_id": "bbe0036c3268d30e4b023ce625df81c1aa7c9eaa",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1791,7 +1791,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "076d9cf9fac9665fbc7e9048ac1c7bc753145ac0",
-      "object_id": "abde3cb9615212c9fdf795b619ecf48343302ea3",
+      "object_id": "00b35f083b876826dc3c96ae2ce02a79398550c4",
       "previous_radxa_source_object_id": "50da1bce6550b0309e2687068a79ae1e1eac0ee0",
       "previous_unofficial_object_id": "54ba9dfbb7bd7dcb3120c149811c4050fde8d1b0",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202411",
@@ -1799,7 +1799,7 @@
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202502",
       "ref": "source/unofficial/1.3.2/edk2-stable202502",
       "resolution_object_id": "59396c972bac66eda27f3ba3247dbb4bd89d0b54",
-      "tree_id": "c7f88096e17b3038f42370a4349d21b9843ca945",
+      "tree_id": "593c8a3ee9085b8c4a9ac3a728dd957fb7b01d08",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1807,14 +1807,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "dce2ae43bc23d04d6989e2aeb73489a9375fa445",
-      "object_id": "2cc262ff9286b9b48c12e2e088911b35a69a9004",
+      "object_id": "86991c1441bd5d8ef058802196f397ac2d5a197d",
       "previous_radxa_source_object_id": "46f3a451514f7f63cd339d768800f8251d1dff5d",
       "previous_unofficial_object_id": "076d9cf9fac9665fbc7e9048ac1c7bc753145ac0",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202502",
       "radxa_release": "1.3.2",
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202505",
       "ref": "source/unofficial/1.3.2/edk2-stable202505",
-      "tree_id": "02577da0bbe5a401387f5d96fe7fa777fcad5918",
+      "tree_id": "81e231380b976c6c6f09b4b72d9bd7241a380336",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1822,14 +1822,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "fe68a5765abbf70bf04b1a4300c693fc7b8ef944",
-      "object_id": "47448252daec49ee8ce2b991347e3ff7d8a50a19",
+      "object_id": "caff353ca245d11db7c9ffac63f4482eb9b91cc2",
       "previous_radxa_source_object_id": "72695fd3cd7228ce06a7cf4a22fc902b4cd90196",
       "previous_unofficial_object_id": "dce2ae43bc23d04d6989e2aeb73489a9375fa445",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202505",
       "radxa_release": "1.3.2",
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202508",
       "ref": "source/unofficial/1.3.2/edk2-stable202508",
-      "tree_id": "fb88dd5db9f6675feb1f3b6b781c09ba1f8d7254",
+      "tree_id": "fa1c24a16489c3d8027d4b04d4d2a34b1301493b",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1838,7 +1838,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "398903d4c4d0088f686d9ebbae89821cd1f017ab",
-      "object_id": "3c05aadd4a38e603ec53c4396b23d540873af6d0",
+      "object_id": "2ad46eae61bf942fb0870c8c6f7d923e955f2595",
       "previous_radxa_source_object_id": "0e308e72e22ee5625d7d03db66e2358c8c5611fd",
       "previous_unofficial_object_id": "fe68a5765abbf70bf04b1a4300c693fc7b8ef944",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202508",
@@ -1846,7 +1846,7 @@
       "radxa_source_object_id": "ec2e4fe7cd7b1a504cd7969fea00df6af856d6ef",
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202508.01",
       "ref": "source/unofficial/1.3.2/edk2-stable202508.01",
-      "tree_id": "3ded212602488f227eda44f9d05ac9fcc575d60f",
+      "tree_id": "e00f8532baad625e1f132fedbc1525cb0ac1dfb9",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1854,7 +1854,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "69152793d0a7d45d8175f219e82647237e1f90b8",
-      "object_id": "06064d8a7ccac59c8a59e29c7bedfa060f577bcd",
+      "object_id": "390d779e092a4b7b6b627d0b29e1ea774a3e7852",
       "previous_radxa_source_object_id": "ec2e4fe7cd7b1a504cd7969fea00df6af856d6ef",
       "previous_unofficial_object_id": "398903d4c4d0088f686d9ebbae89821cd1f017ab",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202508.01",
@@ -1862,7 +1862,7 @@
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202511",
       "ref": "source/unofficial/1.3.2/edk2-stable202511",
       "resolution_object_id": "48bb5a727535287880b1ab2326ca3034bf0dcf70",
-      "tree_id": "38904526321808a91e636545e0b9da8cb80ae85a",
+      "tree_id": "44b6112913ea69c6f689e35b05f9b3c139814ada",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1870,14 +1870,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "3972ad7422e64443f741a222e671198282529954",
-      "object_id": "c31b31a8908417eb19e95084f9cbe83041100a1f",
+      "object_id": "0de6419d5e1bccd5bd7cd0bad004beb573f83572",
       "previous_radxa_source_object_id": "0f9d41e345da67e890c382ed838fa4d2a0a364c9",
       "previous_unofficial_object_id": "69152793d0a7d45d8175f219e82647237e1f90b8",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202511",
       "radxa_release": "1.3.2",
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202602",
       "ref": "source/unofficial/1.3.2/edk2-stable202602",
-      "tree_id": "dba59505575dd40f818171673594a9de92148efe",
+      "tree_id": "52f66ec2dd57324c1b26c0e27e28d3230647f705",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1885,14 +1885,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "4e33c2a12e13c88069d7e75475a85cb3ff3af493",
-      "object_id": "101f8db36b19e73c9673022f828232d6dd52612e",
+      "object_id": "58a39d7007a2c39c0b4538a3a4feddafb955130e",
       "previous_radxa_source_object_id": "4c57d26e6464ce287fcdd5beabeb5e328f41c65c",
       "previous_unofficial_object_id": "3972ad7422e64443f741a222e671198282529954",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202602",
       "radxa_release": "1.3.2",
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202605",
       "ref": "source/unofficial/1.3.2/edk2-stable202605",
-      "tree_id": "a9f7e0c1ba1539a73f6b9c13ff3ec6f250210abb",
+      "tree_id": "b39cc262168ff5494a66feb619da6fabd2a661a0",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1900,12 +1900,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "e950b35bbe09abe1112a3751f602ef5656e86811",
-      "object_id": "756dd47a4cb0edc72d42b3d6fd097b1402e12b10",
+      "object_id": "500d5017704a31670404e46e296f68f6b62b1d63",
       "previous_unofficial_ref": "source/unofficial/1.3.1/edk2-stable202608",
       "radxa_release": "1.3.2",
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202608",
       "ref": "source/unofficial/1.3.2/edk2-stable202608",
-      "tree_id": "0b7bdaeaed5a0a5ee369b3cbdf08a3879bb6eb95",
+      "tree_id": "a660eb487da3288a3e22196297b4550168b6e1de",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1914,7 +1914,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "d378df0441147dbeb72f919c523b9a9d74e0d1bd",
-      "object_id": "676d38b3540e38181b4e8df652779b945da4584c",
+      "object_id": "731e5c8ddf7383ebcca18b7917f39d8f748892e0",
       "previous_radxa_source_object_id": "5e45c07a9fac2f4f489b6faf1648ff95ac9f781e",
       "previous_unofficial_object_id": "5186b185f40d8b7b21e8b4079fc988d1d137e41d",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202608",
@@ -1922,7 +1922,7 @@
       "radxa_source_object_id": "e66a237e29c72dbcb33b592b1c89b250394d6ec3",
       "radxa_source_ref": "source/port/radxa/1.3.2/edk2-stable202611",
       "ref": "source/unofficial/1.3.2/edk2-stable202611",
-      "tree_id": "edf0c56c8605dca19a650e1d841d8c5eacd45df0",
+      "tree_id": "0ecc64303633aa9c1009d7383039f6fbb5da527c",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1930,12 +1930,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "7223a294dad449fd4b4e280224e22a8e04e8389d",
-      "object_id": "c02dd0abcd527c179662a404749dd65001d33e2e",
+      "object_id": "b843ba04410ba12718e64d59b4bd2f1d3463fd2b",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202208",
       "radxa_release": "1.3.3",
       "radxa_source_ref": "source/vendor/radxa/1.3.3/edk2-stable202208",
       "ref": "source/unofficial/1.3.3/edk2-stable202208",
-      "tree_id": "adcec14635364903787653aa06ee2c06dca0f65e",
+      "tree_id": "c2da7f3050198786fa063f14bbe202ad31d958e8",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1943,14 +1943,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "4907d392041a58669aafa69a1f300da2111f856d",
-      "object_id": "11a11b9734a5a3cd3174df4109eef7bf3c645560",
+      "object_id": "e0fc88c31bf57dfed686a52ada3edcfcefc23891",
       "previous_radxa_source_object_id": "df2db60fc66f163c6be16299e6d0cfe7cda6c463",
       "previous_unofficial_object_id": "5fc1bd160ccc16f4d586b87801d288ba15b76503",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202208",
       "radxa_release": "1.3.3",
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202211",
       "ref": "source/unofficial/1.3.3/edk2-stable202211",
-      "tree_id": "780d2e2bc382c9f4b7d444aede97c754e1c07018",
+      "tree_id": "68314a793de0a85a36ad75f3b0df2868f12bd654",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1958,14 +1958,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "4e357dd9df97ebf495af27925ec680c5cbeeb048",
-      "object_id": "7293743f6d28d7bf2e36d9b9f2c455af77e86d27",
+      "object_id": "d37f75f4b492f89e1270b35116d325052a3c6242",
       "previous_radxa_source_object_id": "0e182569eb51c19ea57c867aac0e92adc1358daf",
       "previous_unofficial_object_id": "4907d392041a58669aafa69a1f300da2111f856d",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202211",
       "radxa_release": "1.3.3",
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202302",
       "ref": "source/unofficial/1.3.3/edk2-stable202302",
-      "tree_id": "704f217898d0b2b205c46eeb7cc70865bd269ed5",
+      "tree_id": "e76f81c48e0fd20793bbbcd41955e1a943b08905",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1973,14 +1973,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "ef5979e77f1a778efcb225ce65d1832866cbc6f2",
-      "object_id": "e2376924b346c4b4ea3d524470bdf88936324240",
+      "object_id": "289c64e97f7bb1b844bbf588886b911bbf576c87",
       "previous_radxa_source_object_id": "d5d13ee55ad5e3e56b29b6b835cbf9e713419c69",
       "previous_unofficial_object_id": "4e357dd9df97ebf495af27925ec680c5cbeeb048",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202302",
       "radxa_release": "1.3.3",
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202305",
       "ref": "source/unofficial/1.3.3/edk2-stable202305",
-      "tree_id": "252d7c6d54b44c3c76d954d673460155cfad0eea",
+      "tree_id": "b997701f59e3e2033d458b3d80dcbee681038f65",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -1988,14 +1988,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "117f65376b656db83f8e41244e80dec7145c1c88",
-      "object_id": "675eb5ab12e7783fd86c5ba00d592f889aacfb51",
+      "object_id": "0f47e8909fbb2a883cc7aaa1fac8a89f5c1cd1eb",
       "previous_radxa_source_object_id": "eda09e0a21c9745e8e20a31c3b69834e3636fcf5",
       "previous_unofficial_object_id": "ef5979e77f1a778efcb225ce65d1832866cbc6f2",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202305",
       "radxa_release": "1.3.3",
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202308",
       "ref": "source/unofficial/1.3.3/edk2-stable202308",
-      "tree_id": "894ba718bd95c7e2535a4985c293e753151b269a",
+      "tree_id": "90cf66661622f51eece0b1dcb0e92001e5d9711a",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2003,14 +2003,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "5c7584b6e34059a704cfe03037dbee74ad1e79ba",
-      "object_id": "a1f3f774f04c92e56eb40e3146b91cf2d50f2759",
+      "object_id": "35a8314e474c3d4dfb44076b274008983d895538",
       "previous_radxa_source_object_id": "e3717704b2d212914cfc9bc3d3f07ac160cfd536",
       "previous_unofficial_object_id": "117f65376b656db83f8e41244e80dec7145c1c88",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202308",
       "radxa_release": "1.3.3",
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202311",
       "ref": "source/unofficial/1.3.3/edk2-stable202311",
-      "tree_id": "8e2a870fb4618174f3913b210778ae17d3f77101",
+      "tree_id": "eae9d7f3c19d2c6f77a03ee3227cdfca53203ea3",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2018,7 +2018,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "e36c70ceedab3d9f5455f46f1c763efb90051db1",
-      "object_id": "ffcd414d91918518558e27f0c9e5a6a12e44fdfa",
+      "object_id": "e777202063a1267c02f23902b7636756a23fed1d",
       "previous_radxa_source_object_id": "f9d59a2969cdb00514c91826099732e21a1b2d46",
       "previous_unofficial_object_id": "5c7584b6e34059a704cfe03037dbee74ad1e79ba",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202311",
@@ -2026,7 +2026,7 @@
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202402",
       "ref": "source/unofficial/1.3.3/edk2-stable202402",
       "resolution_object_id": "8634f5fe24fcc255188b1abd81a06186a0c5a619",
-      "tree_id": "bc16fa535f1a9507e19cc1a9f0de5b785f4c2da0",
+      "tree_id": "c8631b4242f713d959474337b277a27b2731d080",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2034,7 +2034,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "0ef1468688ff79150eb1d3fd36be60c1a60bece6",
-      "object_id": "614823f1b654bd293285c291088a7ec689194e8d",
+      "object_id": "c8cb40e66bacb21a00cb9ab1ea614340587556c8",
       "previous_radxa_source_object_id": "d66561d0b30ecc182c5494eb8e0e480a823afd1e",
       "previous_unofficial_object_id": "e36c70ceedab3d9f5455f46f1c763efb90051db1",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202402",
@@ -2042,7 +2042,7 @@
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202405",
       "ref": "source/unofficial/1.3.3/edk2-stable202405",
       "resolution_object_id": "c6e5ad07b9c20b4667c82de735551edbf3dda293",
-      "tree_id": "a3f49a2e79d79ad1fc3e286b22a3c5f1276b816c",
+      "tree_id": "be7e5c7cbe8d7f12b5ae3ecccbed808f94919fdc",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2050,7 +2050,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "778ff0d676ec56d053687c937ff739c3e8ff56c7",
-      "object_id": "b86e7796242c944604856ed0c7d48600c0102748",
+      "object_id": "4c82b39f3f6a2876b2fb0e2b0780fc3d6e7aa44f",
       "previous_radxa_source_object_id": "bd479f3cffa8cfe05018b3374bea99b1962ce91f",
       "previous_unofficial_object_id": "0ef1468688ff79150eb1d3fd36be60c1a60bece6",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202405",
@@ -2058,7 +2058,7 @@
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202408",
       "ref": "source/unofficial/1.3.3/edk2-stable202408",
       "resolution_object_id": "3a4a3674b958fdd9d10bf6fe5b00c7d98627b8fe",
-      "tree_id": "d18705ddd2a572c2f128fdab688bd8e0eb3b1623",
+      "tree_id": "65d4c5939df991bc01d353e92b1af99d41a7b1fe",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2066,14 +2066,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "b7f0c547b10b2fe92beb7948a0e3154ea4807812",
-      "object_id": "b6ec19859c1a25d01ec2394c0fe72d253f38bb65",
+      "object_id": "efbb0e981836b7e83faafbd0b15f042e474d2cd9",
       "previous_radxa_source_object_id": "1cc6f7fd2ae56ca84049071a37026cf090d3eba3",
       "previous_unofficial_object_id": "778ff0d676ec56d053687c937ff739c3e8ff56c7",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202408",
       "radxa_release": "1.3.3",
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202408.01",
       "ref": "source/unofficial/1.3.3/edk2-stable202408.01",
-      "tree_id": "d5dd186c600ce73349f1b0805b9f2606e5ad13f8",
+      "tree_id": "1b3731a452b7e1fa42aefa8cd78257199ca7e06a",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2081,7 +2081,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "18cd1daf347f18e11b05b36c65d64c0c5342a310",
-      "object_id": "a8b39f40edca1e3eace01b64336e2390c65bca9c",
+      "object_id": "4076b2882323845e384423ee66af1f49ddfd78c7",
       "previous_radxa_source_object_id": "f63c15be84596913ce3fd41715d40878b656b6bf",
       "previous_unofficial_object_id": "b7f0c547b10b2fe92beb7948a0e3154ea4807812",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202408.01",
@@ -2089,7 +2089,7 @@
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202411",
       "ref": "source/unofficial/1.3.3/edk2-stable202411",
       "resolution_object_id": "d1396741b9b3a44440f0d08187d0682780f0e140",
-      "tree_id": "363307c7e3c272d8408cbfb55e3a57a50436caba",
+      "tree_id": "c5c8d673c00415a964be81135cb8cf010bb9aa91",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2097,7 +2097,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "379a754c30adc23372a6ea0baa7c2d51dd1782f2",
-      "object_id": "89340a52be8d437861cc67ab23cafe20f824e7d2",
+      "object_id": "25f6ce7d5232ee350db75e9656efd7892406cc51",
       "previous_radxa_source_object_id": "13dce225b3b029e174dc492f1966acaddbebdf22",
       "previous_unofficial_object_id": "18cd1daf347f18e11b05b36c65d64c0c5342a310",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202411",
@@ -2105,7 +2105,7 @@
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202502",
       "ref": "source/unofficial/1.3.3/edk2-stable202502",
       "resolution_object_id": "c5434a35c776a9b9121fe21a3202a8949d40d830",
-      "tree_id": "1d689f37c9003e478943725d3b6ad93190a9a15f",
+      "tree_id": "e25a9bb4362be8bc2c02db4a68d8b72ea5f17cb6",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2113,14 +2113,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "ed17b3fdbb946881a1da5a1285e84759cb60711b",
-      "object_id": "8768e78905154fbcc0bd4a4fe0ad35d02e50a346",
+      "object_id": "43cdde63e5695c75781d56b1a8ce56bad72160cf",
       "previous_radxa_source_object_id": "ef5febbc3360dadc17f81079d1bb053591e8de31",
       "previous_unofficial_object_id": "379a754c30adc23372a6ea0baa7c2d51dd1782f2",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202502",
       "radxa_release": "1.3.3",
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202505",
       "ref": "source/unofficial/1.3.3/edk2-stable202505",
-      "tree_id": "c0f29a6f282d83edf0702007f2dd5bc79235c985",
+      "tree_id": "6b85422bfbc05b58bcf4817c172102e524775359",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2128,14 +2128,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "a593675ff4fd91fbf3348173fc997cb3254919ac",
-      "object_id": "46f510595babb55bbb06b238ef5db84b91e65875",
+      "object_id": "90decd61b728330c4cd61d0b7e37447a8fbea5fe",
       "previous_radxa_source_object_id": "269c4921a65d6ac3c9c977b22d1640d882d532d7",
       "previous_unofficial_object_id": "ed17b3fdbb946881a1da5a1285e84759cb60711b",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202505",
       "radxa_release": "1.3.3",
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202508",
       "ref": "source/unofficial/1.3.3/edk2-stable202508",
-      "tree_id": "f274ff755e9badac4bc145624ea0fb7eb6973a32",
+      "tree_id": "ebdd5db1dc0404aceca8e048a5672999e13f609d",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2144,7 +2144,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "f7e2983fa16dd32425d1ea01a3a72c25b60aa183",
-      "object_id": "17f4ee6f50f877bdbdf28a13e7c37a321dae825e",
+      "object_id": "aa6639815d376f026dfdbc6cab973f3514cdbb8c",
       "previous_radxa_source_object_id": "1a15e60f5a92dee24749be626df348b5f2a3d1dd",
       "previous_unofficial_object_id": "a593675ff4fd91fbf3348173fc997cb3254919ac",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202508",
@@ -2152,7 +2152,7 @@
       "radxa_source_object_id": "0185b086e4aa8bbd4c972525f577cd3873e639cf",
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202508.01",
       "ref": "source/unofficial/1.3.3/edk2-stable202508.01",
-      "tree_id": "73d441e8ec0c602352a1bb5019daf75eddfd2e45",
+      "tree_id": "5c510454416b1f23a1bf8d41b91b2a04092266cf",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2160,7 +2160,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "a73310f52799c4458ac75cb9c1a12c6d81d6fc80",
-      "object_id": "d6dcffcdacc3e7b4180c21b8696c950e22cd53bb",
+      "object_id": "12a6f7696ee3b54a2066bb4621bce98cce173d92",
       "previous_radxa_source_object_id": "0185b086e4aa8bbd4c972525f577cd3873e639cf",
       "previous_unofficial_object_id": "f7e2983fa16dd32425d1ea01a3a72c25b60aa183",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202508.01",
@@ -2168,7 +2168,7 @@
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202511",
       "ref": "source/unofficial/1.3.3/edk2-stable202511",
       "resolution_object_id": "14a724132f8c28bcbe25b5fe9f69dd33e651e57f",
-      "tree_id": "1ef0143a3dc664fab568d5f88427d37b4421ce95",
+      "tree_id": "5849c8b906bce668d617a23c0fd523e3f8dfa4c8",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2176,14 +2176,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "4e5bbd2fb3373c1e989c31f6a5e0c58fcd69d517",
-      "object_id": "b8498edf815b8ec4e90383c3436a53f8f81f68ac",
+      "object_id": "6e701f5cc36cfd5730d75af1647b0be195350ab5",
       "previous_radxa_source_object_id": "04c9cec806f10dae8f60f5e971749223752e8282",
       "previous_unofficial_object_id": "a73310f52799c4458ac75cb9c1a12c6d81d6fc80",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202511",
       "radxa_release": "1.3.3",
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202602",
       "ref": "source/unofficial/1.3.3/edk2-stable202602",
-      "tree_id": "208592bdb78cd232c2a0a75017474934e9b66ad8",
+      "tree_id": "a16eab2e064d3efed7844304ff63acc31d3039d4",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2191,14 +2191,14 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "84d4a5cf7d8064eeb7706c4249cb2ad8e03c99a0",
-      "object_id": "5cde4cda50198d26b7aff14e40dd616091c45127",
+      "object_id": "24f208e1d9b718108d333d4d7a126b1dfefc18ae",
       "previous_radxa_source_object_id": "73513f25ceedbc2a404a37c7fca1b5bac85416d3",
       "previous_unofficial_object_id": "4e5bbd2fb3373c1e989c31f6a5e0c58fcd69d517",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202602",
       "radxa_release": "1.3.3",
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202605",
       "ref": "source/unofficial/1.3.3/edk2-stable202605",
-      "tree_id": "892f8dfaef8a72fdee1bbba91aff9848a8954eb3",
+      "tree_id": "1a49b60de5f2dd9b444553b7a79d836262d6e616",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2206,12 +2206,12 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "72d2ea99e38c41bfef9c4a2d6c8c4224a84c1234",
-      "object_id": "aec60d74bea7e2ea7ecff2a5073270916ce68c4f",
+      "object_id": "7a71dce27f92de08f06869e78e21058a171e155e",
       "previous_unofficial_ref": "source/unofficial/1.3.2/edk2-stable202608",
       "radxa_release": "1.3.3",
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202608",
       "ref": "source/unofficial/1.3.3/edk2-stable202608",
-      "tree_id": "459ede3449cc23228603f2fbc071392719627daf",
+      "tree_id": "de9f72492af0cbefedfa6e45609e6a5b6ad917cf",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2220,7 +2220,7 @@
       "immutable": true,
       "line": "1.3",
       "maintenance_base_object_id": "feaab0c9899009a64dbe7c23cab0a2bb6a1b1851",
-      "object_id": "64267480beab8b1eef1758ea7d149b5311ad04ea",
+      "object_id": "7fc66181cc7d7e19a7ac604a7c89c130fd2c17bb",
       "previous_radxa_source_object_id": "3c7c139b1fc1709598e1b6cc4360758a41129cc8",
       "previous_unofficial_object_id": "72d2ea99e38c41bfef9c4a2d6c8c4224a84c1234",
       "previous_unofficial_ref": "source/unofficial/1.3.3/edk2-stable202608",
@@ -2228,7 +2228,7 @@
       "radxa_source_object_id": "b37b35b5043025b9aabae3dbbcc78fb7798b1a00",
       "radxa_source_ref": "source/port/radxa/1.3.3/edk2-stable202611",
       "ref": "source/unofficial/1.3.3/edk2-stable202611",
-      "tree_id": "ea1839b4369f813beba8fda68c0897200c87771c",
+      "tree_id": "bb5a16ed801c8e4f447c9287921f33185b6baee5",
       "type": "unofficial-release-checkpoint"
     },
     {
@@ -2236,10 +2236,10 @@
       "edk2_base": "edk2-stable202611",
       "immutable": false,
       "line": "1.3",
-      "object_id": "64267480beab8b1eef1758ea7d149b5311ad04ea",
+      "object_id": "7fc66181cc7d7e19a7ac604a7c89c130fd2c17bb",
       "radxa_release": "1.3.3",
       "ref": "source/unofficial/1.3/current",
-      "tree_id": "ea1839b4369f813beba8fda68c0897200c87771c",
+      "tree_id": "bb5a16ed801c8e4f447c9287921f33185b6baee5",
       "type": "unofficial-line-tip"
     },
     {
