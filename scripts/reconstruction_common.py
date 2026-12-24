@@ -1230,7 +1230,10 @@ def unofficial_component_steps(repo: Path, source_ref: str | None = None) -> lis
     """Select independently maintained component trees for custom targets."""
     from stmm_integration import selected, FEATURE_REF, native_rules, secure_world_profile
     feature = bool(source_ref and selected(repo, source_ref))
-    if source_ref and not feature and b"tee-unofficial" not in show_file(repo, source_ref, "src/Makefile", check=False):
+    recipe = show_file(repo, source_ref, "src/Makefile", check=False) if source_ref else b""
+    standalone = b"ORION_TFA_SOURCE :=" in recipe
+    legacy = bool(source_ref and not feature and b"tee-unofficial" not in recipe)
+    if legacy and not standalone:
         return []
     records = [row for row in ref_manifest_records(repo, "refs-cix.json")
                if row.get("type") == "unofficial-component" and row.get("ref") != FEATURE_REF
@@ -1238,7 +1241,16 @@ def unofficial_component_steps(repo: Path, source_ref: str | None = None) -> lis
     profile = secure_world_profile(repo, source_ref, records) if source_ref else []
     if profile:
         return [{"component": {"path": row["render_path"], "ref": row["ref"]}} for row in profile]
-    return [
+    # Keep the independent path distinct from older bundled CIX profiles.
+    extra = []
+    if standalone:
+        tfa = [r for r in records if r.get("component") == "tf-a" and r.get("secure_world_profile") == "202611"]
+        if len(tfa) != 1:
+            raise ReconstructionError("missing or ambiguous maintained TF-A component")
+        extra = [{"component": {"path": "src/cix-v1.2/tf-a-only", "ref": tfa[0]["ref"]}}]
+    if legacy:
+        return extra
+    return extra + [
         {"component": {"path": record["render_path"], "ref": record["ref"]}}
         for record in records
         if not record.get("secure_world_profile")

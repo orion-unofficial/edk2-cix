@@ -80,8 +80,9 @@ that write, rename or delete capsule files cannot use this read-only path.
 
 | Variable | Default and effect |
 | --- | --- |
-| `CIX_RELEASE` | Empty retains the selected vendor trusted firmware. `1.2` (also `v1.2`) selects the pinned CIX BL1 package and source-built TF-A BL31 and OP-TEE. `unofficial` selects the maintained TF-A and OP-TEE components. |
-| `ENABLE_TF_A_FIXES` | Off. Enables the curated TF-A fixes when building the trusted components from source. |
+| `TF_A` | `auto` follows `CIX_RELEASE`, using the vendor package by default. With an empty `CIX_RELEASE`, custom builds can select `vendor` explicitly or `unofficial` for experimental [independent TF-A](firmware-chain-validation.md#independent-tf-a). The latter requires a full image. |
+| `CIX_RELEASE` | Empty uses vendor early boot and allows independent TF-A selection. `1.2` (also `v1.2`) selects the pinned CIX BL1 package and source-built TF-A BL31 and OP-TEE. `unofficial` selects the maintained TF-A and OP-TEE components. |
+| `ENABLE_TF_A_FIXES` | Off. On supported source builds, true suppresses the fuse-query notice. The maintained CPU, DSU, GIC, EL3, AMU and suspend-mailbox corrections apply in both settings. This flag does not select a component or enable resume tracing. |
 | `STMM` | Vendor is the default. Unofficial requires `CIX_RELEASE=unofficial` and an admitted custom O6 RELEASE configuration. It selects the separate shared EDK2 202611 StandaloneMM on the maintained path. |
 | `STMM_SERVICES` | Vendor services by default. Source services require `STMM=unofficial` on the maintained shared O6 RELEASE configuration. |
 | `SFH` | Vendor by default. Source sensor fusion hub is experimental, full SPI only, on custom O6 RELEASE for Radxa 1.2.4 or 1.3.3 with EDK2 202611 and `CIX_RELEASE=`. |

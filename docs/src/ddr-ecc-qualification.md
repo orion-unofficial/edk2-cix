@@ -2,7 +2,7 @@
 
 ## Full-image selection
 
-On a maintained custom target leave `CIX_RELEASE` empty. `ENABLE_INLINE_ECC=auto`
+On a maintained custom target leave `CIX_RELEASE` empty and use `TF_A=auto` or `vendor`. `ENABLE_INLINE_ECC=auto`
 keeps the original configuration. Set `false` for a disabled control or `true`
 for an experimental vendor-SE request. Both selections require the complete
 8 MiB image, including rollback. The `+inline_ecc_false` and `+inline_ecc_true`

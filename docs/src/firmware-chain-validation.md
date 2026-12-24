@@ -87,3 +87,23 @@ The source-tree packaging guard is deliberately retained in Unofficial source
 refs: direct `make -C src` runs inside those trees. A build-branch post-check
 alone cannot stop that path publishing a bad image. CI orchestration, tests,
 report collection and documentation remain on `build`.
+
+## Independent TF-A
+
+For an experimental full image, use `make PROFILE=latest TF_A=unofficial`
+with an empty `CIX_RELEASE`. This selects the maintained Sky1 BL31 across
+the current Unofficial checkpoints. It retains the selected board's early
+package (including SE, PM and BL2), OP-TEE, StandaloneMM and other payloads.
+In the trusted FIP only BL31 and its content certificate change. Ordinary
+UEFI signing can independently regenerate certificates. Check `tf-a.json`
+alongside the chain validation receipt for the source digest, tool identities,
+link bounds and component hashes. This selection excludes OTA and explicit
+Inline ECC. Physical cold boot and suspend compatibility require separate
+qualification with independent recovery.
+
+`TF_A=auto` retains the vendor default and existing complete `CIX_RELEASE`
+profiles. Explicit `TF_A=vendor` requests the original package. Use auto for
+replay or a complete CIX bundle. The CIX 1.2 bundle keeps its own TF-A source.
+Independent builds and complete bundles have distinct output paths. Private
+resume diagnostics require an explicit component build with
+`SKY1_SUSPEND_TRACE=1`. Ordinary independent builds force it off.

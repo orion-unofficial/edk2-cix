@@ -43,6 +43,14 @@ class RecipeTests(unittest.TestCase):
         self.assertEqual(values['DEBUG_VERBOSE'], 'false')
         self.assertEqual(values['DEBUG_PRINT_ERROR_LEVEL'], '0x80000040')
 
+    def test_independent_tf_a_rebuild_preserves_the_component_and_log_policy(self):
+        for selection, fixes in (("vendor", "FALSE"), ("unofficial", "FALSE"), ("unofficial", "TRUE")):
+            config = dict(self.config, TF_A=selection, ENABLE_TF_A_FIXES=fixes)
+            lines = self.module.recipe(config, 'edk2-202611/radxa-1.2.4/unofficial', 'O6', 'orion-o6', 'trixie')
+            self.assertIn('TF_A=' + selection, lines)
+            self.assertIn('ENABLE_TF_A_FIXES=' + fixes.lower(), lines)
+            self.assertIn("CIX_RELEASE=''", lines)
+
     def test_requested_preboot_selections_survive_the_rebuild_menu(self):
         options = dict(ENABLE_DEVICETREE="false", ENABLE_EXT4="true", FIRMWARE_NETWORK="no-boot",
                        RTL8126_UNDI="off", X86_OPROM_EMULATOR="on")

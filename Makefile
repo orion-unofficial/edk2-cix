@@ -244,6 +244,7 @@ help-vars:
 	print_help_line 'ARTEFACT_MODE=custom|upstream' 'Select the firmware artefact mode passed to rendered firmware builds. See README.md, "What does a bare make build?", for the difference.\nDefault for explicit source-build targets: custom.'; \
 	print_section 'Custom Build Gates'; \
 	print_help_line 'ENABLE_FIRMWARE_FIXES=true|false' 'Enable opt-in custom firmware fixes for O6/O6N. This changes firmware metadata and setup behavior; see FIXES.md in the rendered source target for details.\nDefault: false.'; \
+	print_help_line 'TF_A=auto|vendor|unofficial' 'Custom builds. Auto preserves CIX_RELEASE or the ordinary vendor package. Unofficial replaces only TF-A in the original bundle and requires a full image.\nDefault: auto'; \
 	print_help_line 'CIX_RELEASE=1.2|v1.2|unofficial' 'Custom builds only: compile BL31 and OP-TEE from curated CIX V1.2 sources (unofficial selects the maintained OP-TEE component) and sign their trusted FIP with the published CIX key chain. Uses the pinned CIX 2026Q1 BL1. Leave empty for stock vendor early boot. Offline chain checks do not prove hardware acceptance.\nDefault: empty.'; \
 	print_help_line 'STMM=vendor|unofficial' 'StandaloneMM selection. Default: vendor. unofficial uses the shared EDK2 202611 component on admitted O6 RELEASE targets, independently of the normal-world base. Historical 202608 checkpoints retain their original component. See docs/src/standalone-mm.md for the selection matrix and validation scope.'; \
 	print_help_line 'ENABLE_EXT4=true|false' 'Include the read-only ext4 driver in an individual custom build. Default false. Independent of ENABLE_FIRMWARE_FIXES.'; \
@@ -255,7 +256,7 @@ help-vars:
 	print_help_line 'X86_OPROM_EMULATOR=auto|on|off' 'Select the x64 UEFI emulator independently. Auto includes it on O6 only. All three switches also accept true/false, yes/no and 1/0.'; \
 	print_help_line 'SFH=vendor|source' 'Sensor fusion hub. Source requires an O6 RELEASE full-image build on maintained Radxa 1.2.4 or 1.3.3 with EDK2 202611 and vendor early boot. Default: vendor.'; \
 	print_help_line 'STMM_SERVICES=vendor|source' 'Service implementation for STMM=unofficial. Default: vendor. The source option requires the maintained shared EDK2 202611 profile on O6 RELEASE.'; \
-	print_help_line 'ENABLE_TF_A_FIXES=true|false' 'With CIX_RELEASE=1.2 or unofficial, apply the curated TF-A fixes to source-built BL31.\nDefault: false.'; \
+	print_help_line 'ENABLE_TF_A_FIXES=true|false' 'Suppress the fuse-query notice on supported source TF-A. Maintained correctness fixes are unconditional.\nDefault: false.'; \
 	print_help_line 'ENABLE_CORE_ORDER=cix|performance' 'Choose how custom firmware numbers CPUs exposed to the OS. cix keeps vendor order; performance keeps the boot CPU first, then orders A720 pairs before A520 cores without changing ACPI UIDs.\nDefault: unset, which behaves like cix.\nRequires ENABLE_FIRMWARE_FIXES=true for performance.'; \
 	print_help_line 'ENABLE_EXPERIMENTAL_UEFI_SETTINGS=true|false' 'Enable the experimental Radxa settings overlay for O6/O6N, including RTC wakeup and selected power controls, with SR-IOV remaining O6-only.\nDefault: false.'; \
 	print_help_line 'UART3_ENABLE=true|false' 'Expose UART3 to ACPI and mux its header pins as UART instead of GPIO. This consumes header GPIO105/GPIO106 while enabled.\nDefault: false.'; \
@@ -552,7 +553,7 @@ firmware:
 		--custom-option "ENABLE_TF_A_FIXES=$(ENABLE_TF_A_FIXES)" \
 		--custom-option "DEBUG_PRINT_ERROR_LEVEL=$(DEBUG_PRINT_ERROR_LEVEL)")"; \
 	if [ "$$PROFILE_BUILD_KIND" = "deterministic-replay" ]; then \
-		[ -z "$(ORION_OPTION_SUFFIX)" ] || { echo "[build] Exact replay requires auto network, UNDI, driver, ECC and emulator selectors and ENABLE_EXT4=false, ENABLE_DEVICETREE=true" >&2; exit 2; }; \
+		[ -z "$(ORION_OPTION_SUFFIX)" ] || { echo "[build] Exact replay requires auto network, UNDI, driver, ECC, TF_A and emulator selectors and ENABLE_EXT4=false, ENABLE_DEVICETREE=true" >&2; exit 2; }; \
 		[ "$(SFH)" = vendor ] || { echo "[build] Exact vendor replay requires SFH=vendor" >&2; exit 2; }; \
 		printf '%s\n' \
 			"[profile] Exact upstream replay: Radxa $$PROFILE_REPLAY_VERSION; source $$PROFILE_RELEASE; firmware fixes disabled." \
@@ -568,7 +569,7 @@ firmware:
 	else \
 		printf '%s\n' \
 			"[profile] Latest source build: $$PROFILE_RELEASE" \
-			"[profile] Early boot: $$(if [ -n "$$PROFILE_CIX_EARLY_BOOT_RELEASE" ]; then printf 'source-built CIX %s' "$$PROFILE_CIX_EARLY_BOOT_RELEASE"; else printf 'selected vendor payloads'; fi); firmware fixes: $$PROFILE_ENABLE_FIRMWARE_FIXES." \
+			"[profile] Early boot: $$(if [ -n "$$PROFILE_CIX_EARLY_BOOT_RELEASE" ]; then printf 'source-built CIX %s' "$$PROFILE_CIX_EARLY_BOOT_RELEASE"; elif [ "$(ORION_TFA)" = unofficial ]; then printf 'maintained TF-A with vendor early boot and OP-TEE'; else printf 'selected vendor payloads'; fi); firmware fixes: $$PROFILE_ENABLE_FIRMWARE_FIXES." \
 			'[profile] This is a current-source build and is not expected to be byte-identical to a published Radxa image.' >&2; \
 		$(MAKE) --no-print-directory build \
 			RELEASE="$$PROFILE_RELEASE" \
@@ -701,10 +702,10 @@ __locked-release-make:
 		--ci-render-commit "$$ci_render_commit" \
 		--board "$(FIRMWARE_BOARD)" \
 		--firmware-target "$(FIRMWARE_TARGET)" \
-		--artefact-mode "$(or $(ARTEFACT_MODE),custom)$$fixes_suffix$(if $(filter unofficial,$(STMM)),+stmm_unofficial,)$(if $(filter source,$(STMM_SERVICES)),+source_services,)$(if $(filter source,$(SFH)),+source_sfh,)$(ORION_OPTION_SUFFIX)" \
+		--artefact-mode "$(or $(ARTEFACT_MODE),custom)$$fixes_suffix$(if $(strip $(CIX_RELEASE)),+cix_$(if $(filter unofficial,$(CIX_RELEASE)),unofficial,1.2)$(if $(filter 1 true yes on,$(call orion_lower,$(ENABLE_TF_A_FIXES))),+tf_a_fixes))$(if $(filter unofficial,$(STMM)),+stmm_unofficial,)$(if $(filter source,$(STMM_SERVICES)),+source_services,)$(if $(filter source,$(SFH)),+source_sfh,)$(ORION_OPTION_SUFFIX)" \
 		--v "$(V)"; \
 	if [ -n "$(EMULATOR_AFTER_BUILD)" ]; then \
-		[ "$(LOCKED_BUILD_TARGET)" = buildbox-firmware-build ] && [ "$(FIRMWARE_BOARD)" = O6 ] && [ -z "$(CIX_RELEASE)" ] || { \
+		[ "$(LOCKED_BUILD_TARGET)" = buildbox-firmware-build ] && [ "$(FIRMWARE_BOARD)" = O6 ] && [ -z "$(CIX_RELEASE)$(filter unofficial,$(ORION_TFA))" ] || { \
 			echo '[emulator] Post-build validation requires an O6 build with the vendor trusted firmware' >&2; exit 2; }; \
 		set -- "$$wt/src/Build/$(FIRMWARE_BOARD)/$(FIRMWARE_TARGET)_"*/cix_flash_all.bin; \
 		[ "$$#" = 1 ] && [ -f "$$1" ] || { echo '[emulator] Expected one full SPI image' >&2; exit 2; }; \
@@ -724,7 +725,7 @@ build-all:
 # continues to acquire its own workspace lock.
 deterministic-replay rolling-bookworm-replay:
 	@set -eu; \
-	[ -z "$(ORION_OPTION_SUFFIX)" ] || { echo "[build] Exact replay requires auto network, UNDI, driver, ECC and emulator selectors and ENABLE_EXT4=false, ENABLE_DEVICETREE=true" >&2; exit 2; }; \
+	[ -z "$(ORION_OPTION_SUFFIX)" ] || { echo "[build] Exact replay requires auto network, UNDI, driver, ECC, TF_A and emulator selectors and ENABLE_EXT4=false, ENABLE_DEVICETREE=true" >&2; exit 2; }; \
 	[ "$(SFH)" = vendor ] || { echo "[build] Exact vendor replay requires SFH=vendor" >&2; exit 2; }; \
 	printf '[replay] Preparing replay-capable source target: %s\n' "$(REPLAY_SOURCE_TARGET)" >&2; \
 	if [ "$(FIRST_OUTPUT_PROBE)" = "1" ]; then exit 0; fi; \

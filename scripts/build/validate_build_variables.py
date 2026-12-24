@@ -128,6 +128,23 @@ def validate_release(repo: Path, problems: list[str], target: str = "") -> None:
     try:
         _branch, entry = release_entry(repo, selected or None)
         validate_sfh_selection(repo, entry, target, problems)
+        if env("TF_A") not in ("", "auto"):
+            if target.endswith("build-all") or not entry.get("unofficial_delta"):
+                problems.append("TF_A requires one maintained Unofficial composition")
+            elif show_file(repo, entry["source_ref"], "scripts/orion-options.mk", check=False) != (
+                    repo / "scripts/orion-options.mk").read_bytes():
+                problems.append("Selected checkpoint lacks the TF_A selector")
+            elif env("TF_A") == "unofficial":
+                from independent_tf_a import COMPONENT, DEVELOPMENT_KEY
+                ref = entry["source_ref"]
+                components = [s["component"] for s in entry["render"]["steps"]
+                              if s.get("component", {}).get("ref") == COMPONENT]
+                selector = show_file(repo, ref, "src/scripts/independent_tf_a.py", check=False)
+                if len(components) != 1 or selector != (repo / "scripts/independent_tf_a.py").read_bytes():
+                    problems.append("Missing maintained TF-A component or mismatched integration")
+                key = show_file(repo, ref, CIX_SIGNING_KEYS + "/cix_privatekey.pem", check=False)
+                if hashlib.sha256(key).hexdigest() != DEVELOPMENT_KEY:
+                    problems.append("Missing or unexpected TF-A signer")
         if any(env(k) not in ("", "auto") for k in ("RTL8126_DRIVER", "ENABLE_INLINE_ECC")):
             if target.endswith("build-all") or not entry.get("unofficial_delta"):
                 problems.append("Driver and ECC selections require one maintained custom Unofficial target")
@@ -305,9 +322,12 @@ def validate_feature_relationships(repo: Path, problems: list[str]) -> None:
     firmware_fixes = env("ENABLE_FIRMWARE_FIXES").lower()
     core_order = env("ENABLE_CORE_ORDER").lower()
 
+    require_choice("TF_A", env("TF_A"), {"auto", "vendor", "unofficial"}, problems)
+    if env("TF_A") not in ("", "auto") and (env("CIX_RELEASE") or artefact_mode != "custom"):
+        problems.append("Explicit TF_A requires a custom build without CIX_RELEASE")
     require_choice("RTL8126_DRIVER", env("RTL8126_DRIVER"), {"auto", "undi", "off", "snp"}, problems)
     require_choice("ENABLE_INLINE_ECC", env("ENABLE_INLINE_ECC"), {"auto", "true", "false"}, problems)
-    if env("ENABLE_INLINE_ECC") not in ("", "auto") and env("CIX_RELEASE"):
+    if env("ENABLE_INLINE_ECC") not in ("", "auto") and (env("CIX_RELEASE") or env("TF_A") == "unofficial"):
         problems.append("Explicit Inline ECC requires vendor early and trusted firmware")
     if artefact_mode != "custom" and any(env(k) not in ("", "auto") for k in ("RTL8126_DRIVER", "ENABLE_INLINE_ECC")):
         problems.append("Driver and ECC selections require ARTEFACT_MODE=custom")
@@ -336,8 +356,8 @@ def validate_feature_relationships(repo: Path, problems: list[str]) -> None:
 
     if core_order and core_order != "cix" and firmware_fixes not in TRUE_TOKENS:
         problems.append(f"ENABLE_CORE_ORDER={core_order} requires ENABLE_FIRMWARE_FIXES=true")
-    if env("ENABLE_TF_A_FIXES").lower() in TRUE_TOKENS and env("CIX_RELEASE").lower().removeprefix("v") not in {"1.2", "unofficial"}:
-        problems.append("ENABLE_TF_A_FIXES=true requires CIX_RELEASE=1.2 or unofficial")
+    if env("ENABLE_TF_A_FIXES").lower() in TRUE_TOKENS and env("TF_A") != "unofficial" and env("CIX_RELEASE").lower().removeprefix("v") not in {"1.2", "unofficial"}:
+        problems.append("ENABLE_TF_A_FIXES=true requires CIX_RELEASE=1.2 or unofficial, or TF_A=unofficial")
     if env("CIX_RELEASE") and (env("FIRMWARE_BOARD") or "O6") != "O6":
         problems.append("CIX_RELEASE currently supports only FIRMWARE_BOARD=O6")
 

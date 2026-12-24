@@ -55,7 +55,7 @@ class CixReleasePolicyTests(unittest.TestCase):
             makefile = root / "Makefile"
             for ref in refs:
                 try:
-                    show_file(ROOT, ref, "custom/signing-keys/cix-1.2/cix_privatekey.pem")
+                    show_file(ROOT, ref, "custom/signing-keys/cix-1.2/bl32_privatekey.pem")
                 except ReconstructionError:
                     expected = "CIX_RELEASE must be empty"
                 else:

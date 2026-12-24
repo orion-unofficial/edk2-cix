@@ -67,6 +67,24 @@ class PrebootSelectionTests(unittest.TestCase):
                      ("RTL8126_DRIVER=snp", "ARTEFACT_MODE=upstream")):
             self.probe(a, b, reject=True)
 
+    def test_independent_tf_a(self):
+        self.assertEqual(self.probe()[1]["TF_A"], "auto")
+        for bundle in ("1.2", "v1.2", "unofficial"):
+            self.assertEqual(self.probe("CIX_RELEASE=" + bundle)[1]["TF_A"], "auto")
+            for mode in ("vendor", "unofficial"):
+                self.probe("TF_A=" + mode, "CIX_RELEASE=" + bundle, reject=True)
+        for mode in ("vendor", "unofficial"):
+            suffix, args = self.probe("TF_A=" + mode, "ENABLE_FIRMWARE_FIXES=false")
+            self.assertEqual((suffix, args["TF_A"]), ("+tf_a_" + mode, mode))
+            self.assertEqual(args["ENABLE_FIRMWARE_FIXES"], "false")
+            self.probe("TF_A=" + mode, "ARTEFACT_MODE=upstream", reject=True)
+        self.assertEqual(self.probe("TF_A=unofficial", "ENABLE_TF_A_FIXES=true")[0],
+                         "+tf_a_unofficial+tf_a_fixes")
+        for ecc in ("false", "true"):
+            self.probe("TF_A=unofficial", "ENABLE_INLINE_ECC=" + ecc, reject=True)
+        for bad in ("", "auto vendor", "source", "%"):
+            self.probe("TF_A=" + bad, reject=True)
+
     def test_description_defaults_and_replay(self):
         self.assertEqual(self.probe()[1]["ENABLE_DEVICETREE"], "true")
         self.assertEqual(self.probe("ARTEFACT_MODE=upstream", "ENABLE_DEVICETREE=true")[0], "")

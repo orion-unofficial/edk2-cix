@@ -270,10 +270,10 @@ class RetainedCixReleaseDependencyTests(unittest.TestCase):
             makefile = show_file(root, ref, "src/Makefile")
             marker = b"# Hash the selected sources on every build"
             if marker not in makefile:
-                # Stock-only historical sources must reject source-built BL2,
-                # rather than pretending to provide its dependency contract.
+                # A standalone TF-A signer does not enable the CIX bundle
+                # without its OP-TEE key and dependency rules.
                 self.assertEqual(
-                    show_file(root, ref, "custom/signing-keys/cix-1.2/cix_privatekey.pem", check=False),
+                    show_file(root, ref, "custom/signing-keys/cix-1.2/bl32_privatekey.pem", check=False),
                     b"", ref,
                 )
                 with tempfile.TemporaryDirectory(prefix="stock-cix-rejection-") as directory:

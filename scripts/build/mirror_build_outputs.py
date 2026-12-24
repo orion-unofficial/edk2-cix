@@ -49,6 +49,7 @@ RAW_OUTPUTS = (
     "cix_flash_ota.bin.tmp",
     "sfh-validation.json",
     "inline-ecc.json",
+    "tf-a.json",
     "Firmwares/bootloader3.img",
     "Firmwares/csu_pm_config.bin",
     "Firmwares/memory_config.bin",
@@ -236,6 +237,13 @@ def mirror_raw_outputs(
                 raise ReconstructionError("raw BL33 deployment policy differs from verified flash image")
     variants = artefact_mode.split("+")
     ecc = next((v.removeprefix("inline_ecc_") for v in variants if v.startswith("inline_ecc_")), None)
+    independent = "tf_a_unofficial" in variants
+    from build.verify_tf_a import verify_selection
+    explicit = [v for v in variants if v in ("tf_a_vendor", "tf_a_unofficial")]
+    if (len(explicit) > 1 or (independent and ecc is not None)
+            or (explicit and any(v.startswith("cix_") for v in variants))):
+        raise ReconstructionError("mixed trusted firmware selections")
+    verify_selection(worktree, source_root, explicit[0][5:] if explicit else "auto", "tf_a_fixes" in variants)
     if ecc is not None:
         from inline_ecc import verify
         if os.path.lexists(source_root / "cix_flash_ota.bin") or verify(
@@ -266,6 +274,8 @@ def mirror_raw_outputs(
         copy_file(worktree / "custom/overlay/edk2-platforms/Platform/Radxa/Drivers/OrionSnp/rge-license", licence)
         copied.append(licence)
     for relative_name in RAW_OUTPUTS:
+        if relative_name == "tf-a.json" and not independent:
+            continue
         if relative_name == "inline-ecc.json" and ecc is None:
             continue
         if relative_name == "sfh-validation.json" and not source_sfh:
@@ -311,8 +321,6 @@ def main() -> None:
     dist_root.mkdir(parents=True, exist_ok=True)
 
     copied = []
-    if args.build_target in DIST_OUTPUT_TARGETS:
-        copied.extend(mirror_dist_outputs(worktree, dist_root))
     copied.extend(
         mirror_raw_outputs(
             worktree,
@@ -325,6 +333,8 @@ def main() -> None:
         )
     )
 
+    if args.build_target in DIST_OUTPUT_TARGETS:
+        copied.extend(mirror_dist_outputs(worktree, dist_root))
     if args.ci_render_commit:
         images = [path for path in copied if path.name in ("cix_flash_all.bin", OFFLINE)]
         if len(images) != 1:

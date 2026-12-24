@@ -30,7 +30,7 @@ REQUIRED = {FULL, START, "BuildOptions", "FlashUpdate.efi", "BurnImage.efi",
             "VariableInfo.efi", "Shell.efi", "EnrollFromDefaultKeysApp.efi"}
 OPTIONS = ("FIRMWARE_BOARD FIRMWARE_TARGET ARTEFACT_MODE ENABLE_FIRMWARE_FIXES "
            "ENABLE_CORE_ORDER ENABLE_EXPERIMENTAL_UEFI_SETTINGS CIX_RELEASE STMM STMM_SERVICES SFH "
-           "ENABLE_TF_A_FIXES FIRMWARE_NETWORK RTL8126_UNDI RTL8126_DRIVER ENABLE_INLINE_ECC X86_OPROM_EMULATOR ENABLE_EXT4 ENABLE_DEVICETREE DEBUG_ON_UART3 "
+           "TF_A ENABLE_TF_A_FIXES FIRMWARE_NETWORK RTL8126_UNDI RTL8126_DRIVER ENABLE_INLINE_ECC X86_OPROM_EMULATOR ENABLE_EXT4 ENABLE_DEVICETREE DEBUG_ON_UART3 "
            "UART3_ENABLE DEBUG_VERBOSE DEBUG_PRINT_ERROR_LEVEL DEBUG_ALLOW_LARGE_IMAGE FIRMWARE_DISTRO").split()
 
 
@@ -110,13 +110,18 @@ def inspect_stage(worktree, stage, options, report):
     keys = ("FIRMWARE_TARGET", "ARTEFACT_MODE", "ENABLE_FIRMWARE_FIXES", "ENABLE_CORE_ORDER",
             "ENABLE_EXPERIMENTAL_UEFI_SETTINGS", "CIX_RELEASE", "STMM", "ENABLE_TF_A_FIXES",
             "DEBUG_ON_UART3", "UART3_ENABLE", "DEBUG_VERBOSE", "DEBUG_PRINT_ERROR_LEVEL")
+    tf_a = options.get("TF_A") or "auto"
+    if tf_a != "auto":
+        require(custom and tf_a in ("unofficial", "vendor") and not options["CIX_RELEASE"],
+                "invalid independent TF-A selection")
+    log_fixes = options["ENABLE_TF_A_FIXES"].lower() in ("1", "true", "on", "yes")
     query = [sys.executable, str(worktree / "scripts/firmware_layout.py"), "leaf-path"]
     for key in keys:
         # Older release tools predate these switches. Do not send their
         # defaults, and never drop an explicitly requested implementation.
         if key == "STMM" and options[key] == "vendor":
             continue
-        if key == "ENABLE_TF_A_FIXES" and options[key].lower() in ("false", "off", "0", "no"):
+        if key == "ENABLE_TF_A_FIXES" and (tf_a == "unofficial" or not log_fixes):
             continue
         if options[key]:
             query.extend(["--" + key.lower().replace("_", "-"), options[key]])
@@ -143,6 +148,11 @@ def inspect_stage(worktree, stage, options, report):
     if ecc != "auto":
         require(custom and ecc in ("true", "false"), "invalid Inline ECC selection")
         leaf += "+inline_ecc_" + ecc
+    if tf_a != "auto":
+        leaf += "+tf_a_" + tf_a
+        if log_fixes:
+            require(tf_a == "unofficial", "vendor TF-A does not support log changes")
+            leaf += "+tf_a_fixes"
     require(rel == prefix / leaf, f"wrong board, version or options: expected {prefix / leaf}, found {rel}")
     if options["ENABLE_EXT4"] == "true":
         from ci.check_orion_network_inventory import ext4_driver
@@ -153,6 +163,8 @@ def inspect_stage(worktree, stage, options, report):
     resolved = find_firmware_build_root(worktree, board, target)
     require(resolved, f"missing current raw build for {board} {target}")
     raw, _ = resolved
+    from build.verify_tf_a import verify_selection
+    verify_selection(worktree, raw, tf_a, log_fixes)
     files = {str(p.relative_to(source)): digest(p) for p in entries if not p.is_dir() and p.is_relative_to(source)}
     require(all(p.is_dir() or p.is_relative_to(source) for p in entries), "mixed staged payloads")
     expected = REQUIRED.copy()
@@ -183,7 +195,11 @@ def inspect_stage(worktree, stage, options, report):
         expected.add("rge-license")
         require(files.get("rge-license") == digest(ROOT / "scripts/experimental/rtl8126/rge-license"),
                 "missing or incorrect native RTL8126 licence")
-    if ecc == "auto":
+    if tf_a == "unofficial":
+        expected.add("tf-a.json")
+        require(ecc == "auto" and files.get("tf-a.json") == digest(raw / "tf-a.json"),
+                "unexpected independent TF-A provenance")
+    elif ecc == "auto":
         expected.add(OTA)
     else:
         from inline_ecc import verify
@@ -307,15 +323,18 @@ def deliver(source, root, relative, manifest, force):
                 "refusing mixed offline and deployable payloads")
     else:
         ecc = manifest.get("options", {}).get("ENABLE_INLINE_ECC") in ("true", "false")
-        extra = "inline-ecc.json" if ecc else OTA
+        tf_a = manifest.get("options", {}).get("TF_A") == "unofficial"
+        require(not (ecc and tf_a), "incompatible trusted firmware selection")
+        extra = "inline-ecc.json" if ecc else "tf-a.json" if tf_a else OTA
         require(relative.parts[0] == "edk2" and REQUIRED | {extra} <= set(files)
-                and (OTA in files) != ecc and OFFLINE not in files,
+                and (OTA in files) != (ecc or tf_a) and OFFLINE not in files
+                and ("tf-a.json" in files) == tf_a and ("inline-ecc.json" in files) == ecc,
                 "incomplete or offline deployment payload")
     root = root.resolve()
     check_install_root(root, sum((source / name).stat().st_size for name in files))
     dest = root / relative
     names = set(files) | {RECEIPT}
-    for name in names | {"inline-ecc.json", "rge-license", OTA, "tools/LoadOpRom.efi", "bl33-layout.json"}:
+    for name in names | {"tf-a.json", "inline-ecc.json", "rge-license", OTA, "tools/LoadOpRom.efi", "bl33-layout.json"}:
         target = dest / name
         for parent in target.parents:
             if parent == root:
