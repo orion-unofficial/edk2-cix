@@ -4,11 +4,11 @@
 The model supplies powered cores, resets, interrupt state and PPU readbacks.
 It does not simulate a PCSM, prove WFI completion or infer actual rail state.
 """
-from struct import pack, unpack
+from struct import pack
 from pathlib import Path
 import sys
 
-from unicorn import UC_HOOK_MEM_READ, UC_HOOK_MEM_WRITE
+from unicorn import UC_HOOK_MEM_WRITE
 from resume import END, PC, SP, UART, X0, Linked, ret, run
 
 BOOT = 10  # Leafgard boot Aff1, not the Linux logical CPU index
@@ -48,12 +48,13 @@ class Machine:
         self.pending = 0
         self.tx = bytearray()
         self.reads = []
-        for page in [PWPR, 0xfc50000, MASK & ~4095, 0x83bf0000, 0x83c00000,
-                     0x16002000, UART, *map(core, range(12))]:
+        for page in [0xfc50000, MASK & ~4095, 0x83bf0000, 0x83c00000,
+                     0x16002000, *map(core, range(12))]:
             self.u.mem_map(page, 4096)
         self.u.hook_add(UC_HOOK_MEM_WRITE, self.write)
-        self.u.hook_add(UC_HOOK_MEM_READ, self.read)
-        self.u.mem_write(PWPR, pack('<III', policy, 0, status))
+        self.regs = {PWPR: policy, PWSR: status, UART + 24: 0}
+        for base in (PWPR, UART):
+            self.u.mmio_map(base, 4096, self.read, base, self.store, base)
         self.u.mem_write(0x83c0000c, pack('<I', 32768))
         self.u.mem_write(0x16002020, pack('<I', 100000000))
         self.u.mem_write(SCRATCH+8, pack('<Q', 0x80201234))
@@ -63,18 +64,26 @@ class Machine:
         assert self.value(PWPR) == policy and not self.writes
 
     def value(self, addr):
-        return unpack('<I', self.u.mem_read(addr, 4))[0]
+        return self.regs[addr]
 
     def write(self, u, access, addr, size, value, arg):
-        if addr == UART:
-            self.tx.append(value)
-        elif PWPR <= addr < 0x10000000:
+        if core(0) <= addr < 0x10000000:
             assert size == 4
             self.writes.append((addr, value))
 
-    def read(self, u, access, addr, size, value, arg):
-        if addr in (PWPR, PWSR, UART+24):
-            self.reads.append(addr)
+    def read(self, u, offset, size, base):
+        addr = base + offset
+        assert size == 4 and addr in self.regs
+        self.reads.append(addr)
+        return self.regs[addr]
+
+    def store(self, u, offset, size, value, base):
+        assert size == 4 and offset == 0
+        if base == UART:
+            self.tx.append(value)
+        else:
+            self.regs[base] = value
+            self.writes.append((base, value))
 
     def step(self, u, pc, size, arg):
         n = self.n
@@ -263,6 +272,51 @@ def peers(image, legacy):
     assert not m.writes
 
 
+def diagnostic(image):
+    # Use different readbacks for policy and status to detect substitutions.
+    m = Machine(image, status=8)
+    if 'sky1_trace_ppu' not in image.symbol:
+        m.start(1)
+        m.warm(1)
+        off(m, 1)
+        assert not m.tx and not m.reads
+        return
+    n = int(chr(m.tx[4]), 16)
+    assert n < 12
+    actual = f'{n:X}'
+    request = f'A{actual}FF0020'
+    local = actual * 2 + '00'
+
+    def records(*samples):
+        return ''.join(f'^P{s}0007000800000008.' for s in samples).encode()
+
+    assert m.tx == records('C' + request)
+    if n == BOOT:
+        assert off(m, n, 2, 2) == [(PWPR, OFF)]
+        assert m.tx.endswith(b'^PDAA2200200100010000000008.')
+        return
+    other = (n + 1) % 10
+    m.start(other)
+    m.warm(other)
+    assert off(m, other) == []
+    assert m.tx == records('C' + request)
+    m.start(n)
+    m.warm(n)
+    m.hints[n] = 7
+    assert off(m, n) == []
+    m.start(n)
+    m.warm(n)
+    assert m.tx == records('C' + request, 'N' + request, 'F' + local + '0020',
+                           'B' + local + '7320', 'D' + local + '4020',
+                           'N' + request, 'F' + local + '4020')
+    assert m.reads == [PWPR, PWSR, *([UART + 24] * 28)] * 7
+    m.tx.clear()
+    m.reads.clear()
+    m.regs[UART + 24] = 0x20
+    assert off(m, n) == []
+    assert not m.tx and m.reads.count(UART + 24) == 2 * 65536
+
+
 if __name__ == '__main__':
     if not __debug__:
         raise SystemExit('assertions required')
@@ -273,4 +327,6 @@ if __name__ == '__main__':
             lifecycle(image, n, policy, legacy)
     last(image, legacy)
     peers(image, legacy)
+    if not legacy:
+        diagnostic(image)
     print('Original policy defects reproduced' if legacy else 'Coordinated hotplug passed')

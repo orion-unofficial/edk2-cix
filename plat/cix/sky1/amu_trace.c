@@ -18,6 +18,35 @@ static bool send_byte(uintptr_t base, unsigned int byte, unsigned int *left)
 	return false;
 }
 
+#if defined(SKY1_PPU_TRACE_CORE)
+/* One budget for the entire fixed-length record. No flush, configuration
+ * changes or retry. Partial or interleaved records are unusable.
+ */
+void sky1_trace_ppu(unsigned int tag, uint32_t sample, uint32_t policy,
+		    uint32_t status)
+{
+	const uintptr_t base = PLAT_CIX_RUN_UART_BASE;
+	const uint32_t words[] = { sample, policy, status };
+	unsigned int left = 65536U;
+
+	if (!send_byte(base, '^', &left) || !send_byte(base, 'P', &left) ||
+	    !send_byte(base, tag, &left)) {
+		return;
+	}
+	for (unsigned int i = 0U; i < 3U; ++i) {
+		for (unsigned int shift = 32U; shift != 0U; shift -= 4U) {
+			unsigned int n = (words[i] >> (shift - 4U)) & 15U;
+
+			if (!send_byte(base, "0123456789ABCDEF"[n], &left)) {
+				return;
+			}
+		}
+	}
+	(void)send_byte(base, '.', &left);
+}
+#endif
+
+#if defined(SKY1_SUSPEND_TRACE)
 /* The existing runtime NOTICE and flush can follow a breadcrumb with a
  * full FIFO. Bound those normal console callbacks in the trace BL31 too.
  * Leave the crash console (which cannot assume a C stack) alone.
@@ -62,3 +91,4 @@ void sky1_trace_masks(unsigned int tag, unsigned int flag, uint16_t g0,
 		sky1_trace_drain(base);
 	}
 }
+#endif

@@ -15,7 +15,7 @@
 #include "plat_pwrc.h"
 #include <drivers/delay_timer.h>
 #include <plat/common/platform.h>
-#if defined(SKY1_SUSPEND_TRACE)
+#if defined(SKY1_SUSPEND_TRACE) || defined(SKY1_PPU_TRACE_CORE)
 #include <sky1_trace.h>
 #endif
 #include <drivers/arm/css/scmi.h>
@@ -44,6 +44,7 @@
 /* Cluster and core register define */
 #define PPU_PWPR	0x0
 #define PPU_PMER	0x4
+#define PPU_PWSR	0x8
 
 #define PWR_ON	0x1
 #define PWR_OFF	0x0
@@ -325,6 +326,41 @@ static void sky1_cluster_hint(uint64_t hint)
 	isb();
 }
 
+#if defined(SKY1_PPU_TRACE_CORE)
+CASSERT(SKY1_PPU_TRACE_CORE < PLATFORM_CORE_COUNT, invalid_ppu_trace_core);
+DEFINE_RENAME_SYSREG_READ_FUNC(sky1_clusteridr, S3_0_C15_C3_1)
+DEFINE_RENAME_SYSREG_READ_FUNC(sky1_clusterpwrstat, S3_0_C15_C3_7)
+
+/*
+ * Use only with accessible, externally captured UART2 and no competing
+ * writer. ^P{C,N,F,B,D} = cold setup, ON request, ON finish, before and
+ * after OFF vote (still before core WFI). Hex digits: caller, target,
+ * cluster/system targets (FF if absent), local hint, combined votes,
+ * DSU revision byte, then full PWPR and PWSR. Samples are sequential.
+ */
+static void sky1_sample_ppu(unsigned int tag, unsigned int core,
+			    const psci_power_state_t *state)
+{
+	uint32_t sample, policy, status;
+
+	if (core != SKY1_PPU_TRACE_CORE) {
+		return;
+	}
+	sample = MPIDR_AFFLVL1_VAL(read_mpidr()) << 28;
+	sample |= core << 24;
+	sample |= (state == NULL ? 0xffU :
+		   (CLUSTER_PWR_STATE(state) << 4) | SYSTEM_PWR_STATE(state)) << 16;
+	sample |= (read_clusterpwrdn() & 7U) << 12;
+	sample |= (read_sky1_clusterpwrstat() & 3U) << 8;
+	sample |= read_sky1_clusteridr() & 0xffU;
+	policy = mmio_read_32(SKY1_PPU_CLUSTER_BASE + PPU_PWPR);
+	status = mmio_read_32(SKY1_PPU_CLUSTER_BASE + PPU_PWSR);
+	sky1_trace_ppu(tag, sample, policy, status);
+}
+#else
+#define sky1_sample_ppu(tag, core, state) ((void)0)
+#endif
+
 static void sky1_cluster_off(void)
 {
 	sky1_cluster_hint(DSU_CLUSTER_PWR_OFF);
@@ -376,6 +412,7 @@ int sky1_pwr_domain_on(u_register_t mpidr)
 		return PSCI_E_INTERN_FAIL;
 	}
 
+	sky1_sample_ppu('N', core, NULL);
 	mmio_write_32(CPU_RVB_ADDR(core), plat_sec_entrypoint);
 
 	/*
@@ -404,6 +441,7 @@ void sky1_pwr_domain_off(const psci_power_state_t *target_state)
 	/* Turn redistributor off */
 	plat_cix_gic_redistif_off();
 
+	sky1_sample_ppu('B', core, target_state);
 	sky1_cluster_hint(DSU_CLUSTER_PWR_OFF);
 	/*
 	 * A dynamic minimum persists after CPU_ON (DSU-120 TRM 6.6.3,
@@ -416,7 +454,7 @@ void sky1_pwr_domain_off(const psci_power_state_t *target_state)
 				     CIX_LOCAL_STATE_OFF ? CLUSTER_PWR_DYNAMIC_OFF :
 				     CLUSTER_PWR_DYNAMIC_MEM_RET);
 	}
-
+	sky1_sample_ppu('D', core, target_state);
 	sky1_pwr_core_dynamic_ctrl(core, PWR_OFF);
 }
 
@@ -535,6 +573,7 @@ void sky1_pwr_domain_on_finish(const psci_power_state_t *target_state)
 
 	/* save boot cpus when cpu online */
 	sky1_boot_cpu_save(core);
+	sky1_sample_ppu('F', core, target_state);
 }
 
 /*******************************************************************************
@@ -828,6 +867,7 @@ int __init plat_setup_psci_ops(uintptr_t sec_entrypoint,
 {
 	*psci_ops = &plat_cix_psci_pm_ops;
 	plat_sec_entrypoint = sec_entrypoint;
+	sky1_sample_ppu('C', SKY1_PPU_TRACE_CORE, NULL);
 
 	return 0;
 }
