@@ -915,6 +915,7 @@ $(call BUILD_CONFIG_STAMP,%): FORCE $(ACPICA_SELECTION)
 		$(if $(filter true,$(ORION_EXT4)),'ENABLE_EXT4=true') \
 		$(if $(filter-out auto,$(ORION_DRIVER)),'RTL8126_DRIVER=$(ORION_DRIVER)') \
 		$(if $(filter-out auto,$(ORION_TFA)),'TF_A=$(ORION_TFA)' 'TF_A_LOG=$(ORION_TFA_LOG)') \
+		$(if $(filter unofficial,$(ORION_TFA)),'ENABLE_TF_A_FIXES=$(if $(filter on,$(ORION_TFA_LOG)),TRUE,FALSE)') \
 		$(if $(filter-out auto,$(ORION_ECC)),'ENABLE_INLINE_ECC=$(ORION_ECC)') \
 		$(if $(filter false,$(ORION_DT)),'ENABLE_DEVICETREE=false') \
 		'ENABLE_CORE_ORDER=$(ENABLE_CORE_ORDER_NORMALIZED)' \
