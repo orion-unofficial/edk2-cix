@@ -43,8 +43,6 @@
 /* Cluster and core register define */
 #define PPU_PWPR	0x0
 #define PPU_PMER	0x4
-#define PPU_PWSR	0x8
-#define PPU_PWSR_MASK	0xf
 
 #define PWR_ON	0x1
 #define PWR_OFF	0x0
@@ -59,8 +57,6 @@
 
 /* CLUSTERPWRDN_EL1 register definitions */
 #define DSU_CLUSTER_PWR_RET            (0x1 << 1)
-#define DSU_CLUSTER_PWR_SHORTSLP       (0x1 << 2)
-#define DSU_CLUSTER_PWRDN_MASK         U(7)
 
 #define MEM_DDR_SIZE_ADDR 0x83C0000C
 
@@ -75,14 +71,6 @@ typedef enum {
 
 #define CLUSTER_OP_DYN_EN (0x1 << 24)
 #define CLUSTER_PWR_DYN_EN (0x1 << 8)
-typedef enum {
-	OP_POLICY_MODE00 = 0x0,
-	OP_POLICY_MODE01,
-	OP_POLICY_MODE03 = 0x3,
-	OP_POLICY_MODE04 = 0x4,
-	OP_POLICY_MODE05 = 0x5,
-	OP_POLICY_MODE07 = 0x7,
-} cluster_op_policy;
 
 typedef enum {
 	PWR_CLUSTER_OFF = 0x0,
@@ -109,11 +97,7 @@ typedef enum {
 					(CLUSTER_OP_DYN_EN	\
 					| CLUSTER_PWR_DYN_EN	\
 					| PWR_CLUSTER_MEM_RET)
-#define CLUSTER_PWR_DYNAMIC_ON	\
-					(CLUSTER_OP_DYN_EN	\
-					| OP_POLICY_MODE07	\
-					| CLUSTER_PWR_DYN_EN	\
-					| PWR_CLUSTER_ON)
+
 /*DSU RCSU BASE */
 #define DSU_RCSU_BASE   0x0fc50000
 #define DSU_RCSU_OFFSET 0x300
@@ -300,16 +284,6 @@ static void sky1_cluster_pwrctrl(unsigned int val)
 	mmio_write_32(SKY1_PPU_CLUSTER_BASE, val);
 }
 
-static int sky1_cluster_is_powered_on(unsigned int cluster)
-{
-	int ret;
-	unsigned int val = mmio_read_32(SKY1_PPU_CLUSTER_BASE + PPU_PWSR);
-
-	ret = val & PPU_PWSR_MASK;
-
-	return !!ret;
-}
-
 static void sky1_core_pd_enable_ctrl(bool on)
 {
 	uint32_t reg;
@@ -336,30 +310,24 @@ static void sky1_pwr_core_dynamic_ctrl(unsigned int core, bool on)
 	}
 }
 
-static void sky1_pwr_cluster_dynamic_ctrl(bool on, int target_state)
+/*
+ * DSU-120 TRM 102547, A.1.7: PWRDN (bit 0) inhibits power down.
+ * These hints are banked per thread. Preserve SHORTSLP and other bits.
+ * A departing CPU must withdraw its own votes even if peers are running.
+ */
+static void sky1_cluster_hint(uint64_t hint)
 {
-	uint32_t reg;
-	int pwr_status;
+	uint64_t reg = read_clusterpwrdn();
 
-	reg = read_clusterpwrdn();
-	if (on) {
-		reg &= ~(DSU_CLUSTER_PWR_MASK | DSU_CLUSTER_PWR_OFF);
-		write_clusterpwrdn(reg);
-		sky1_cluster_pwrctrl(CLUSTER_PWR_DYNAMIC_ON);
-	} else {
-		if (target_state == CIX_LOCAL_STATE_RET) {
-			reg &= ~DSU_CLUSTER_PWR_RET;
-			reg |= DSU_CLUSTER_PWR_RET;
-			pwr_status = CLUSTER_PWR_DYNAMIC_MEM_RET;
-		} else {
-			reg &= ~DSU_CLUSTER_PWR_RET;
-			reg &= ~DSU_CLUSTER_PWR_MASK;
-			reg |= DSU_CLUSTER_PWR_OFF;
-			pwr_status = CLUSTER_PWR_DYNAMIC_OFF;
-		}
-		write_clusterpwrdn(reg);
-		sky1_cluster_pwrctrl(pwr_status);
-	}
+	reg &= ~(uint64_t)(DSU_CLUSTER_PWR_MASK | DSU_CLUSTER_PWR_RET);
+	write_clusterpwrdn(reg | hint);
+	isb();
+}
+
+static void sky1_cluster_off(void)
+{
+	sky1_cluster_hint(DSU_CLUSTER_PWR_OFF);
+	sky1_cluster_pwrctrl(CLUSTER_PWR_DYNAMIC_OFF);
 }
 
 /*******************************************************************************
@@ -398,8 +366,6 @@ void sky1_pwr_domain_standby(plat_local_state_t cpu_state)
 int sky1_pwr_domain_on(u_register_t mpidr)
 {
 	unsigned int core = MPIDR_AFFLVL1_VAL(mpidr);
-	unsigned int cluster = MPIDR_AFFLVL2_VAL(mpidr);
-	int cluster_stat = sky1_cluster_is_powered_on(cluster);
 	uint32_t cpu_possible, is_impossible;
 
 	cpu_possible = mmio_read_32(SW_USED_REG2);
@@ -411,9 +377,12 @@ int sky1_pwr_domain_on(u_register_t mpidr)
 
 	mmio_write_32(CPU_RVB_ADDR(core), plat_sec_entrypoint);
 
-	if (!cluster_stat)
-		sky1_pwr_cluster_dynamic_ctrl(PWR_ON, CIX_LOCAL_STATE_RUN);
-
+	/*
+	 * CPU_ON runs on a powered peer in this same DSU. PWSR is status,
+	 * not the policy to restore. This path holds only the target CPU
+	 * lock and must not write shared PWPR or change the caller's vote.
+	 */
+	CASSERT(PLATFORM_CLUSTER_COUNT == 1U, sky1_requires_single_cluster);
 	sky1_pwr_core_dynamic_ctrl(core, PWR_ON);
 	return PSCI_E_SUCCESS;
 }
@@ -433,7 +402,19 @@ void sky1_pwr_domain_off(const psci_power_state_t *target_state)
 
 	/* Turn redistributor off */
 	plat_cix_gic_redistif_off();
-	sky1_pwr_cluster_dynamic_ctrl(PWR_OFF, CIX_LOCAL_STATE_OFF);
+
+	sky1_cluster_hint(DSU_CLUSTER_PWR_OFF);
+	/*
+	 * A dynamic minimum persists after CPU_ON (DSU-120 TRM 6.6.3,
+	 * 6.8). Only the coordinated last PE may lower the shared floor.
+	 * If the other CPUs are in cluster idle, respect their MEM_RET
+	 * floor without leaving a retention vote on the offlined CPU.
+	 */
+	if (CLUSTER_PWR_STATE(target_state) == CIX_LOCAL_STATE_OFF) {
+		sky1_cluster_pwrctrl(SYSTEM_PWR_STATE(target_state) ==
+				     CIX_LOCAL_STATE_OFF ? CLUSTER_PWR_DYNAMIC_OFF :
+				     CLUSTER_PWR_DYNAMIC_MEM_RET);
+	}
 
 	sky1_pwr_core_dynamic_ctrl(core, PWR_OFF);
 }
@@ -471,7 +452,8 @@ void sky1_pwr_domain_suspend(const psci_power_state_t *target_state)
 	if (CLUSTER_PWR_STATE(target_state) == CIX_LOCAL_STATE_OFF &&
 			SYSTEM_PWR_STATE(target_state) != CIX_LOCAL_STATE_OFF) {
 	#if HW_ASSISTED_COHERENCY
-		sky1_pwr_cluster_dynamic_ctrl(PWR_OFF, CIX_LOCAL_STATE_RET);
+		write_clusterpwrdn(read_clusterpwrdn() | DSU_CLUSTER_PWR_RET);
+		sky1_cluster_pwrctrl(CLUSTER_PWR_DYNAMIC_MEM_RET);
 	#endif
 	}
 
@@ -481,7 +463,7 @@ void sky1_pwr_domain_suspend(const psci_power_state_t *target_state)
 		sky1_trace_arm();
 #endif
 		pciehub_power_ctrl(PWR_OFF);
-		sky1_pwr_cluster_dynamic_ctrl(PWR_OFF, CIX_LOCAL_STATE_OFF);
+		sky1_cluster_off();
 		plat_cix_gic_save(&sky1_gic_ctx);
 
 		/* Turn redistributor off */
@@ -663,7 +645,7 @@ void __dead2 sky1_system_off(void)
 	sky1_gpio_wakeup_set();
 
 	#if HW_ASSISTED_COHERENCY
-		sky1_pwr_cluster_dynamic_ctrl(PWR_OFF, CIX_LOCAL_STATE_OFF);
+		sky1_cluster_off();
 	#endif
 #if CIX_DST_SUPPORT
 	drv_ci700_slc_flush();
