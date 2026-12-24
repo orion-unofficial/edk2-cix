@@ -81,7 +81,48 @@ typedef struct {
   BOOLEAN                   Fault;
   BOOLEAN                   Quarantined;
   BOOLEAN                   Exiting;
+#if defined (ORION_SNP_EXIT_TRACE)
+  UINT8                     TraceBus;
+  UINT8                     TraceStop;
+#endif
 } PORT;
+
+#if defined (ORION_SNP_EXIT_TRACE)
+// Private O6 UART2 experiment only. No Boot Services, output locks, timer,
+// MMIO configuration, allocations or controller reads in the reporter.
+// Bounds cover polling on a responding interconnect. A short record is lost.
+STATIC UINT8
+Disposition (PORT *P)
+{
+  return (P->Armed ? 1 : 0) | (P->Mapped ? 2 : 0) | (P->Cpu != NULL ? 4 : 0) |
+         (P->Quarantined ? 8 : 0) | (P->Fault ? 16 : 0) | (P->Exiting ? 32 : 0);
+}
+
+STATIC VOID
+TraceExit (PORT *P, UINT8 Phase, UINT8 Initial)
+{
+  STATIC CONST CHAR8 Hex[] = "0123456789ABCDEF";
+  volatile UINT32 *Uart = (volatile UINT32 *)(UINTN)0x040D0000;
+  UINT8 End = Disposition (P);
+  UINT8 Record[] = {
+    '@', Phase, Hex[P->TraceBus >> 4], Hex[P->TraceBus & 15],
+    Hex[Initial >> 4], Hex[Initial & 15], Hex[P->TraceStop],
+    Hex[End >> 4], Hex[End & 15], '.'
+  };
+  UINTN Index = 0;
+  UINTN Budget;
+
+  for (Budget = 16384; Budget != 0 && Index < sizeof (Record); --Budget) {
+    UINT32 Flags = Uart[0x18 / 4];
+    if (Flags == MAX_UINT32) {
+      return;
+    }
+    if ((Flags & BIT5) == 0) {
+      Uart[0] = Record[Index++];
+    }
+  }
+}
+#endif
 
 STATIC EFI_GUID mPortGuid = { 0x45f015ae, 0xf32c, 0x448f, { 0xb8, 0x59, 0xf3, 0x11, 0xd4, 0xc8, 0x41, 0x5a } };
 
@@ -151,6 +192,10 @@ Quiesce (PORT *P)
 
   Stop = RgeStop (&P->Hw);
   Disable = Decode (P, MASTER, FALSE);
+#if defined (ORION_SNP_EXIT_TRACE)
+  // Record the two existing results independently. Zero means unattempted.
+  P->TraceStop = 4 | (EFI_ERROR (Stop) ? 0 : 1) | (EFI_ERROR (Disable) ? 0 : 2);
+#endif
   if (EFI_ERROR (Stop) || EFI_ERROR (Disable)) {
     P->Fault = TRUE;
     return EFI_ERROR (Stop) ? Stop : Disable;
@@ -653,6 +698,10 @@ BeforeExit (EFI_EVENT Event, VOID *Context)
   PORT *P = Context;
   EFI_TPL Old = gBS->RaiseTPL (TPL_NOTIFY);
 
+#if defined (ORION_SNP_EXIT_TRACE)
+  UINT8 Initial = Disposition (P);
+  P->TraceStop = 0;
+#endif
   // The first attempt may invalidate the loader's map key. Never rearm
   // the interface on retry or repeat an ambiguous Unmap/FreeBuffer.
   if (!P->Exiting) {
@@ -661,6 +710,9 @@ BeforeExit (EFI_EVENT Event, VOID *Context)
       P->Fault = TRUE;
     }
   }
+#if defined (ORION_SNP_EXIT_TRACE)
+  TraceExit (P, 'B', Initial);
+#endif
   gBS->RestoreTPL (Old);
 }
 
@@ -668,14 +720,24 @@ STATIC VOID EFIAPI
 AtExit (EFI_EVENT Event, VOID *Context)
 {
   PORT *P = Context;
+#if defined (ORION_SNP_EXIT_TRACE)
+  UINT8 Initial = Disposition (P);
+  P->TraceStop = 0;
+#endif
   P->Exiting = TRUE;
   // No memory services here. A 202208 core or an earlier failure can
   // leave DMA active. Make one bounded final stop attempt. Retaining
   // runtime pages alone cannot protect a future reuse of the bus address
   // under OS translation. This event cannot return an error to the loader.
   if (EFI_ERROR (Quiesce (P))) {
+#if defined (ORION_SNP_EXIT_TRACE)
+    TraceExit (P, '!', Initial);
+#endif
     CpuDeadLoop ();
   }
+#if defined (ORION_SNP_EXIT_TRACE)
+  TraceExit (P, 'E', Initial);
+#endif
 }
 
 STATIC EFI_STATUS
@@ -863,6 +925,15 @@ MakePort (EFI_DRIVER_BINDING_PROTOCOL *Binding, EFI_HANDLE Controller, PORT *P)
   if (EFI_ERROR (Status)) {
     return Status;
   }
+#if defined (ORION_SNP_EXIT_TRACE)
+  // Cache the identity during binding. Never query it at exit.
+  UINTN Segment, Bus, Device, Function;
+  P->TraceBus = 0xff;
+  if (!EFI_ERROR (P->Pci->GetLocation (P->Pci, &Segment, &Bus, &Device, &Function)) &&
+      Segment == 0 && Bus < 0xff && Device == 0 && Function == 0) {
+    P->TraceBus = (UINT8)Bus;
+  }
+#endif
   P->Hw.Context = P->Pci;
   P->Hw.Read = ReadBar;
   P->Hw.Write = WriteBar;
