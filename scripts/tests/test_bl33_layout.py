@@ -6,6 +6,7 @@ import copy
 import hashlib
 import struct
 import json
+import os
 from pathlib import Path
 import pathlib
 import sys
@@ -335,7 +336,8 @@ print('built')
                            'scripts/export_firmware_payload.py').decode()
         function = next(node for node in ast.parse(source).body
                         if isinstance(node, ast.FunctionDef) and node.name == 'payload_mapping')
-        scope = {'pathlib': pathlib, 'json': json, 'should_stage_load_op_rom': lambda *_: False}
+        scope = {'pathlib': pathlib, 'json': json, 'os': os, 'sys': sys,
+                 'should_stage_load_op_rom': lambda *_: False}
         exec(compile(ast.Module(body=[function], type_ignores=[]), 'export_firmware_payload.py', 'exec'), scope)
         with tempfile.TemporaryDirectory(prefix='bl33-export-') as directory:
             root = Path(directory)
@@ -351,6 +353,14 @@ print('built')
                         self.assertEqual(names, {'bl33-offline.spi', 'bl33-layout.json', 'BuildOptions'})
                     else:
                         self.assertTrue({'startup.nsh', 'FlashUpdate.efi', 'cix_flash_all.bin'} <= names)
+
+            # A dangling receipt is still evidence of a previous selection.
+            (output / 'tf-a.json').symlink_to('missing-receipt')
+            with self.assertRaisesRegex(RuntimeError, 'TF-A receipt without build selection'):
+                scope['payload_mapping'](root, 'O6', 'RELEASE_GCC', 'custom')
+            (output / '.edk2-cix-build-config').write_text('TF_A=auto\n')
+            with self.assertRaisesRegex(RuntimeError, 'stale TF-A selection'):
+                scope['payload_mapping'](root, 'O6', 'RELEASE_GCC', 'custom')
 
 
 if __name__ == "__main__":
