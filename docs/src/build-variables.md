@@ -27,19 +27,33 @@ Keep the same arguments when producing a staged directory or archive.
 | `ENABLE_DEVICETREE` | On. Set `false` for one custom ACPI-only build with either firmware fixes setting. Exact replay requires the default. |
 | `ENABLE_INLINE_ECC` | `auto` preserves the vendor profile. `false` and `true` build a full-image control and experimental request respectively. See [DDR application and recovery](ddr-ecc-qualification.md#full-image-selection). |
 | `ENABLE_EXT4` | Off. Add read-only Ext4Dxe to one custom target with either firmware fixes setting. Exact vendor replay requires it off. |
-| `FIRMWARE_NETWORK` | `auto` follows the board defaults. `on` includes the stack and network boot, `no-boot` keeps the stack without built-in PXE and HTTP boot, and `off` omits the stack and onboard UNDI. |
-| `RTL8126_DRIVER` | `auto` retains vendor UNDI with networking enabled. `undi` explicitly selects it. `snp` selects the experimental native RTL8126 driver. `off` includes neither driver. |
+| `FIRMWARE_NETWORK` | `auto` follows the board defaults. `on` includes the stack and network boot, `no-boot` keeps the stack without built-in PXE and HTTP boot, and `off` omits the stack and both onboard drivers. |
+| `RTL8126_DRIVER` | `auto` retains vendor UNDI with networking enabled. `undi` explicitly selects it. `snp` selects native RTL8126 SNP. `off` omits both Realtek drivers while keeping the selected network stack. |
 | `RTL8126_UNDI` | Legacy selector for the vendor RTL8125/RTL8126 driver. `auto` follows the driver selection and networking. Explicit `on` or `off` must agree with the new selector when both are specified. |
 | `X86_OPROM_EMULATOR` | `auto` includes the x64 UEFI Option ROM emulator on O6 and omits it on O6N. Automatic dispatch also depends on the applicable Setup policy. |
 
 Network, Option ROM and DDR selections are independent of firmware fixes.
-Exact replay requires the default selections. Explicit `snp` or `undi` requires
-the network stack. Use `no-boot` to keep network protocols without PXE and
-HTTP boot. Native SNP covers two RTL8126 revisions only. Keep the packaged
-`rge-license` with it. Physical DMA teardown and network boot qualification
-remain outstanding. With firmware networking off,
-local storage boot and the bundled update tools remain available. There is
-no qualified Wake-on-LAN setting for wake from shutdown.
+Exact replay requires the default selections. Local storage boot and the
+bundled update tools remain available with firmware networking off. There
+is no qualified Wake-on-LAN setting for wake from shutdown.
+
+### Native RTL8126 networking
+
+Use `make build FIRMWARE_BOARD=O6 RTL8126_DRIVER=snp` for one maintained
+custom target. This selects the native Simple Network Protocol driver
+independently of firmware fixes and experimental Setup. Add
+`FIRMWARE_NETWORK=no-boot` to keep EFI networking without built-in PXE and
+HTTP boot. Both `snp` and `undi` require the network stack. Keep the
+packaged `rge-license` with the native driver. Use vendor UNDI for RTL8125.
+
+Hardware coverage is limited to O6 with Radxa 1.2.4, EDK2 202611 and
+RTL8126 XID `0x64900000`. A wired port exchanged directed ARP and passed
+shutdown and rebind. Both ports reported DMA cleanup before OS takeover
+in an instrumented build. Physical DHCP, PXE/TFTP, traffic on the other
+port, O6N, XID `0x64a00000` and earlier EDK2 handoffs remain unverified.
+On 202208 and 202211 an active interface can retain 576 KiB at exit.
+The driver halts if it cannot confirm DMA has stopped. Provide independent
+power control for recovery.
 
 ### ACPI-only firmware
 

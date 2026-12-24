@@ -146,6 +146,16 @@ class InventoryTests(unittest.TestCase):
             with self.assertRaises(inv.ReconstructionError):
                 inv.check(flash([*stack.values(), *extra]), "O6", "auto", "auto", "auto", "snp")
 
+    def test_native_snp_without_network_boot(self):
+        stack = profile(boot=False, undi=False)
+        image = flash([*stack.values(), module("OrionSnp")])
+        result = inv.check(image, "O6", "no-boot", "auto", "auto", "snp")
+        self.assertIn("MnpDxe", result["stack"])
+        self.assertFalse(result["boot"] or result["undi_pci_ids"])
+        for network in ("auto", "off"):
+            with self.assertRaises(inv.ReconstructionError):
+                inv.check(image, "O6", network, "auto", "auto", "snp")
+
     def test_pooled_ping_command(self):
         for literal in ("Single stepping", "Cascade vector mapping"):
             data = bytearray(executable(bytes(32) + (literal + "\0").encode("utf-16le")))

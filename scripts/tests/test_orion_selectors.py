@@ -48,6 +48,18 @@ class PrebootSelectionTests(unittest.TestCase):
             self.assertIn("ENABLE_EXT4", self.probe("ENABLE_EXT4=" + bad, reject=True))
         self.assertIn("custom", self.probe("ARTEFACT_MODE=upstream", "ENABLE_EXT4=true", reject=True))
 
+    def test_driver_selection_changes_only_the_realtek_arguments(self):
+        for fixes in ("false", "true"):
+            for network in ("auto", "no-boot"):
+                options = ["ENABLE_FIRMWARE_FIXES=" + fixes, "FIRMWARE_NETWORK=" + network]
+                suffix, original = self.probe(*options)
+                self.assertEqual((original["RTL8126_DRIVER"], original["RTL8126_UNDI"]), ("auto", "auto"))
+                for mode, legacy in (("undi", "on"), ("snp", "off"), ("off", "off")):
+                    with self.subTest(fixes=fixes, network=network, driver=mode):
+                        label, args = self.probe(*options, "RTL8126_DRIVER=" + mode)
+                        self.assertEqual(label, f"{suffix}+undi_{legacy}+rtl8126_{mode}")
+                        self.assertEqual(args, dict(original, RTL8126_DRIVER=mode, RTL8126_UNDI=legacy))
+
     def test_explicit_drivers_and_vendor_ddr(self):
         for key in ("RTL8126_DRIVER", "ENABLE_INLINE_ECC"):
             self.assertEqual(self.probe()[1][key], "auto")

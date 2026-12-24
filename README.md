@@ -33,6 +33,10 @@ disabled. Check the [qualification guidance](docs/src/release-qualification.md)
 for the distinction between a verified build and a physical board test.
 Use independent recovery for tester images.
 
+Custom builds also support [native RTL8126 networking](docs/src/build-variables.md#native-rtl8126-networking)
+with `RTL8126_DRIVER=snp`. Vendor UNDI remains the default with networking
+enabled and retains RTL8125 support.
+
 ## Repository maintenance
 
 Contributors can start with [`MAINTENANCE.md`](MAINTENANCE.md).
@@ -48,7 +52,7 @@ and to the Orion community for hardware testing and recovery feedback.
 HeyMeco’s edk2-cix-sky1 project provides the [Sky1 emulator](config/firmware-emulator.json)
 and the basis for the [experimental SE work](scripts/experimental/sky1_se/README.md).
 See the [upstream notice](LICENSES/HeyMeco-edk2-cix-sky1.txt).
-The [experimental RTL8126 driver](scripts/experimental/rtl8126/README.md)
+The [native RTL8126 driver](scripts/experimental/rtl8126/README.md)
 draws on Kevin Lo’s OpenBSD rge driver. Its [component notices](scripts/experimental/rtl8126/rge-license)
 also cover the Realtek firmware data.
 
