@@ -31,6 +31,8 @@ class FirmwareEvidenceTests(unittest.TestCase):
 
     def fixture(self, *, fixes=False, experimental=False, cix=False, chain=True, fd_size=0, diagnostic=""):
         mode = "custom+fixes" if fixes else "custom"
+        if cix:
+            mode += "+cix_1.2"
         root = self.output / RELEASE / mode / BOARD / LEAF
         root.mkdir(parents=True)
         self.image = root / evidence.FULL_IMAGE
@@ -262,6 +264,13 @@ class FirmwareEvidenceTests(unittest.TestCase):
     def test_rejects_missing_chain_for_cix_signed_even_with_a_verified_bl1(self):
         self.fixture(fixes=True, cix=True, chain=False)
         with self.assertRaisesRegex(ReconstructionError, "exactly one firmware-chain"):
+            self.validate()
+
+    def test_rejects_cix_image_mirrored_as_vendor(self):
+        self.fixture(fixes=True, cix=True)
+        mode = self.output / RELEASE / "custom+fixes+cix_1.2"
+        mode.rename(mode.with_name("custom+fixes"))
+        with self.assertRaisesRegex(ReconstructionError, "outside the selected"):
             self.validate()
 
     def test_requires_cix_chain_to_bind_the_exact_image_bytes(self):

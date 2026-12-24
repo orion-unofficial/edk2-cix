@@ -260,7 +260,7 @@ def validate_install(root: Path, report: dict, source: dict, board: str, version
         relative = relative.with_name(relative.name + "+ext4")
     if acpi_only:
         relative = relative.with_name(relative.name + "+acpi_only")
-    for key in ("ENABLE_INLINE_ECC", "RTL8126_DRIVER"):
+    for key in ("ENABLE_INLINE_ECC", "RTL8126_DRIVER", "TF_A"):
         require(data["options"].get(key, "") in ("", "auto"), f"unexpected installed {key}")
     require(data["options"].get("ENABLE_DEVICETREE", "") in ({"false"} if acpi_only else {"", "true"}),
             "installed Device Tree selection differs from the requested build")
@@ -401,6 +401,8 @@ def validate(output: Path, release: str, board: str, fixes: bool, experimental: 
     chain = evidence_path(output, "firmware-chain-validation.json")
     producer = evidence_path(output, "firmware-build-source.json")
     mode = "custom+fixes" if fixes else "custom"
+    if cix_signed:
+        mode += "+cix_1.2"
     require(not source_sfh or (board == "O6" and not cix_signed), "source SFH needs O6 vendor early boot")
     if source_sfh:
         mode += "+source_sfh"

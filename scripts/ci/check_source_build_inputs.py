@@ -618,6 +618,18 @@ def main() -> None:
                 helper = blobs[helper_entry.object_id] if helper_entry else b""
                 if not archived:
                     makefile = show_file(ROOT, ref, "src/Makefile")
+                    # Independent TF-A uses the published SoC signer even on
+                    # lines without a bundled OP-TEE builder. Such lines must
+                    # still carry the exact historical stock chain validator.
+                    if (show_file(ROOT, ref, "src/scripts/independent_tf_a.py", check=False)
+                            != (ROOT / "scripts/independent_tf_a.py").read_bytes()
+                            or hashlib.sha256(signing_keys.get("cix_privatekey.pem", b"")).hexdigest()
+                            != CIX_KEY_SHA256["cix_privatekey.pem"]):
+                        checked[tree].append("independent TF-A helper or signing input differs")
+                    if (set(signing_keys) == {"cix_privatekey.pem"}
+                            and b"$(error CIX_RELEASE must be empty:" in makefile
+                            and b"CIX_RELEASE_SIGNING_KEYS_DIR" not in makefile):
+                        signing_keys = {}
                     if show_file(ROOT, ref, "scripts/orion-options.mk", check=False) != (
                             ROOT / "scripts/orion-options.mk").read_bytes():
                         checked[tree].append("driver selector rules differ from build")

@@ -256,7 +256,7 @@ jobs:
           BUILDBOX_PLATFORM: linux/amd64
         run: |
           set -euo pipefail
-          if [[ ! -f "${FIRMWARE_WORKTREE}/custom/signing-keys/cix-1.2/cix_privatekey.pem" ]]; then
+          if [[ ! -f "${FIRMWARE_WORKTREE}/custom/signing-keys/cix-1.2/bl32_privatekey.pem" ]]; then
             echo "Selected source checkpoint does not support CIX_RELEASE=1.2; skipping its optional qualification."
             exit 0
           fi
@@ -269,7 +269,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ ! -f "${FIRMWARE_WORKTREE}/custom/signing-keys/cix-1.2/cix_privatekey.pem" ]]; then
+          if [[ ! -f "${FIRMWARE_WORKTREE}/custom/signing-keys/cix-1.2/bl32_privatekey.pem" ]]; then
             echo "Selected source checkpoint does not support CIX_RELEASE=1.2; skipping its optional image build."
             exit 0
           fi

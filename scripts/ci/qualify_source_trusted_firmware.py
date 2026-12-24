@@ -13,6 +13,8 @@ if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from firmware_chain import Certificate, parse_fip, validate_fip
+from build.verify_tf_a import component_path
+from independent_tf_a import bind, sha256, source_hash
 from validate_firmware_chain import CIX_SIGNING_KEYS, PACKAGE, load_catalog, preflight, reference
 
 
@@ -53,7 +55,33 @@ bash src/scripts/build_cix_release_bootloader2.sh \
     --output "$build_root/bootloader2.img" \
     --cross-compile "$cross_compile" --jobs "$(nproc)" \
     --cache-root "$PWD/build-cache/cix-release" "${fix_args[@]}"
+if [[ -n "$5" ]]; then
+    mkdir -p "$build_root/independent"
+    flags=()
+    if [[ "$1" == true ]]; then flags+=(--fixes); fi
+    python3 src/scripts/independent_tf_a.py --source "$PWD/src/$5" \
+        --key "$PWD/custom/signing-keys/cix-1.2/cix_privatekey.pem" \
+        --package "$package" --cache "$PWD/build-cache/cix-release" \
+        --output "$build_root/independent/bootloader2.img" \
+        --cross "$cross_compile" --jobs "$(nproc)" "${flags[@]}"
+fi
 '''
+
+
+def check_independent(directory, source, package, selected, fixes):
+    image = (directory / "bootloader2.img").read_bytes()
+    receipt = json.loads((directory / "tf-a.json").read_bytes())
+    stock = (package / "Firmwares/bootloader2.img").read_bytes()
+    entries = parse_fip(image)
+    if (image != bind(stock, selected, entries["soc-fw"], entries["soc-fw-cert"])
+            or entries["soc-fw"] == parse_fip(stock)["soc-fw"]
+            or receipt["trace"] is not False or receipt["log_fixes"] is not fixes
+            or receipt["source"] != source_hash(source)
+            or receipt["bl31"] != sha256(entries["soc-fw"])
+            or receipt["bl32"] != sha256(entries["tos-fw"])
+            or receipt["signed_fip"] != sha256(image)):
+        raise RuntimeError("unexpected independent TF-A composition")
+    return receipt
 
 
 def main():
@@ -76,12 +104,15 @@ def main():
     package = worktree / PACKAGE
     selected = reference(package, load_catalog())
     preflight(package, selected, args.cix_release, 'custom')
+    independent = ""
+    if args.cix_release == "1.2" and args.stmm == "vendor":
+        independent = component_path(worktree)
     records = []
     for fixes in ('false', 'true'):
         # Verify the helper's real signed output before a full-image build.
         subprocess.run([str(worktree / 'scripts/run_in_buildbox.sh'),
                         'bash', '-euc', DEVELOPMENT_BUILD, 'trusted-component-check', fixes,
-                        'tee-unofficial' if args.cix_release == 'unofficial' else 'tee', args.stmm, tfa],
+                        'tee-unofficial' if args.cix_release == 'unofficial' else 'tee', args.stmm, tfa, independent],
                        cwd=worktree, env=dict(os.environ,
                                               CIX_RELEASE='',
                                               EDK2_CIX_BUILDBOX_IMAGE=os.environ.get('EDK2_CIX_BUILDBOX_IMAGE') or f'mcr.microsoft.com/devcontainers/base:{args.distro}',
@@ -105,6 +136,9 @@ def main():
         records.append({'tf_a_fixes': fixes, 'compilation': 'passed',
                         'certificate_chain': 'verified', 'image_size': image.stat().st_size,
                         'delegations': delegations, 'fip': result, 'standalone_mm': stmm})
+        if independent:
+            records[-1]["independent_tf_a"] = check_independent(
+                image.parent / "independent", worktree / "src" / independent, package, selected, fixes == "true")
     args.report.parent.mkdir(parents=True, exist_ok=True)
     report = {'status': 'verified', 'cix_release': args.cix_release,
               'stmm': args.stmm, 'variants': records}
