@@ -14,13 +14,13 @@ GROUPS = ("checks", "inputs", *UNITS)
 
 
 def shard_for(module):
-    # The full supported-tree render alone costs about 4.5 minutes. Keep
-    # module and class fixtures together, including new/discovered tests.
-    if module == "tests.test_render_compatibility":
+    # Keep module/class fixtures together. The independent Git index
+    # oracle and upstream renders together cost an entire runner slot.
+    if module == "tests.test_release_tree_expectations":
         return "unit3"
-    if module <= "tests.test_firmware_build_recipe":
+    if module <= "tests.test_firmware_ci_matrix":
         return "unit1"
-    if module < "tests.test_render_compatibility":
+    if module < "tests.test_radxa_aml_compatibility":
         return "unit2"
     return "unit4"
 

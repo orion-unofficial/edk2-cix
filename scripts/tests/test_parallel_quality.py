@@ -52,6 +52,11 @@ class SchedulingTests(unittest.TestCase):
         self.assertIn('test "$OUTCOME" = success', workflow)
         self.assertIn("python3 scripts/ci/quality_shards.py verify\n", workflow)
 
+    def test_expensive_modules_do_not_share_a_shard(self):
+        modules = ("firmware_build_recipe", "firmware_reconfiguration",
+                   "release_tree_expectations", "selected_release_entry")
+        self.assertCountEqual([shards.shard_for("tests.test_" + name) for name in modules], shards.UNITS)
+
     def test_duplicate_discovery_and_empty_partition_rejected(self):
         case = unittest.FunctionTestCase(lambda: None)
         with self.assertRaisesRegex(ValueError, "duplicate"):
