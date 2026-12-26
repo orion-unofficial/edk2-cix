@@ -216,16 +216,17 @@ class CustomTogglePcdsTest(unittest.TestCase):
         self.assertIn("#define PCIE_SMMU_ENABLE        0", common_defines)
 
         makefile = read_repo_text("src/Makefile")
-        self.assertIn(
-            "DEBUG_GCC_AARCH64_ASLCC_FLAGS   = "
-            "DEF(GCC_ASLCC_FLAGS) -DENABLE_FIRMWARE_FIXES=1",
-            makefile,
-        )
-        self.assertIn(
-            "RELEASE_GCC_AARCH64_ASLCC_FLAGS   = "
-            "DEF(GCC_ASLCC_FLAGS) -DENABLE_FIRMWARE_FIXES=1",
-            makefile,
-        )
+        tools = read_repo_text("src/edk2/BaseTools/Conf/tools_def.template")
+        tags = re.findall(r"^\*_(GCC5?)_AARCH64_CC_PATH\s*=", tools, re.M)
+        selected = re.findall(r"build -a AARCH64 -t (GCC5?) -p ", makefile)
+        self.assertEqual(len(selected), 1)
+        self.assertIn(selected[0], tags)
+        self.assertRegex(tools, r"(?m)^DEFINE\s+GCC_ASLCC_FLAGS\s*=")
+        for target in ("DEBUG", "RELEASE"):
+            self.assertIn(
+                f"{target}_{selected[0]}_AARCH64_ASLCC_FLAGS   = "
+                "DEF(GCC_ASLCC_FLAGS) -DENABLE_FIRMWARE_FIXES=1", makefile
+            )
 
     def test_cpu_performance_order_and_static_cppc_classes_match_sky1(self) -> None:
         configuration_manager = read_repo_text(
@@ -332,12 +333,27 @@ class CustomTogglePcdsTest(unittest.TestCase):
             ("custom/overlay/edk2-platforms/Platform/CIX/Sky1/Drivers/FwVersionDxe/FwVersionProtocolTest.inf", True),
             ("custom/overlay/edk2-platforms/Platform/CIX/Sky1/Drivers/FwVersionDxe/SmbiosType45.c", True),
             ("custom/overlay/edk2-platforms/Platform/CIX/Sky1/Drivers/FwVersionDxe/UefiMemRecords.h", True),
-            ("custom/overlay/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/AcpiMpamTables.inf", True),
-            ("custom/overlay/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/Mpam.aslc", True),
         )
         for relative_path, expect_symlink in cases:
             with self.subTest(path=relative_path):
                 self.assertEqual((REPO_ROOT / relative_path).is_symlink(), expect_symlink)
+
+    def test_mpam_companions_match_the_selected_headers(self) -> None:
+        tables = "edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables"
+        overlay = REPO_ROOT / "custom/overlay" / tables
+        compat = (overlay / "MpamCompat.h").is_file()
+        for name in ("Mpam.aslc", "AcpiMpamTables.inf"):
+            item = overlay / name
+            if compat:
+                self.assertFalse(item.is_symlink())
+                self.assertIn("MpamCompat.h", item.read_text(encoding="utf-8"))
+            else:
+                self.assertTrue(item.is_symlink())
+                self.assertEqual(item.resolve(strict=True), REPO_ROOT / "src" / tables / name)
+        if compat:
+            self.assertIn('} EFI_ACPI_MPAM_MSC_NODE;', (overlay / "MpamCompat.h").read_text(encoding="utf-8"))
+        else:
+            self.assertTrue((REPO_ROOT / "src/edk2/MdePkg/Include/IndustryStandard/Mpam.h").is_file())
 
     def test_mpam_is_gated_and_links_to_the_shared_l3(self) -> None:
         dsc = read_repo_text(
@@ -357,14 +373,15 @@ class CustomTogglePcdsTest(unittest.TestCase):
             fdf,
         )
         for relative_path in (
-            "src/edk2-platforms/Platform/Radxa/Orion/O6/O6.fdf",
-            "src/edk2-platforms/Platform/Radxa/Orion/O6N/O6N.fdf",
+            "custom/overlay/edk2-platforms/Platform/Radxa/Orion/O6/O6.fdf",
+            "custom/overlay/edk2-platforms/Platform/Radxa/Orion/O6N/O6N.fdf",
             "src/edk2-platforms/Platform/CIX/Sky1/Merak/Merak.fdf",
             "src/edk2-platforms/Platform/CIX/Sky1/Edge/Edge.fdf",
         ):
             with self.subTest(path=relative_path):
                 board_fdf = read_repo_text(relative_path)
-                self.assertIn("RAW ASL Optional       |.aml", board_fdf)
+                rule = board_fdf.split("[Rule.Common.USER_DEFINED.ACPITABLE]", 1)[1].split("[", 1)[0]
+                self.assertRegex(rule, r"(?m)^\s*RAW\s+ASL\s+Optional\s+\|\.aml\s*$")
 
         mpam = read_repo_text(
             "src/edk2-platforms/Platform/CIX/Sky1/Drivers/AcpiSocTables/Mpam.aslc"
@@ -414,10 +431,10 @@ class CustomTogglePcdsTest(unittest.TestCase):
         common = read_repo_text(
             "src/edk2-platforms/Platform/CIX/Sky1/Sky1Common.dsc.inc"
         )
-        provider = "MdePkg/Library/ArmLib/ArmBaseLib.inf"
-        self.assertIn(f"ArmLib|{provider}", common)
-        self.assertNotIn("ArmPkg/Library/ArmLib/ArmBaseLib.inf", common)
-        self.assertTrue((REPO_ROOT / "src" / "edk2" / provider).is_file())
+        providers = [f"{pkg}/Library/ArmLib/ArmBaseLib.inf" for pkg in ("MdePkg", "ArmPkg")]
+        available = [p for p in providers if (REPO_ROOT / "src/edk2" / p).is_file()]
+        self.assertEqual(len(available), 1)
+        self.assertEqual(re.findall(r"(?m)^\s*ArmLib\|([^\s#]+)", common), available)
 
     def test_radxa_capsule_library_uses_the_retained_sky1_provider(self) -> None:
         provider = (
