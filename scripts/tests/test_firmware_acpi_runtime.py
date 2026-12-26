@@ -78,6 +78,27 @@ static int fixes;
 
 
 class FirmwareAcpiRuntimeTests(unittest.TestCase):
+    def test_spi1_does_not_request_an_unpublished_header_group(self):
+        path = 'Drivers/AcpiSocTables/Dsdt-Spi.asl'
+        spi = source(path)
+        vendor = repo_source('src/edk2-platforms/Platform/CIX/Sky1/' + path)
+        original = preprocess(vendor, False)
+        self.assertEqual(preprocess(spi, False), original)
+        group = '"pinctrl_fch_spi1"'
+        claims = [line for line in original.splitlines(keepends=True) if group in line]
+        self.assertEqual(len(claims), 1)
+        self.assertIn('PinGroupFunction(', claims[0])
+        self.assertIn(r'"\\_SB.MUX0"', claims[0])
+        self.assertIn(claims[0], original.split('Device (SPI1)')[1])
+        # Keep the rest of SPI1, SPI0 and both sets of suppliers intact.
+        self.assertEqual(preprocess(spi, True), original.replace(claims[0], ''))
+        for board, template in [('O6', 'RadxaO6Iomux.asl'), ('O6N', 'Iomux.asl.template')]:
+            path = ('custom/overlay/edk2-platforms/Platform/Radxa/Orion/'
+                    f'{board}/Drivers/AcpiPlatfomTables/{template}')
+            mux = preprocess(repo_source(path), True)
+            self.assertIn('"pinctrl_fch_spi0"', mux)
+            self.assertNotIn(group, mux)
+
     def test_dsp_mailbox_expansion_is_in_the_effective_custom_overlay(self):
         text = source('Drivers/AcpiSocTables/Dsdt-Dsp.asl')
         original = preprocess(text, False)
