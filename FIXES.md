@@ -102,6 +102,14 @@ before any NVMe or other PCIe-connected root device becomes visible. This
 setting exists because the two ACPI PCIe models are mutually exclusive in
 practice on Linux, and exposing both at once is not a stable long-term answer.
 
+### USB-C PD alert handling
+
+On O6N and O6, check GPIO reads and timer creation before using their
+results. If polling cannot start, retain the installed PD protocol and
+its cached state. A failed port read at startup still selects the board
+defaults. A later failed read does not replace the last known state.
+These checks cannot establish connectivity to a non-responding controller.
+
 ### USB-C PD Shared Interrupt Declaration
 
 The two RTS5453 USB-C Power Delivery controllers on Orion O6 share the same
