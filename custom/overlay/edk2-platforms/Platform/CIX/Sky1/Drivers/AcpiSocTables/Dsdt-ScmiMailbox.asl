@@ -133,7 +133,8 @@ Device (SHM1) {
   })
 }
 
-Name (SCMS, 0)  // SCMI STA
+// The clock bridge and non-CPU performance domains require both providers.
+Name (SCMS, One)
 
 Device (SCMI) {
   Name (_HID, "CIXHA006")
