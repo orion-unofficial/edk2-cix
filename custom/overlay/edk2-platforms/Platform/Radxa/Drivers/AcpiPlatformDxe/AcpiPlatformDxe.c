@@ -154,11 +154,6 @@ AcpiHookFunctionOnReadyToBoot (
     }
   }
 
-  Status = UpdateNameAslCode (SIGNATURE_32 ('S', 'C', 'M', 'S'), &(RadxaSetupVar.EnableAcpiScmi), sizeof (RadxaSetupVar.EnableAcpiScmi));
-  if (EFI_ERROR (Status)) {
-    DEBUG ((DEBUG_ERROR, "%a: Update SCMS failed, Status=%r\n", __FUNCTION__, Status));
-  }
-
   if (FixedPcdGetBool (PcdCustomFirmwareFixesEnable)) {
     Status = UpdateNameAslCode (SIGNATURE_32 ('P', 'C', 'D', 'M'), &(RadxaSetupVar.PcieDeviceModel), sizeof (RadxaSetupVar.PcieDeviceModel));
     if (EFI_ERROR (Status)) {
