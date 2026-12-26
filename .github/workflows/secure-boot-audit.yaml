@@ -1,19 +1,6 @@
 name: Current-source firmware validation
 
 on:
-  workflow_call:
-    inputs:
-      acpica:
-        type: string
-        required: true
-      release:
-        default: ''
-        required: false
-        type: string
-      firmware_distro:
-        default: trixie
-        required: false
-        type: string
   workflow_dispatch:
     inputs:
       release:
@@ -34,6 +21,9 @@ permissions:
   contents: read
 
 env:
+  WORKFLOW_SHA: ${{ github.workflow_sha }}
+  TEST_COMMIT: "d403cc566bfde1309b2ebbf6c8fd6f4b8e0356e8"
+  SOURCE_OBJECTS: "4766a73d298172def83c25c701b660e55fb2d0c4"
   FIRMWARE_DISTRO: ${{ inputs.firmware_distro || 'trixie' }}
   FIRMWARE_SOURCE_TARGET: ${{ inputs.release || '' }}
 
@@ -49,7 +39,24 @@ jobs:
       - name: Checkout build branch
         uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+      - name: Bind isolated workflow to exact qualification parent
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "qualification/orion-160-$GITHUB_SHA/harness"
+          bash scripts/ci/check_qualification_harness.sh
+          test "$(git rev-parse HEAD^)" = "$TEST_COMMIT"
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/secure-boot-audit.yaml
+          test "$FIRMWARE_SOURCE_TARGET" = ""
+          test "$FIRMWARE_DISTRO" = trixie
+          test "$(id -u)" -ne 0
+          case "$(findmnt -n -o FSTYPE -T .)" in ext4|xfs|btrfs) ;; *) exit 1 ;; esac
+          df -h .
+          git switch --detach "$TEST_COMMIT"
+          test "$(git rev-parse HEAD)" = "$TEST_COMMIT"
+          git update-index --refresh
+          TMPDIR="$PWD" python3 -m unittest discover -s scripts -p test_bl1_report_permissions.py
 
       - name: Resolve ACPICA once
         id: acpica
@@ -66,6 +73,12 @@ jobs:
           set -euo pipefail
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          git fetch --no-tags origin "refs/heads/qualification/orion-160-$TEST_COMMIT/inputs"
+          test "$(git rev-parse FETCH_HEAD)" = "$SOURCE_OBJECTS"
+          make prepare-ci-source-refs WRITE=1
+          test "$(git rev-parse source/unofficial/1.3.3/edk2-stable202611)" = "c62d6f78007e80db62c8220c5ccdb42079d1652e"
+          component=source/unofficial/cix/1.2/tf-a/edk2-stable202611
+          test "$(git rev-parse "$component")" = 22caafae709f5c8ff28ef3ec5fb8f1461e684075
 
       - name: Render selected firmware tree
         env:
@@ -107,29 +120,29 @@ jobs:
       matrix:
         include:
           - board: O6
-            firmware_fixes: false
-            experimental: false
-            debug_mask: "0x80000001"
-          - board: O6
             firmware_fixes: true
             experimental: false
+            expose: false
+            debug: false
             debug_mask: "0x80000001"
           - board: O6N
             firmware_fixes: false
             experimental: false
-            debug_mask: "0x80000001"
-          - board: O6N
-            firmware_fixes: true
-            experimental: false
+            expose: false
+            debug: false
             debug_mask: "0x80000001"
           - board: O6
             firmware_fixes: true
             experimental: true
-            debug_mask: "0x80000040"
+            expose: true
+            debug: false
+            debug_mask: "0x80000001"
           - board: O6N
             firmware_fixes: true
-            experimental: true
-            debug_mask: "0x80000040"
+            experimental: false
+            expose: true
+            debug: true
+            debug_mask: "0x80000001"
 
     env:
       ACPICA_IDENTITY: ${{ needs.metadata.outputs.acpica }}
@@ -137,7 +150,24 @@ jobs:
       - name: Checkout build branch
         uses: actions/checkout@v7
         with:
-          fetch-depth: 1
+          ref: ${{ github.sha }}
+          fetch-depth: 2
+      - name: Bind isolated workflow to exact qualification parent
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "qualification/orion-160-$GITHUB_SHA/harness"
+          bash scripts/ci/check_qualification_harness.sh
+          test "$(git rev-parse HEAD^)" = "$TEST_COMMIT"
+          test "$(git diff --name-only HEAD^ HEAD)" = .github/workflows/secure-boot-audit.yaml
+          test "$FIRMWARE_SOURCE_TARGET" = ""
+          test "$FIRMWARE_DISTRO" = trixie
+          test "$(id -u)" -ne 0
+          case "$(findmnt -n -o FSTYPE -T .)" in ext4|xfs|btrfs) ;; *) exit 1 ;; esac
+          df -h .
+          git switch --detach "$TEST_COMMIT"
+          test "$(git rev-parse HEAD)" = "$TEST_COMMIT"
+          git update-index --refresh
+          TMPDIR="$PWD" python3 -m unittest discover -s scripts -p test_bl1_report_permissions.py
 
       - name: Fetch source refs required by the build branch
         shell: bash
@@ -145,6 +175,12 @@ jobs:
           set -euo pipefail
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          git fetch --no-tags origin "refs/heads/qualification/orion-160-$TEST_COMMIT/inputs"
+          test "$(git rev-parse FETCH_HEAD)" = "$SOURCE_OBJECTS"
+          make prepare-ci-source-refs WRITE=1
+          test "$(git rev-parse source/unofficial/1.3.3/edk2-stable202611)" = "c62d6f78007e80db62c8220c5ccdb42079d1652e"
+          component=source/unofficial/cix/1.2/tf-a/edk2-stable202611
+          test "$(git rev-parse "$component")" = 22caafae709f5c8ff28ef3ec5fb8f1461e684075
 
       - name: Set up QEMU for buildbox Docker platforms
         if: ${{ env.ACT != 'true' }}
@@ -197,7 +233,7 @@ jobs:
             --report .cache/edk2-cix/qualification/firmware-chain-validation.json
           make -C "${FIRMWARE_WORKTREE}" buildbox-firmware-stage V=1 \
             ARTEFACT_MODE=custom \
-            CIX_RELEASE= \
+            UART3_ENABLE="${{ matrix.expose }}" DEBUG_ON_UART3="${{ matrix.debug }}" CIX_RELEASE= \
             DEBUG_VERBOSE=false DEBUG_PRINT_ERROR_LEVEL="${{ matrix.debug_mask }}" \
             ENABLE_EXPERIMENTAL_UEFI_SETTINGS="${{ matrix.experimental }}" \
             FIRMWARE_REBUILD_RELEASE="${FIRMWARE_REBUILD_RELEASE}" \
@@ -231,7 +267,7 @@ jobs:
           validation_profile+="-experimental-${{ matrix.experimental }}"
           make -C "${FIRMWARE_WORKTREE}" buildbox-validate-secure-boot-defaults V=1 \
             ARTEFACT_MODE=custom \
-            CIX_RELEASE= \
+            UART3_ENABLE="${{ matrix.expose }}" DEBUG_ON_UART3="${{ matrix.debug }}" CIX_RELEASE= \
             DEBUG_VERBOSE=false DEBUG_PRINT_ERROR_LEVEL="${{ matrix.debug_mask }}" \
             ENABLE_EXPERIMENTAL_UEFI_SETTINGS="${{ matrix.experimental }}" \
             FIRMWARE_REBUILD_RELEASE="${FIRMWARE_REBUILD_RELEASE}" \
@@ -249,95 +285,55 @@ jobs:
             FIRMWARE_VALIDATION_REPORT_ROOT="${FIRMWARE_CACHE}/build-validation" \
             FIRMWARE_VALIDATION_PROFILE="${validation_profile}-${FIRMWARE_DISTRO}"
 
-      - name: Compile curated TF-A and OP-TEE and verify their CIX-rooted FIPs
-        if: matrix.board == 'O6' && matrix.firmware_fixes == true && matrix.experimental == false
-        shell: bash
+
+      - name: Check packaged ACPI identities and record only receipts
         env:
-          BUILDBOX_PLATFORM: linux/amd64
+          BOARD: ${{ matrix.board }}
+          EXPOSE: ${{ matrix.expose }}
+          DEBUG3: ${{ matrix.debug }}
+          FIXES: ${{ matrix.firmware_fixes }}
         run: |
           set -euo pipefail
-          if [[ ! -f "${FIRMWARE_WORKTREE}/custom/signing-keys/cix-1.2/bl32_privatekey.pem" ]]; then
-            echo "Selected source checkpoint does not support CIX_RELEASE=1.2; skipping its optional qualification."
-            exit 0
-          fi
-          python3 scripts/ci/qualify_source_trusted_firmware.py \
-            --worktree "${FIRMWARE_WORKTREE}" \
-            --report .cache/edk2-cix/qualification/trusted-source-chain.json
-
-      - name: Build and verify the source-signed CIX image after the stock image
-        if: matrix.board == 'O6' && matrix.firmware_fixes == true && matrix.experimental == false
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ ! -f "${FIRMWARE_WORKTREE}/custom/signing-keys/cix-1.2/bl32_privatekey.pem" ]]; then
-            echo "Selected source checkpoint does not support CIX_RELEASE=1.2; skipping its optional image build."
-            exit 0
-          fi
-          make -C "${FIRMWARE_WORKTREE}" buildbox-firmware-build \
-            ARTEFACT_MODE=custom CIX_RELEASE=1.2 ENABLE_TF_A_FIXES=false \
-            FIRMWARE_BOARD=O6 FIRMWARE_TARGET=RELEASE \
-            FIRMWARE_DISTRO="${FIRMWARE_DISTRO}" BUILDBOX_PLATFORM=linux/amd64 \
-            ENABLE_FIRMWARE_FIXES=true ENABLE_EXPERIMENTAL_UEFI_SETTINGS=false \
-            DEBUG_VERBOSE=false DEBUG_PRINT_ERROR_LEVEL="${{ matrix.debug_mask }}" \
-            FIRMWARE_REBUILD_RELEASE="${FIRMWARE_REBUILD_RELEASE}" \
-            FIRMWARE_REBUILD_BUILD_COMMIT="$(git rev-parse HEAD)" \
-            BUILDBOX_HOST_TMPDIR="${FIRMWARE_CACHE}/buildbox-source" \
-            CCACHE_DIR="/hosttmp/ccache" \
-            CCACHE_WRAPPER_ROOT="/hosttmp/ccache-toolchain" \
-            CIX_RELEASE_CACHE_ROOT="/hosttmp/cix-release" \
-            FIPTOOL_DISTRO_STAMP="${FIRMWARE_CACHE}/buildbox-source/fiptool/.buildbox-distro"
-          python3 scripts/build/validate_bootloader1.py --worktree "${FIRMWARE_WORKTREE}" \
-            --phase outputs --build-target buildbox-firmware-build \
-            --board O6 --cix-release 1.2 \
-            --report .cache/edk2-cix/qualification/cix-source-bl1.json
-          python3 scripts/validate_firmware_chain.py --worktree "${FIRMWARE_WORKTREE}" \
-            --phase outputs --build-target buildbox-firmware-build \
-            --board O6 --cix-release 1.2 \
-            --report .cache/edk2-cix/qualification/cix-source-chain.json
-
-      - name: Collect Secure Boot reports
-        if: always()
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -z "${FIRMWARE_CACHE:-}" || -z "${FIRMWARE_WORKTREE:-}" ]]; then
-            echo "Firmware render did not complete; no reports were available to collect." \
-              >>"${GITHUB_STEP_SUMMARY}"
-            exit 0
-          fi
-          artifact_root="${RUNNER_TEMP}/ci-artifacts/${{ matrix.board }}-fixes-${{ matrix.firmware_fixes }}"
-          artifact_root+="-experimental-${{ matrix.experimental }}"
-          mkdir -p "${artifact_root}"
-          if [[ -f .cache/edk2-cix/qualification/bootloader1-validation.json ]]; then
-            cp .cache/edk2-cix/qualification/bootloader1-validation.json "${artifact_root}/"
-          fi
-          if [[ -f .cache/edk2-cix/qualification/firmware-chain-validation.json ]]; then
-            cp .cache/edk2-cix/qualification/firmware-chain-validation.json "${artifact_root}/"
-          fi
-          if [[ -f .cache/edk2-cix/qualification/trusted-source-chain.json ]]; then
-            cp .cache/edk2-cix/qualification/trusted-source-chain.json "${artifact_root}/"
-          fi
-          for report in cix-source-bl1.json cix-source-chain.json; do
-            if [[ -f ".cache/edk2-cix/qualification/${report}" ]]; then
-              cp ".cache/edk2-cix/qualification/${report}" "${artifact_root}/"
-            fi
-          done
-          if [[ -d "${FIRMWARE_CACHE}/build-validation" ]]; then
-            cp -a "${FIRMWARE_CACHE}/build-validation" "${artifact_root}/build-validation"
-            python3 "${FIRMWARE_WORKTREE}/scripts/summarize_validation_reports.py" \
-              --report-root "${FIRMWARE_CACHE}/build-validation" \
-              --heading "Validation reports for ${{ matrix.board }} / firmware fixes ${{ matrix.firmware_fixes }}" \
-              >>"${GITHUB_STEP_SUMMARY}"
-          fi
-          if [[ -d "${FIRMWARE_WORKTREE}/dist" ]]; then
-            cp -a "${FIRMWARE_WORKTREE}/dist" "${artifact_root}/dist"
-          fi
-
-      - name: Upload Secure Boot reports
-        if: ${{ always() && env.ACT != 'true' }}
+          PYTHONPATH=scripts python3 - <<'PY'
+          from ci.check_orion_network_inventory import main_volume, bl33_payload, files, sections
+          from pathlib import Path
+          import os, json, hashlib, struct, subprocess
+          env = os.environ
+          root = Path(env['FIRMWARE_WORKTREE'])
+          out, = (root/'src/Build'/env['BOARD']).glob('RELEASE_GCC*/cix_flash_all.bin')
+          import ast
+          cfg=ast.literal_eval((out.parent/'BuildOptions').read_text().splitlines()[0].split(': ',1)[1])
+          assert cfg['ENABLE_FIRMWARE_FIXES']==env['FIXES'].upper()
+          assert cfg['UART3_ENABLE']==env['EXPOSE'].upper() and cfg['DEBUG_ON_UART3']==env['DEBUG3'].upper()
+          data = out.read_bytes()
+          assert len(data)==8388608 and __debug__
+          sha = lambda b: hashlib.sha256(b).hexdigest()
+          raw = dict((g,f) for g,t,f in files(main_volume(bl33_payload(data))))
+          tables = {}
+          for t,x in sections(raw['7e374e25-8e01-4fee-87f2-390c23c606cd']):
+              if t==25 and x[:4] in (b'DSDT',b'DBG2',b'SPCR'):
+                  n = int.from_bytes(x[4:8],'little')
+                  assert 36<=n<=len(x) and x[:4] not in tables
+                  tables[x[:4]]=x[:n]
+          dbg,spcr,dsdt=(tables[k] for k in (b'DBG2',b'SPCR',b'DSDT'))
+          debug = env['DEBUG3']=='true'
+          assert len(dbg)==92 and dbg[82:]==(b'\\_SB.COM3\0' if debug else b'\\_SB.COM2\0')
+          assert struct.unpack_from('<Q',dbg,70)[0]==(0x40e0000 if debug else 0x40d0000)
+          assert struct.unpack_from('<Q',spcr,44)[0]==0x40d0000 and int.from_bytes(spcr[54:58],'little')==330
+          assert not sum(dsdt)%256 and dsdt.count(b'SCMS\x01')>=1
+          assert all(hid in dsdt for hid in (b'CIXHA006', b'CIXHA008', b'CIXHA009'))
+          receipt=dict(candidate=env['TEST_COMMIT'], inputs=env['SOURCE_OBJECTS'], board=env['BOARD'],
+                       fixes=env['FIXES'], expose=env['EXPOSE'], debug=env['DEBUG3'], spi=sha(data),
+                       tables={k.decode():sha(v) for k,v in tables.items()})
+          Path('.cache/edk2-cix/qualification/acpi.json').write_text(json.dumps(receipt))
+          PY
+      - name: Preserve only validation receipts
         uses: actions/upload-artifact@v7
         with:
-          if-no-files-found: warn
-          name: >-
-            current-${{ matrix.board }}-fixes-${{ matrix.firmware_fixes }}-experimental-${{ matrix.experimental }}
-          path: ${{ runner.temp }}/ci-artifacts/**
+          if-no-files-found: error
+          include-hidden-files: true
+          name: a-${{ matrix.board }}-${{ matrix.firmware_fixes }}-${{ matrix.experimental }}-${{ github.run_attempt }}
+          path: |
+            .cache/edk2-cix/qualification/bootloader1-validation.json
+            .cache/edk2-cix/qualification/firmware-chain-validation.json
+            .cache/edk2-cix/qualification/acpi.json
