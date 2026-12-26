@@ -21,6 +21,14 @@ builds.
 
 ## Included Fixes
 
+### SPI1 header pins
+
+The fixed SPI1 controller keeps its identity, memory, interrupt, clocks
+and reset. Neither Orion board publishes the optional
+`pinctrl_fch_spi1` group under MUX0. Omit that unresolved pin request
+without switching GPIO138 through GPIO142 to a peripheral function.
+SPI0 and the firmware flash interface are unchanged.
+
 ### UART debug identity
 
 DBG2 follows the selected debug port even when UART3 is exposed only as
