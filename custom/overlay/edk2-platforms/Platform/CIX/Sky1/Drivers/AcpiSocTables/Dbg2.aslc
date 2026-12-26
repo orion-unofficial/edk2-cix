@@ -17,7 +17,11 @@
 #define DBG2_NUM_DEBUG_PORTS           1
 #define DBG2_NUM_GAS                   1
 #define DBG2_NS_STR_LENGTH             10
-#define KD_UART_ACPI_PATH_SUFFIX       (FixedPcdGetBool (PcdAcpiUart3Enable) ? '3' : '2')
+// Enabling a peripheral UART does not select the kernel debug port.
+#define KD_UART3_SELECTED  (FixedPcdGetBool (PcdCustomFirmwareFixesEnable) ? \
+                            (FixedPcdGet64 (PcdSerialRegisterBase) == UART3_BASE) : \
+                            FixedPcdGetBool (PcdAcpiUart3Enable))
+#define KD_UART_ACPI_PATH_SUFFIX       (KD_UART3_SELECTED ? '3' : '2')
 #define KD_UART_ACPI_PATH              { '\\', '_', 'S', 'B', '.', 'C', 'O', 'M', KD_UART_ACPI_PATH_SUFFIX, '\0' }
 
 #pragma pack(1)
