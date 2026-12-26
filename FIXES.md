@@ -19,6 +19,11 @@ build path.
 
 ## Included Fixes
 
+### UART debug identity
+
+DBG2 follows the selected debug port even when UART3 is exposed only as
+a peripheral. SPCR still describes the UART2 console when installed.
+
 ### Audio DMA and reserved memory
 
 Fixed firmware reserves the complete legacy HiFi5 aperture at
