@@ -37,7 +37,7 @@ extern EFI_GUID  gRadxaSetupVariableGuid;
 
 typedef struct {
   UINT8     UFSPowerMode;
-  UINT8     EnableAcpiScmi;
+  UINT8     EnableAcpiScmi;  // Legacy offset 1. Ignored by custom ACPI firmware.
   UINT8     PcieDeviceModel;
   UINT8     UsbDeviceModel;
   UINT8     UsbGenericXhciVisible[4];
