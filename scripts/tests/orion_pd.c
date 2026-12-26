@@ -130,12 +130,13 @@ typedef struct {
   VOID *context;
   BOOLEAN armed;
 } EVENT;
-static EVENT alert, delayed;
+static EVENT alert, second, delayed;
 static EFI_STATUS EFIAPI create(UINT32 type, EFI_TPL tpl, EFI_EVENT_NOTIFY fn, VOID *p, EFI_EVENT *out) {
   EVENT *e = fn == PdAlertTimerCallback ? &alert : &delayed;
   assert(type == (EVT_NOTIFY_SIGNAL | EVT_TIMER) && tpl == TPL_CALLBACK);
+  if (e == &alert && alert.notify) e = &second;
   assert(!e->notify);
-  if (fail_create) return EFI_OUT_OF_RESOURCES;
+  if (fail_create == 1 || (fail_create == 2 && e == &second)) return EFI_OUT_OF_RESOURCES;
   e->notify = fn;
   e->context = p;
   *out = e;
@@ -144,9 +145,9 @@ static EFI_STATUS EFIAPI create(UINT32 type, EFI_TPL tpl, EFI_EVENT_NOTIFY fn, V
 static EFI_STATUS EFIAPI arm(EFI_EVENT event, EFI_TIMER_DELAY kind, UINT64 delay) {
   EVENT *e = event;
   ++attempts;
-  assert((e == &alert || e == &delayed) && e->notify && kind == TimerRelative);
-  assert(delay == (e == &alert ? 100000 : 1000000));
-  if (fail_arm) return EFI_DEVICE_ERROR;
+  assert((e == &alert || e == &second || e == &delayed) && e->notify && kind == TimerRelative);
+  assert(delay == (e == &delayed ? 1000000 : 100000));
+  if (fail_arm == 1 || (fail_arm == 2 && e == &second)) return EFI_DEVICE_ERROR;
   e->armed = TRUE;
   return EFI_SUCCESS;
 }
@@ -204,6 +205,30 @@ int main(void) {
     mPdDevList = NULL;
   }
   fail_create = fail_arm = 0;
+#if !O6N
+  // Both real ports share an alert. Split the lines to exercise a partial
+  // start and prove the first callback retains a live context and protocol.
+  pins[2] = 10;
+  for (int fault = 0; fault < 2; ++fault) {
+    fail_create = fault == 0 ? 2 : 0;
+    fail_arm = fault == 1 ? 2 : 0;
+    assert(PdDxeEntryPoint(NULL, NULL) == EFI_SUCCESS && installed);
+    assert(alert.armed && !second.notify && pools == 2);
+    check_state(modes[0], TYPEC_ORIENTATION_NORMAL);
+    UINTN before = reads;
+    fire(&alert);
+    assert(reads == before + 2 && alert.armed && !second.notify && pools == 2);
+    fail_arm = 1;
+    fire(&alert);
+    assert(!alert.notify && !second.notify && pools == 1);
+    check_state(modes[0], TYPEC_ORIENTATION_NORMAL);
+    installed = NULL;
+    FreePool(mPdDevList);
+    mPdDevList = NULL;
+  }
+  pins[2] = 9;
+  fail_create = fail_arm = 0;
+#endif
   UINT8 cmd = 0x5f, data[6];
   fail_pool = 1;
   assert(I2C_Block_Read(&master, addresses[0], &cmd, 1, data, 6) == EFI_OUT_OF_RESOURCES);
@@ -211,7 +236,7 @@ int main(void) {
   assert(I2C_Block_Write(&master, addresses[0], &cmd, 1) == EFI_OUT_OF_RESOURCES);
 #endif
   reads = writes = switched = 0;
-  assert(PdDxeEntryPoint(NULL, NULL) == EFI_SUCCESS && installed && alert.armed);
+  assert(PdDxeEntryPoint(NULL, NULL) == EFI_SUCCESS && installed && alert.armed && !second.notify);
   assert(switched == 1 && reads == (O6N ? 2 : 4) && writes == (O6N ? 1 : 2));
   check_state(modes[0], TYPEC_ORIENTATION_NORMAL);
   assert(installed->SetPhyReadyForAlertIRQ(0) == EFI_SUCCESS);
