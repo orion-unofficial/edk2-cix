@@ -59,7 +59,7 @@ class QualityCoverageTests(unittest.TestCase):
     def test_quality_command_reports_a_heartbeat(self) -> None:
         with (
             patch.object(quality_checks.subprocess, "Popen") as popen,
-            patch.object(quality_checks.time, "monotonic", side_effect=(10.0, 40.0)),
+            patch.object(quality_checks.time, "monotonic", side_effect=(10.0, 40.0, 41.0)),
             io.StringIO() as stderr,
             redirect_stderr(stderr),
         ):

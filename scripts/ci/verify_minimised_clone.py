@@ -14,6 +14,7 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from ci.quality_shards import GROUPS
 from reconstruction_common import ReconstructionError, default_release, format_duration, git, main_wrapper, repo_root, run, temp_dir, temp_root, truthy
 
 
@@ -40,6 +41,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--keep", default=os.environ.get("KEEP", "0"))
     p.add_argument("--repack", default=os.environ.get("REPACK", "1"))
     p.add_argument("--v", default=os.environ.get("V", "0"))
+    p.add_argument("--group", choices=GROUPS)
+    p.add_argument("--receipt", type=Path)
     return p
 
 
@@ -99,7 +102,7 @@ def require_default_branch(bare: Path, checkout: Path | None = None) -> None:
             raise ReconstructionError(f"normal clone of minimised export did not check out build: {detail}")
 
 
-def verify_from_workspace(repo: Path, workspace: Path, keep: bool, repack: str, verbose: bool) -> None:
+def verify_from_workspace(repo: Path, workspace: Path, keep: bool, repack: str, verbose: bool, *, group=None, receipt=None) -> None:
     bare = workspace / "minimal.git"
     checkout = workspace / "checkout"
     default_source_target = default_release(repo)
@@ -121,13 +124,15 @@ def verify_from_workspace(repo: Path, workspace: Path, keep: bool, repack: str, 
     )
 
     cache_refs = git(bare, "for-each-ref", "--format=%(refname)", "refs/heads/source/cache", check=False)
-    if cache_refs.returncode == 0 and cache_refs.stdout.strip():
+    if cache_refs.returncode or cache_refs.stdout.strip():
         raise ReconstructionError("minimised export unexpectedly contains source/cache/** refs")
     require_default_branch(bare)
 
     print(f"[verify-minimised] Cloning exported repo to {checkout}", file=sys.stderr)
     run_step("Clone", ["git", "clone", str(bare), str(checkout)], verbose)
     require_default_branch(bare, checkout)
+    if git(checkout, "rev-parse", "HEAD").stdout.strip() != git(repo, "rev-parse", "HEAD").stdout.strip():
+        raise ReconstructionError("minimised checkout does not match the candidate")
 
     checkout_env = os.environ.copy()
     config_count = int(checkout_env.get("GIT_CONFIG_COUNT", "0"))
@@ -145,11 +150,15 @@ def verify_from_workspace(repo: Path, workspace: Path, keep: bool, repack: str, 
             "scripts/ci/quality_checks.py",
             "test",
             "--skip-minimised-clone",
+            *(["--group", group, "--receipt", str(receipt.resolve())] if group else []),
         ],
         verbose,
         cwd=checkout,
         env=checkout_env,
     )
+
+    if group and group != "checks":
+        return
 
     print(f"[verify-minimised] Rendering default source target: {default_source_target}", file=sys.stderr)
     run_step(
@@ -172,6 +181,8 @@ def verify_from_workspace(repo: Path, workspace: Path, keep: bool, repack: str, 
 
 def main() -> None:
     args = parser().parse_args()
+    if bool(args.group) != bool(args.receipt):
+        raise ReconstructionError("a hosted group requires a receipt")
     repo = repo_root(Path(__file__))
     verbose = truthy(args.v)
     keep = truthy(args.keep)
@@ -180,13 +191,13 @@ def main() -> None:
     if args.dir:
         workspace = Path(args.dir).expanduser().resolve()
         ensure_empty_dir(workspace)
-        verify_from_workspace(repo, workspace, keep=True, repack=args.repack, verbose=verbose)
+        verify_from_workspace(repo, workspace, keep=True, repack=args.repack, verbose=verbose, group=args.group, receipt=args.receipt)
     elif keep:
         workspace = Path(tempfile.mkdtemp(prefix="minimised-verify-", dir=temp_root(repo)))
-        verify_from_workspace(repo, workspace, keep=True, repack=args.repack, verbose=verbose)
+        verify_from_workspace(repo, workspace, keep=True, repack=args.repack, verbose=verbose, group=args.group, receipt=args.receipt)
     else:
         with temp_dir(repo, "minimised-verify-") as tmp:
-            verify_from_workspace(repo, Path(tmp), keep=False, repack=args.repack, verbose=verbose)
+            verify_from_workspace(repo, Path(tmp), keep=False, repack=args.repack, verbose=verbose, group=args.group, receipt=args.receipt)
 
     print(f"validated minimised clone export in {format_duration(time.monotonic() - started)}")
 

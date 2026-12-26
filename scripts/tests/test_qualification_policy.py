@@ -122,7 +122,7 @@ class QualificationPolicyTests(unittest.TestCase):
         self.assertIn("[Maintenance and CI](maintenance-and-ci.md)", summary)
         self.assertIn("root `MAINTENANCE.md`", extended)
         self.assertIn("retained by minimised exports", extended)
-        self.assertIn("run: make test", build_workflow)
+        self.assertIn("uses: ./.github/workflows/source-quality.yaml", build_workflow)
         self.assertIn("run: make lint", build_workflow)
         self.assertFalse((WORKFLOW_ROOT / "test-branch-ci.yaml").exists())
 

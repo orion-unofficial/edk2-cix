@@ -2,6 +2,8 @@
 set -eu
 
 mode="${1:-test}"
+group="${2:-}"
+receipt="${3:-}"
 repo="$(git rev-parse --show-toplevel)"
 image="${QUALITY_IMAGE:-edk2-cix-build-quality:latest}"
 git_common="$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)"
@@ -49,4 +51,11 @@ if [ -f "$git_objects/info/alternates" ]; then
 fi
 
 printf '[quality] Running %s checks in %s\n' "$mode" "$image" >&2
-exec "$@" "$image" "$mode"
+case "$mode" in
+    full)
+        exec "$@" "$image" test --skip-minimised-clone --group "$group" --receipt "$receipt" ;;
+    minimised)
+        exec "$@" --entrypoint python3 "$image" scripts/ci/verify_minimised_clone.py \
+            --repack 0 --group "$group" --receipt "$receipt" ;;
+    *) exec "$@" "$image" "$mode" ;;
+esac

@@ -69,12 +69,27 @@ jobs:
 
       - name: Compare published source refs with candidate metadata
         run: make check-remote-source-coherence REMOTE=origin
+      - name: Prepare pinned build inputs
+        if: ${{ env.ACT != 'true' }}
+        uses: ./.github/actions/build-inputs
+        with:
+          identity: ${{ needs.classify.outputs.acpica }}
+          seed: 'true'
+
+  source-tests:
+    name: Source validation
+    needs:
+      - classify
+      - source-coherence
+    if: ${{ always() && contains(fromJSON('["full", "source"]'), needs.classify.outputs.scope) }}
+    uses: ./.github/workflows/source-quality.yaml
 
   source-model:
     name: Source model, lint, and minimised clone
     needs:
       - classify
       - source-coherence
+      - source-tests
     if: ${{ always() && contains(fromJSON('["full", "source"]'), needs.classify.outputs.scope) }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
@@ -101,11 +116,6 @@ jobs:
         if: ${{ always() }}
         continue-on-error: true
         run: make prepare-ci-source-refs WRITE=1
-
-      - name: Run source-model tests
-        id: source_model_tests
-        if: ${{ always() }}
-        run: make test
 
       - name: Run Sky1 emulator self-tests
         id: emulator_tests
@@ -136,7 +146,7 @@ jobs:
         id: bl1_signatures
         if: ${{ always() }}
         run: >-
-          python3 scripts/ci/qualify_bootloader1_signatures.py --download --allow-unavailable
+          python3 scripts/ci/qualify_bootloader1_signatures.py --download
           --report .cache/edk2-cix/qualification/bootloader1-signatures.json
 
       - name: Upload BL1 signature qualification report
@@ -144,7 +154,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: bootloader1-signatures
-          if-no-files-found: warn
+          if-no-files-found: error
           include-hidden-files: true
           path: .cache/edk2-cix/qualification/bootloader1-signatures.json
 
@@ -155,7 +165,7 @@ jobs:
           BL1_OUTCOME: ${{ steps.bl1_signatures.outcome }}
           BL1_PERMISSIONS_OUTCOME: ${{ steps.bl1_report_permissions.outcome }}
           PREPARE_OUTCOME: ${{ steps.prepare_source_refs.outcome }}
-          TEST_OUTCOME: ${{ steps.source_model_tests.outcome }}
+          TEST_OUTCOME: ${{ needs.source-tests.result }}
           EMULATOR_OUTCOME: ${{ steps.emulator_tests.outcome }}
         shell: bash
         run: |
@@ -223,7 +233,6 @@ jobs:
     if: ${{ needs.classify.outputs.build_affecting == 'true' }}
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix: ${{ fromJSON(needs.replay-matrix.outputs.releases) }}
     uses: ./.github/workflows/deterministic-replay.yaml
     with:

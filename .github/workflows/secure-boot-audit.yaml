@@ -95,6 +95,12 @@ jobs:
           set -euo pipefail
           make -C "${FIRMWARE_WORKTREE}/src" check-microsoft-secure-boot-release \
             MICROSOFT_SECURE_BOOT_RELEASE_CHECK_MODE=strict
+      - name: Prepare pinned build inputs
+        if: ${{ env.ACT != 'true' && !inputs.acpica }}
+        uses: ./.github/actions/build-inputs
+        with:
+          identity: ${{ steps.acpica.outputs.identity }}
+          seed: 'true'
 
   secure-boot:
     needs: metadata
@@ -103,7 +109,6 @@ jobs:
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
         include:
           - board: O6
@@ -146,6 +151,11 @@ jobs:
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
 
+      - name: Prepare pinned build inputs
+        if: ${{ env.ACT != 'true' }}
+        uses: ./.github/actions/build-inputs
+        with:
+          identity: ${{ needs.metadata.outputs.acpica }}
       - name: Set up QEMU for buildbox Docker platforms
         if: ${{ env.ACT != 'true' }}
         uses: docker/setup-qemu-action@v4

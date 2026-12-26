@@ -20,6 +20,7 @@ from pathlib import Path
 if not __package__:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from ci.quality_shards import GROUPS, UNITS
 from reconstruction_common import format_duration
 
 
@@ -40,6 +41,7 @@ def run(cmd: list[str], *, stdout=None) -> None:
                 f"({format_duration(time.monotonic() - started)}): {' '.join(cmd)}",
                 file=sys.stderr,
             )
+    print(f"[quality] {' '.join(cmd[:2])} took {format_duration(time.monotonic() - started)}", file=sys.stderr)
     if returncode != 0:
         print(
             f"command failed with exit status {returncode}: {' '.join(cmd)}",
@@ -96,26 +98,34 @@ def lint() -> None:
     lint_markdown()
 
 
-def test(*, skip_minimised_clone: bool = False) -> None:
-    run(["python3", "-m", "py_compile", *git_files("scripts/*.py")])
-    run(["python3", "-m", "unittest", "discover", "-s", "scripts", "-p", "test_*.py"])
-    run(["make", "verify-build-matrix", "--no-print-directory"])
-    run(["make", "verify-manifest-integrity", "--no-print-directory"])
-    run(["make", "verify-source-policy", "--no-print-directory"])
-    run(["make", "verify-source-lifecycle", "--no-print-directory"])
-    run(["python3", "scripts/ci/check_source_build_inputs.py"])
-    run(["python3", "scripts/build/validate_bootloader1.py", "--check-source-refs"])
-    run(["make", "check-ref-integrity", "--no-print-directory"])
-    run(["make", "check-source-metadata", "--no-print-directory"])
-    run(["make", "check-help-cache", "--no-print-directory"])
-    run(["make", "check-first-output-latency", "--no-print-directory"])
+def test(*, skip_minimised_clone: bool = False, group: str = "", receipt: Path | None = None) -> None:
+    if group in UNITS:
+        run(["python3", "scripts/ci/quality_shards.py", group, str(receipt)])
+        return
+    if not group:
+        run(["python3", "-m", "unittest", "discover", "-s", "scripts", "-p", "test_*.py"])
+    if group in ("", "inputs"):
+        run(["python3", "scripts/ci/check_source_build_inputs.py"])
+        run(["make", "verify-identity-integrity", "--no-print-directory"])
+    if group in ("", "checks"):
+        run(["python3", "-m", "py_compile", *git_files("scripts/*.py")])
+        run(["make", "verify-build-matrix", "--no-print-directory"])
+        run(["make", "verify-manifest-integrity", "--no-print-directory"])
+        run(["make", "verify-source-policy", "--no-print-directory"])
+        run(["make", "verify-source-lifecycle", "--no-print-directory"])
+        run(["python3", "scripts/build/validate_bootloader1.py", "--check-source-refs"])
+        run(["make", "check-ref-integrity", "--no-print-directory"])
+        run(["make", "check-source-metadata", "--no-print-directory"])
+        run(["make", "check-help-cache", "--no-print-directory"])
+        run(["make", "check-first-output-latency", "--no-print-directory"])
+        run(["make", "check-vendor-workflow-drift", "--no-print-directory"])
+        run(["make", "ref-report", "--no-print-directory"], stdout=subprocess.DEVNULL)
+        run(["make", "cleanup-report", "--no-print-directory"], stdout=subprocess.DEVNULL)
+        run(["make", "prune", "--no-print-directory"], stdout=subprocess.DEVNULL)
     if not skip_minimised_clone:
         run(["make", "verify-minimised-clone", "REPACK=0", "--no-print-directory"])
-    run(["make", "check-vendor-workflow-drift", "--no-print-directory"])
-    run(["make", "ref-report", "--no-print-directory"], stdout=subprocess.DEVNULL)
-    run(["make", "cleanup-report", "--no-print-directory"], stdout=subprocess.DEVNULL)
-    run(["make", "prune", "--no-print-directory"], stdout=subprocess.DEVNULL)
-    run(["make", "verify-identity-integrity", "--no-print-directory"])
+    if receipt:
+        receipt.write_text("passed")
 
 
 def main() -> None:
@@ -128,10 +138,17 @@ def main() -> None:
         action="store_true",
         help="Skip the recursive minimised export check when testing an exported clone.",
     )
+    parser.add_argument("--group", choices=GROUPS)
+    parser.add_argument("--receipt", type=Path)
     args = parser.parse_args()
+    if (args.group or args.receipt) and not (args.group and args.receipt and args.skip_minimised_clone and args.mode == "test"):
+        parser.error("a hosted group requires a receipt and a single test environment")
 
     if args.mode in {"test", "all"}:
-        test(skip_minimised_clone=args.skip_minimised_clone)
+        if args.group:
+            test(skip_minimised_clone=True, group=args.group, receipt=args.receipt)
+        else:
+            test(skip_minimised_clone=args.skip_minimised_clone)
     if args.mode in {"lint", "all"}:
         lint()
 

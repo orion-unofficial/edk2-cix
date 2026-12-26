@@ -8,10 +8,17 @@ import json
 import os
 import re
 import sys
+from pathlib import Path
 import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
+
+
+if not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from build.download import download
 
 
 GITHUB_REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
@@ -24,8 +31,7 @@ def github_request(url: str, token: str | None) -> dict[str, Any]:
         headers["Authorization"] = f"Bearer {token}"
     request = urllib.request.Request(url, headers=headers)
     try:
-        with urllib.request.urlopen(request) as response:
-            return json.load(response)
+        return json.loads(download(request))
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode("utf-8", errors="replace").strip()
         raise RuntimeError(

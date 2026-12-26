@@ -33,8 +33,11 @@ The host writes `bootloader1-validation.json` under
 target. Successful builds mirror it alongside the firmware without
 changing container-owned directories. Direct validation accepts
 `--report`. Check `acceptance_basis` for `approved-vendor-hash-fallback`.
-Source-quality checks permit this fallback. Native supported-firmware
-qualification requires successful execution.
+Hosted source qualification and native supported-firmware qualification
+require successful execution. Each build runner fetches the proprietary
+verifier directly before compilation and rechecks its digest on reuse.
+Transient network failures retry the download with bounded backoff.
+Only the public ACPICA source archive enters the shared input cache.
 
 Only execution verifies signatures against the reference keys.
 Neither check reads board eFuses or establishes board-specific rollback,

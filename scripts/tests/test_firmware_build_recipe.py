@@ -8,7 +8,7 @@ import tempfile
 import types
 import unittest
 
-from tests.test_firmware_reconfiguration import FirmwareReconfigurationTests
+from tests import test_firmware_reconfiguration as firmware
 from reconstruction_common import show_file
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -130,7 +130,7 @@ class RecipeTests(unittest.TestCase):
             self.module.uni_string('bad\nline')
 
 
-class RecipeReconfigurationTests(FirmwareReconfigurationTests):
+class RecipeReconfigurationTests(firmware.FirmwareReconfigurationTests):
     def test_trusted_component_selection_invalidates_previous_outputs(self):
         output, before = self.configure({'CIX_RELEASE': '1.2', 'STMM': 'vendor'})
         stale = output / 'stale.bin'

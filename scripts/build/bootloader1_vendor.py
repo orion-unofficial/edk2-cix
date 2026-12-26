@@ -11,9 +11,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import urllib.request
 from pathlib import Path
 
+from build.download import download as fetch
 from reconstruction_common import ReconstructionError, temp_dir
 
 
@@ -36,8 +36,7 @@ def prepare_tool(tool: Path | None = None, *, download: bool = True) -> Path:
     try:
         if not tool.exists() and download:
             print("[bl1] Downloading the pinned CIX signature verifier", file=sys.stderr, flush=True)
-            with urllib.request.urlopen(metadata["url"], timeout=30) as response:
-                data = response.read(16 * 1024 * 1024)
+            data = fetch(metadata["url"])
             if hashlib.sha256(data).hexdigest() != metadata["sha256"]:
                 raise VendorUnavailable("downloaded vendor verifier checksum mismatch; refusing to execute it")
             tool.parent.mkdir(parents=True, exist_ok=True)
@@ -53,7 +52,7 @@ def prepare_tool(tool: Path | None = None, *, download: bool = True) -> Path:
                     temporary.unlink(missing_ok=True)
         if not tool.is_file() or hashlib.sha256(tool.read_bytes()).hexdigest() != metadata["sha256"]:
             raise VendorUnavailable("vendor verifier is missing or does not match the pinned checksum")
-    except (OSError, TimeoutError) as exc:
+    except OSError as exc:
         raise VendorUnavailable(f"cannot obtain vendor verifier: {exc}") from exc
     return tool.resolve()
 

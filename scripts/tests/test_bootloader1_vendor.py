@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 import unittest
 import urllib.error
+import urllib.request
 from unittest.mock import patch
 
 from build import bootloader1_vendor as vendor
@@ -63,7 +64,7 @@ class VendorPolicyTests(unittest.TestCase):
         metadata = {"vendor_tool": {"sha256": hashlib.sha256(data).hexdigest(), "url": "https://example.invalid/tool"}}
         with tempfile.TemporaryDirectory(prefix="bl1-download-") as temporary, \
                 patch.object(vendor.json, "loads", return_value=metadata), \
-                patch.object(vendor.urllib.request, "urlopen", return_value=io.BytesIO(data)) as fetch:
+                patch.object(urllib.request, "urlopen", return_value=io.BytesIO(data)) as fetch:
             path = Path(temporary) / "tool"
             self.assertEqual(vendor.prepare_tool(path), path.resolve())
             self.assertEqual(path.read_bytes(), data)
@@ -71,7 +72,7 @@ class VendorPolicyTests(unittest.TestCase):
             self.assertEqual(fetch.call_count, 1)
             self.assertEqual(list(Path(temporary).iterdir()), [path])
         with tempfile.TemporaryDirectory(prefix="bl1-download-failure-") as temporary, \
-                patch.object(vendor.urllib.request, "urlopen", side_effect=urllib.error.URLError("offline")):
+                patch.object(urllib.request, "urlopen", side_effect=urllib.error.URLError("offline")):
             with self.assertRaises(vendor.VendorUnavailable):
                 vendor.prepare_tool(Path(temporary) / "tool")
 

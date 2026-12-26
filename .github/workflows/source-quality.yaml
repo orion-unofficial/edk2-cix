@@ -1,0 +1,95 @@
+name: Parallel source qualification
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  WORKFLOW_SHA: ${{ github.workflow_sha }}
+
+jobs:
+  validate:
+    name: ${{ matrix.checkout }} / ${{ matrix.group }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        checkout: [full, minimised]
+        group: [checks, inputs, unit1, unit2, unit3, unit4]
+    # Matrix outputs must have distinct names. A missing row must not be
+    # masked by a successful sibling or a successful workflow retry.
+    outputs:
+      full_checks: ${{ steps.gate.outputs.full_checks }}
+      full_inputs: ${{ steps.gate.outputs.full_inputs }}
+      full_unit1: ${{ steps.gate.outputs.full_unit1 }}
+      full_unit2: ${{ steps.gate.outputs.full_unit2 }}
+      full_unit3: ${{ steps.gate.outputs.full_unit3 }}
+      full_unit4: ${{ steps.gate.outputs.full_unit4 }}
+      minimised_checks: ${{ steps.gate.outputs.minimised_checks }}
+      minimised_inputs: ${{ steps.gate.outputs.minimised_inputs }}
+      minimised_unit1: ${{ steps.gate.outputs.minimised_unit1 }}
+      minimised_unit2: ${{ steps.gate.outputs.minimised_unit2 }}
+      minimised_unit3: ${{ steps.gate.outputs.minimised_unit3 }}
+      minimised_unit4: ${{ steps.gate.outputs.minimised_unit4 }}
+    steps:
+      - name: Checkout the workflow commit
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Require the exact dispatch harness
+        if: ${{ github.event_name == 'workflow_dispatch' }}
+        run: bash scripts/ci/check_qualification_harness.sh
+      - name: Check the hosted workspace before running filesystem tests
+        if: ${{ env.ACT != 'true' }}
+        run: |
+          id
+          df -h . "$RUNNER_TEMP"
+          test "$(id -u)" -ne 0
+          for path in . .git "$RUNNER_TEMP"; do
+            case "$(findmnt -n -o FSTYPE -T "$path")" in ext4|xfs|btrfs) ;; *) exit 1;; esac
+          done
+          git update-index --refresh
+          probe="$(mktemp -d)"
+          chmod 0555 "$probe"
+          python3 -c 'import os, sys; sys.exit(int(os.access(sys.argv[1], os.W_OK)))' "$probe"
+          rmdir "$probe"
+      - name: Prepare exact source refs in this checkout
+        run: |
+          git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
+          git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          make prepare-ci-source-refs WRITE=1
+      - name: Run the isolated quality gate
+        id: gate
+        env:
+          CHECKOUT: ${{ matrix.checkout }}
+          GROUP: ${{ matrix.group }}
+        run: |
+          set -euo pipefail
+          key="${CHECKOUT}_${GROUP}"
+          result="$PWD/.cache/edk2-cix/quality/$key"
+          mkdir -p "${result%/*}"
+          test ! -e "$result"
+          scripts/ci/run_quality_container.sh "$CHECKOUT" "$GROUP" "$result"
+          test -s "$result"
+          echo "$key=$key=$(cat "$result")" >> "$GITHUB_OUTPUT"
+
+  coverage:
+    name: Require all full and minimised results
+    runs-on: ubuntu-latest
+    needs: validate
+    if: ${{ always() }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+      - name: Compare discovery and require complete coverage
+        env:
+          OUTCOME: ${{ needs.validate.result }}
+          QUALITY_RESULTS: ${{ toJSON(needs.validate.outputs) }}
+        run: |
+          test "$OUTCOME" = success
+          python3 scripts/ci/quality_shards.py verify

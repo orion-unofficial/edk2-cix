@@ -149,7 +149,9 @@ class GitHubWorkflowTests(unittest.TestCase):
         self.assertEqual(workflow.count('!inputs.preboot_qualification'), 2)
         native = workflow.split('\n  staged-source-quality:\n', 1)[1].split('\n  source-built-stmm:', 1)[0]
         self.assertNotIn('preboot_qualification', native)
-        self.assertIn('run: make test', native)
+        self.assertIn('needs: [matrix, staged-source-tests]', native)
+        self.assertIn('needs.staged-source-tests.result', native)
+        self.assertIn('run: test "$TEST_OUTCOME" = success', native)
 
     def test_loader_qualification_is_staged_and_receipt_only(self):
         workflow = (REPO_ROOT / ".github/workflows/supported-firmware.yaml").read_text()
@@ -196,10 +198,10 @@ class GitHubWorkflowTests(unittest.TestCase):
 
         self.assertIn("source-coherence:", text)
         self.assertIn("make check-remote-source-coherence REMOTE=origin", text)
-        self.assertEqual(text.count("      - source-coherence"), 6)
+        self.assertEqual(text.count("      - source-coherence"), 7)
         self.assertEqual(
             text.count("needs:\n      - classify\n      - source-coherence"),
-            6,
+            7,
         )
         source_model = text[
             text.index("  source-model:") : text.index("\n  current-source:")
@@ -210,11 +212,13 @@ class GitHubWorkflowTests(unittest.TestCase):
         )
         self.assertIn("make prepare-ci-source-refs WRITE=1", source_model)
         self.assertIn("continue-on-error: true", source_model)
-        self.assertEqual(source_model.count("if: ${{ always() }}"), 7)
+        self.assertEqual(source_model.count("if: ${{ always() }}"), 6)
         self.assertIn("make test-firmware-emulator", source_model)
         self.assertIn('[[ "${EMULATOR_OUTCOME}" == success ]]', source_model)
         self.assertIn('[[ "${PREPARE_OUTCOME}" == success ]]', source_model)
-        self.assertIn("qualify_bootloader1_signatures.py --download --allow-unavailable", source_model)
+        self.assertIn("qualify_bootloader1_signatures.py --download", source_model)
+        self.assertNotIn("--allow-unavailable", source_model)
+        self.assertIn("needs.source-tests.result", source_model)
         self.assertIn('[[ "${BL1_OUTCOME}" == success ]]', source_model)
         self.assertIn("timeout-minutes: 90", source_model)
         self.assertIn("make check-remote-source-coherence REMOTE=origin", source_model)
@@ -302,7 +306,7 @@ class GitHubWorkflowTests(unittest.TestCase):
         self.assertIn('artifact_root+="-experimental-${{ matrix.experimental }}"', secure_boot)
         self.assertIn('path: ${{ runner.temp }}/ci-artifacts/**', secure_boot)
         self.assertIn('[[ -z "${FIRMWARE_CACHE:-}" || -z "${FIRMWARE_WORKTREE:-}" ]]', secure_boot)
-        self.assertIn("strategy:\n      fail-fast: false\n      max-parallel: 2", secure_boot)
+        self.assertIn("strategy:\n      fail-fast: false\n      matrix:", secure_boot)
 
     def test_bl1_reports_use_host_storage_and_native_permission_coverage(self) -> None:
         secure_boot = (REPO_ROOT / ".github/workflows/secure-boot-audit.yaml").read_text()

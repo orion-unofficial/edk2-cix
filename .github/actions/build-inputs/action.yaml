@@ -1,0 +1,58 @@
+name: Prepare verified firmware inputs
+description: Cache only the pinned public ACPICA source and verify all local inputs
+inputs:
+  identity:
+    description: Resolved ACPICA identity
+    required: true
+  seed:
+    description: Populate the archive cache before matrix expansion
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - id: pin
+      shell: bash
+      env:
+        ACPICA_IDENTITY: ${{ inputs.identity }}
+      run: |
+        test -n "$ACPICA_IDENTITY"
+        pin="$(python3 scripts/acpica.py --resolve)"
+        echo "digest=${pin##*:}" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache/restore@v5
+      id: archive
+      with:
+        path: .cache/edk2-cix/ci-acpica/${{ steps.pin.outputs.digest }}.tar.gz
+        key: acpica-unix-v1-${{ steps.pin.outputs.digest }}
+    - shell: bash
+      env:
+        ACPICA_IDENTITY: ${{ inputs.identity }}
+        SEED: ${{ inputs.seed }}
+      run: |
+        # Recheck cached bytes independently. A cold or evicted cache
+        # falls back to the same pinned GET on this runner.
+        PYTHONPATH=scripts python3 - <<'PY' >> "$GITHUB_ENV"
+        from pathlib import Path
+        import os
+        import acpica
+        from build.bootloader1_vendor import prepare_tool
+        from build.download import download
+
+        pin = acpica.identity()
+        version, _, digest = pin.split(":")
+        archive = Path(".cache/edk2-cix/ci-acpica", digest + ".tar.gz")
+        if not archive.exists():
+            archive.parent.mkdir(parents=True, exist_ok=True)
+            archive.write_bytes(download(acpica.source_url(version), limit=64 * 1024 * 1024))
+        if archive.is_symlink() or acpica.digest(archive) != digest:
+            raise ValueError("invalid ACPICA source archive")
+        print(f"ACPICA_ARCHIVE={archive.resolve()}")
+        if os.environ["SEED"] == "false":
+            # Do not redistribute the proprietary vendor verifier. Its
+            # existing digest-keyed local cache is rechecked at each use.
+            prepare_tool()
+        PY
+    - uses: actions/cache/save@v5
+      if: ${{ inputs.seed == 'true' && steps.archive.outputs.cache-hit != 'true' }}
+      with:
+        path: .cache/edk2-cix/ci-acpica/${{ steps.pin.outputs.digest }}.tar.gz
+        key: acpica-unix-v1-${{ steps.pin.outputs.digest }}

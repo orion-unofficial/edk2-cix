@@ -179,12 +179,28 @@ jobs:
           fi
           secure_world="$(python3 scripts/ci/firmware_ci_matrix.py "${secure_args[@]}")"
           echo "secure_world=${secure_world}" >>"${GITHUB_OUTPUT}"
+      - name: Prepare pinned build inputs
+        if: ${{ env.ACT != 'true' && !inputs.acpica && !inputs.source_quality_only }}
+        uses: ./.github/actions/build-inputs
+        with:
+          identity: ${{ steps.acpica.outputs.identity }}
+          seed: 'true'
 
-  staged-source-quality:
-    name: Staged source, lint, signatures and minimised clone
+  staged-source-tests:
+    name: Staged source validation
     needs: matrix
     if: >-
       ${{ github.event_name == 'workflow_dispatch' &&
+          startsWith(github.ref_name, 'qualification/orion-160-') &&
+          needs.matrix.outputs.secure_world == '[]' &&
+          contains(fromJSON(needs.matrix.outputs.controls), 'baseline') }}
+    uses: ./.github/workflows/source-quality.yaml
+
+  staged-source-quality:
+    name: Staged source, lint, signatures and minimised clone
+    needs: [matrix, staged-source-tests]
+    if: >-
+      ${{ always() && needs.matrix.result == 'success' && github.event_name == 'workflow_dispatch' &&
           startsWith(github.ref_name, 'qualification/orion-160-') &&
           needs.matrix.outputs.secure_world == '[]' &&
           contains(fromJSON(needs.matrix.outputs.controls), 'baseline') }}
@@ -221,8 +237,10 @@ jobs:
           done
           git update-index --refresh
           TMPDIR="${GITHUB_WORKSPACE}" python3 -m unittest discover -s scripts -p test_bl1_report_permissions.py
-      - name: Run native source-model and minimised-clone checks
-        run: make test
+      - name: Require full and minimised source gates
+        env:
+          TEST_OUTCOME: ${{ needs.staged-source-tests.result }}
+        run: test "$TEST_OUTCOME" = success
       - name: Run lint
         if: ${{ !cancelled() }}
         run: make lint
@@ -250,7 +268,6 @@ jobs:
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
         include: ${{ fromJSON(needs.matrix.outputs.secure_world) }}
     env:
@@ -267,6 +284,11 @@ jobs:
       - name: Require the exact dispatch harness
         if: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci/check_qualification_harness.sh
+      - name: Prepare pinned build inputs
+        if: ${{ env.ACT != 'true' }}
+        uses: ./.github/actions/build-inputs
+        with:
+          identity: ${{ needs.matrix.outputs.acpica }}
       - name: Fetch required source refs
         run: |
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
@@ -347,7 +369,6 @@ jobs:
     timeout-minutes: 90
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix:
         include:
           - {case: local, edk2: '202611', radxa: 1.2.4, board: O6, network: 'off', undi: 'off', x86: auto}
@@ -369,6 +390,11 @@ jobs:
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
           git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
           make prepare-ci-source-refs WRITE=1
+      - name: Prepare pinned build inputs
+        if: ${{ env.ACT != 'true' }}
+        uses: ./.github/actions/build-inputs
+        with:
+          identity: ${{ needs.matrix.outputs.acpica }}
       - uses: docker/setup-qemu-action@v4
       - name: Check the packaged drivers and local boot dependencies
         env:
@@ -419,6 +445,11 @@ jobs:
       - name: Require the exact dispatch harness
         if: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci/check_qualification_harness.sh
+      - name: Prepare pinned build inputs
+        if: ${{ env.ACT != 'true' }}
+        uses: ./.github/actions/build-inputs
+        with:
+          identity: ${{ needs.matrix.outputs.acpica }}
       - name: Verify source refs and exercise the loaded FD ceiling
         shell: bash
         env:
@@ -489,6 +520,11 @@ jobs:
           fetch-depth: 0
       - name: Require the exact dispatch harness
         run: bash scripts/ci/check_qualification_harness.sh
+      - name: Prepare pinned build inputs
+        if: ${{ env.ACT != 'true' }}
+        uses: ./.github/actions/build-inputs
+        with:
+          identity: ${{ needs.matrix.outputs.acpica }}
       - name: Fetch and verify required source refs
         shell: bash
         run: |
@@ -533,7 +569,6 @@ jobs:
     timeout-minutes: 180
     strategy:
       fail-fast: false
-      max-parallel: 2
       matrix: ${{ fromJSON(needs.matrix.outputs.builds) }}
     env:
       ACPICA_IDENTITY: ${{ needs.matrix.outputs.acpica }}
@@ -546,6 +581,11 @@ jobs:
       - name: Require the exact dispatch harness
         if: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci/check_qualification_harness.sh
+      - name: Prepare pinned build inputs
+        if: ${{ env.ACT != 'true' }}
+        uses: ./.github/actions/build-inputs
+        with:
+          identity: ${{ needs.matrix.outputs.acpica }}
       - name: Fetch required source refs
         run: |
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
@@ -777,6 +817,11 @@ jobs:
       - name: Require the exact dispatch harness
         if: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci/check_qualification_harness.sh
+      - name: Prepare pinned build inputs
+        if: ${{ env.ACT != 'true' }}
+        uses: ./.github/actions/build-inputs
+        with:
+          identity: ${{ needs.matrix.outputs.acpica }}
       - name: Fetch required source refs
         run: |
           git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'

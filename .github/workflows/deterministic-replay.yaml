@@ -147,7 +147,8 @@ jobs:
             --fail \
             --location \
             --retry 5 \
-            --retry-delay 2 \
+            --connect-timeout 30 \
+            --retry-max-time "$((120 + RANDOM % 30))" \
             "${ASSET_URL}" \
             --output "${deb_path}"
           echo "deb_path=${deb_path}" >>"${GITHUB_OUTPUT}"

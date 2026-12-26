@@ -14,7 +14,7 @@ concurrent_jobs="${ACT_CONCURRENT_JOBS:-${EDK2_CIX_ACT_CONCURRENT_JOBS:-1}}"
 allow_remote_ref_drift="${ACT_ALLOW_REMOTE_REF_DRIFT:-${EDK2_CIX_ACT_ALLOW_REMOTE_REF_DRIFT:-0}}"
 
 case "$concurrent_jobs" in
-    ""|0|*[!0-9]*)
+    ""|0*|*[!0-9]*)
         printf '[act-runner] ACT_CONCURRENT_JOBS must be a positive integer, got: %s\n' "$concurrent_jobs" >&2
         exit 2
         ;;
@@ -157,7 +157,7 @@ Environment:
   ACT_CONTAINER_ARCH=auto|<platform>
       Container architecture. Default: auto-detected from the host.
   ACT_CONCURRENT_JOBS=<count>
-      Maximum number of top-level concurrent local jobs. Default: 1.
+      Maximum concurrent top-level jobs (default 1). Local matrices run serially.
       Workflows can add their own matrix concurrency, so increase cautiously.
   ACT_RUNNER_IMAGE=<image>
       Runner image for ubuntu-latest. Default: ghcr.io/catthehacker/ubuntu:act-24.04-20260815.
@@ -278,6 +278,9 @@ matrix="${ACT_MATRIX:-}"
 secret_file="${ACT_SECRET_FILE:-}"
 
 if [[ -n "$workflow" ]]; then
+    if [[ "$mode" == run ]]; then
+        workflow="$(python3 "$script_dir/act_plan.py" "$act_workspace" "${workflow#"$repo_root"/}")"
+    fi
     args+=(-W "$workflow")
 fi
 if [[ -n "$job" ]]; then

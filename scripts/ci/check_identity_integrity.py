@@ -7,6 +7,8 @@ import argparse
 import hashlib
 import os
 import re
+import subprocess
+import tempfile
 import time
 from pathlib import Path
 
@@ -97,9 +99,11 @@ def suspicious_patterns() -> list[tuple[str, re.Pattern[str]]]:
     ]
 
 
+LEGACY_ROOT = "main-" + "monorepo"
+
+
 def legacy_branch_pattern() -> re.Pattern[str]:
-    legacy_root = "main-" + "monorepo"
-    return re.compile(legacy_root + r"(-edk2|-upstream(-edk2)?|-meta)?")
+    return re.compile(LEGACY_ROOT + r"(-edk2|-upstream(-edk2)?|-meta)?")
 
 
 def tracked_files(repo: Path) -> list[str]:
@@ -192,22 +196,67 @@ def source_refs(repo: Path) -> list[str]:
     return sorted(refs)
 
 
+def contains_legacy_name(repo: Path, trees: set[str]) -> bool:
+    """A negative literal search proves every tree clean, regardless of path attributes.
+
+    Walk the union once. On any candidate (even binary), retain Git's own
+    per-ref path, binary, line-number and regular expression semantics.
+    """
+    if not trees:
+        return False
+    objects = subprocess.check_output(
+        ["git", "rev-list", "--objects", "--no-object-names", "--stdin"], cwd=repo,
+        input="".join(tree + "\n" for tree in sorted(trees)).encode(),
+    )
+    # File-backed stdin avoids a deadlock between two full pipes. Bound
+    # memory even for large historical blobs and reject partial responses.
+    with tempfile.TemporaryFile() as requests:
+        requests.write(objects)
+        requests.seek(0)
+        with subprocess.Popen(["git", "cat-file", "--batch"], cwd=repo,
+                              stdin=requests, stdout=subprocess.PIPE) as batch:
+            found = False
+            for oid in objects.splitlines():
+                header = batch.stdout.readline().split()
+                if len(header) != 3 or header[0] != oid or header[1] not in (b"tree", b"blob"):
+                    raise ReconstructionError(f"unexpected object response for {oid!r}: {header!r}")
+                size = int(header[2])
+                tail = b""
+                while size > 0:
+                    part = batch.stdout.read(min(size, 1024 * 1024))
+                    if not part:
+                        raise ReconstructionError(f"incomplete object {oid!r}")
+                    if header[1] == b"blob" and LEGACY_ROOT.encode() in tail + part:
+                        found = True
+                    tail = part[-len(LEGACY_ROOT):]
+                    size -= len(part)
+                if batch.stdout.read(1) != b"\n":
+                    raise ReconstructionError(f"bad object terminator for {oid!r}")
+            if batch.stdout.read(1) or batch.wait():
+                raise ReconstructionError("incomplete source object scan")
+    return found
+
+
 def scan_source_refs(repo: Path, verbose: bool) -> list[str]:
     problems: list[str] = []
-    pattern = legacy_branch_pattern().pattern
+    targets = {}
+    trees = set()
     for ref in source_refs(repo):
         if verbose:
             print(f"scan ref {ref}")
-        resolved_ref = resolve_ref(repo, ref, check=False) or ref
-        commit = git(repo, "log", "-1", "--format=%H%x00%B", resolved_ref, check=False)
-        if commit.returncode == 0:
-            problems.extend(scan_commit_message_for_legacy_branch(ref, commit.stdout))
-        result = git(repo, "grep", "-n", "-I", "-E", pattern, resolved_ref, "--", ".", check=False)
-        if result.returncode == 0:
-            problems.extend(f"{ref}: {line}" for line in result.stdout.splitlines())
-        elif result.returncode != 1:
-            detail = (result.stderr or result.stdout or "unknown git grep failure").strip()
-            problems.append(f"{ref}: source ref scan failed: {detail}")
+        resolved_ref = resolve_ref(repo, ref)
+        commit, tree, message = git(repo, "log", "-1", "--format=%H%x00%T%x00%B", resolved_ref).stdout.split("\0", 2)
+        targets[ref] = commit
+        trees.add(tree)
+        problems.extend(scan_commit_message_for_legacy_branch(ref, message))
+    if contains_legacy_name(repo, trees):
+        for ref, commit in targets.items():
+            result = git(repo, "grep", "-n", "-I", "-E", legacy_branch_pattern().pattern, commit, "--", ".", check=False)
+            if result.returncode == 0:
+                problems.extend(f"{ref}: {line}" for line in result.stdout.splitlines())
+            elif result.returncode != 1:
+                detail = (result.stderr or result.stdout or "unknown git grep failure").strip()
+                problems.append(f"{ref}: source ref scan failed: {detail}")
     return problems
 
 
