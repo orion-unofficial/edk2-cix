@@ -100,6 +100,15 @@ With `ENABLE_FIRMWARE_FIXES=true`, the Orion O6 Type-C PD ACPI entries describe
 that GPIO interrupt as shared. Upstream replay builds keep the stock exclusive
 declaration.
 
+### ACPI SCMI providers
+
+All custom ACPI builds expose the CIX clock and performance protocols,
+including when firmware fixes are off. The Sky1 clock bridge needs the
+clock provider for serial and GPIO. GPU, NPU and video devices reference
+the performance provider. CPU performance remains a separate CPPC policy.
+The former Setup byte is ignored. Radxa kernels through 6.6.89-3 may fail
+to boot with these providers visible. Exact vendor replay is unchanged.
+
 ### SCMI Mailbox Shared-Memory Split
 
 Stock ACPI describes the PM SCMI mailbox devices `MBX6` and `MBX7` as full
