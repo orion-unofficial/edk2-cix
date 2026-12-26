@@ -428,7 +428,10 @@
   gCixTokenSpaceGuid.PcdAcpiUart0Enable|FALSE
   gCixTokenSpaceGuid.PcdAcpiUart1Enable|FALSE
   gCixTokenSpaceGuid.PcdAcpiUart2Enable|TRUE
+  # With fixes, retain the UART3 selection from the shared Radxa DSC.
+!if $(ENABLE_FIRMWARE_FIXES) != TRUE
   gCixTokenSpaceGuid.PcdAcpiUart3Enable|FALSE
+!endif
 
   gCixTokenSpaceGuid.PcdAcpiI2s5Enable|TRUE
   gCixTokenSpaceGuid.PcdAcpiI2s6Enable|TRUE
