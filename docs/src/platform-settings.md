@@ -44,10 +44,19 @@ setting. For kernels that bundle replacement tables, see
 
 ## SCMI, preboot networking and wake
 
-The **ACPI SCMI** control, where available, exposes the legacy CIX DVFS and
-clock child devices. It defaults off. The parent mailbox transport can
-still be present. Linux also needs a driver that supports this firmware
-interface.
+Maintained custom ACPI builds always expose the CIX SCMI clock and
+performance providers, including with firmware fixes disabled. The
+**Enable ACPI SCMI** checkbox has been retired. Its stored byte remains
+in place for compatibility and no longer affects the ACPI tables.
+
+The Sky1 clock bridge needs the clock provider to supply the UARTs
+and GPIO controllers. Devices such as the GPU also depend on performance
+domains. The separate CPU **CPPC** setting is unchanged. Kernel drivers
+must support the [CIX transport](custom-acpi-overlays.md).
+
+Radxa warned that kernels through **6.6.89-3** could fail to boot with
+these services exposed. Use a supported kernel before switching to
+custom firmware. Exact vendor reproduction retains the original policy.
 
 With the x64 Option ROM emulator included, both build gates can expose a
 control for automatic x64 UEFI PCI Option ROM dispatch. It defaults on and

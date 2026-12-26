@@ -325,6 +325,7 @@ class CustomAslFlagsTests(unittest.TestCase):
         for profile in profile_paths:
             with self.subTest(profile=profile):
                 dsdt = (root / profile / 'dsdt/DSDT.asl').read_text()
+                self.assertIn('Name (SCMS, One)', dsdt)
                 provider, clock = dsdt.split('Device (DVFS)', 1)[1].split('Device (CLKS)', 1)
                 self.assertIn('"CIXHA008"', provider)
                 self.assertRegex(provider, r'"reg",\s*0x13')

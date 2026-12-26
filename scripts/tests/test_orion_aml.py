@@ -108,8 +108,15 @@ class OrionAml(unittest.TestCase):
         cadence_path = "custom/overlay/" + tables + "Dsdt-CdnsPcie.asl"
         infs = [f"custom/{layer}/{tables}AcpiSocTables.inf"
                 for layer in ("overlay", "overlay-experimental-uefi-settings")]
-        paths = (*shared, "scripts/ensure_iasl.sh", "src/Makefile", "src/scripts/generate_build_recipe.py",
-                 cadence_path, *infs, *common)
+        radxa = "edk2-platforms/Platform/Radxa/"
+        boards = [f"custom/overlay/{radxa}Orion/{board}/{board}.dsc" for board in policy["boards"]]
+        settings = [f"custom/{layer}/{radxa}Platforms/CIX/Sky1/Sky1Common.dsc.inc"
+                    for layer in ("overlay", "overlay-experimental-uefi-settings")]
+        dxe = f"custom/overlay/{radxa}Drivers/AcpiPlatformDxe/AcpiPlatformDxe.c"
+        menus = [f"custom/{layer}/{radxa}Platforms/CIX/Sky1/Drivers/PlatformConfigDxe/ComplianceMenu/ComplianceConfig.hfr"
+                 for layer in ("overlay", "overlay-experimental-uefi-settings")]
+        paths = (dxe, *menus, *shared, "scripts/ensure_iasl.sh", "src/Makefile", "src/scripts/generate_build_recipe.py",
+                 cadence_path, *infs, *common, *boards, *settings)
         seen = set()
         for family, base, ref in maintained_lifts(ROOT):
             with self.subTest(family=family, base=base, ref=ref):
@@ -123,6 +130,35 @@ class OrionAml(unittest.TestCase):
                 seen.add(ids)
                 blobs = git_blob_bytes_batch(ROOT, ids)
                 data = {path: blobs[entries[path].object_id] for path in paths}
+                # Even with UART3_ENABLE set, a later fixed PCD in either board DSC
+                # used to disable COM3 and its pinmux. Only preserve that override
+                # when reproducing the fixes-disabled path.
+                key = b"gCixTokenSpaceGuid.PcdAcpiUart3Enable|"
+                for path in boards + settings:
+                    lines = [line.split(b"#", 1)[0].strip() for line in data[path].splitlines()]
+                    lines = [line for line in lines if line]
+                    if path in boards:
+                        decision = [b"!if $(ENABLE_FIRMWARE_FIXES) != TRUE", key + b"FALSE", b"!endif"]
+                    else:
+                        decision = [b"!if $(UART3_ENABLE) == TRUE", key + b"TRUE",
+                                    b"!else", key + b"FALSE", b"!endif"]
+                    self.assertEqual([line for line in lines if line.startswith(key)],
+                                     [line for line in decision if line.startswith(key)], path)
+                    self.assertIn(b"\n".join(decision), b"\n".join(lines), path)
+                # A stale Setup byte must never detach the mandatory providers.
+                for menu in menus:
+                    self.assertNotIn(b"EnableAcpiScmi", data[menu])
+                    self.assertIn(b"ComplianceVar.DisableCPPC", data[menu])
+                self.assertNotIn(b"EnableAcpiScmi", data[dxe])
+                self.assertNotIn(b"'S','C','M','S'", re.sub(rb"\s+", b"", data[dxe]))
+                mailbox = data[f"custom/overlay/{tables}Dsdt-ScmiMailbox.asl"]
+                self.assertIn(b"Name (SCMS, One)", mailbox)
+                self.assertEqual(mailbox.count(b"SCMS"), 3)
+                for name, hid, protocol in ((b"DVFS", b"CIXHA008", b"0x13"), (b"CLKS", b"CIXHA009", b"0x14")):
+                    child = mailbox.split(b"Device (" + name + b")", 1)[1].split(b"Device", 1)[0]
+                    self.assertIn(b'Name (_HID, "' + hid + b'")', child)
+                    self.assertIn(b'"reg", ' + protocol, child)
+                    self.assertIn(b"if(SCMS==0x1){Return(0xB)}", re.sub(rb"\s+", b"", child))
                 for file in shared:
                     self.assertEqual(data[file], (ROOT / file).read_bytes(), ref)
                 resolver = data["scripts/ensure_iasl.sh"]

@@ -145,7 +145,8 @@ class RealAcpiProducerTests(unittest.TestCase):
 #define FixedPcdGet32(x) x
 #define FixedPcdGet8(x) x
 #define FixedPcdGetBool(x) x
-#define PcdSerialRegisterBase 0x123456789ULL
+#define PcdSerialRegisterBase DEBUG_BASE
+#define PcdCustomFirmwareFixesEnable FIXES
 #define PcdSerialDbgRegisterBase 0x23456789aULL
 #define PcdSerialDbgInterrupt 88
 #define PcdSerialDbgUartBaudRate 115200
@@ -153,7 +154,7 @@ class RealAcpiProducerTests(unittest.TestCase):
 #define PcdAcpiUart3Enable UART3
 ''')
 
-            def compile_table(data, table, version, uart, expect=True):
+            def compile_table(data, table, version, uart, expect=True, fixes=0, base=0x123456789):
                 unit = root / 'table.c'
                 # Firmware headers may leave hidden visibility active. Keep the
                 # host libc declarations public without changing table types.
@@ -162,6 +163,7 @@ class RealAcpiProducerTests(unittest.TestCase):
                 arch = 'AArch64' if machine().lower() in ('arm64', 'aarch64') else 'X64'
                 command = [
                     'cc', '-std=c11', '-Wall', '-Werror', '-fshort-wchar', '-DUART3=' + str(uart),
+                    '-DDEBUG_BASE=' + hex(base), '-DFIXES=' + str(fixes),
                     '-include', str(autogen), '-I', str(platform), '-I', str(include / 'MdePkg/Include'),
                     '-I', str(include / 'MdePkg/Include' / arch), '-I', str(include / 'EmbeddedPkg/Include'),
                     '-I', str(include / 'MdeModulePkg/Include'), str(unit), '-o', str(root / 'table'),
@@ -197,6 +199,14 @@ class RealAcpiProducerTests(unittest.TestCase):
                         self.assertEqual(compile_table(before, table, '202605', uart), old)
                         compile_table(before, table, '202608', uart, expect=False)
                         self.assertEqual(compile_table(after, table, '202608', uart), old)
+                if table == 'Dbg2':
+                    for expose, base in ((0, 0x040d0000), (1, 0x040d0000), (1, 0x040e0000)):
+                        for fixes in (0, 1):
+                            port = 3 if (base == 0x040e0000 if fixes else expose) else 2
+                            for data, v in ((before, '202208'), (after, '202608')):
+                                image = compile_table(data, table, v, expose, fixes=fixes, base=base)
+                                self.assertIn(base.to_bytes(8, 'little'), image)
+                                self.assertTrue(image.endswith(f'\\_SB.COM{port}\0'.encode()))
 
 
 if __name__ == '__main__':
