@@ -37,6 +37,10 @@ jobs:
     steps:
       - name: Checkout the workflow commit
         uses: actions/checkout@v7
+        timeout-minutes: 6
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -59,8 +63,7 @@ jobs:
           rmdir "$probe"
       - name: Prepare exact source refs in this checkout
         run: |
-          git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
-          git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          bash scripts/ci/fetch_sources.sh full
           make prepare-ci-source-refs WRITE=1
       - name: Run the isolated quality gate
         id: gate
@@ -84,6 +87,10 @@ jobs:
     if: ${{ always() }}
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 6
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
           ref: ${{ github.sha }}
       - name: Compare discovery and require complete coverage

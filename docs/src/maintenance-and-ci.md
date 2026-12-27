@@ -42,6 +42,17 @@ replay inputs while retaining earlier supported releases. Enumeration rejects a
 current custom Radxa version missing from stock coverage, or a stock target
 whose base is not its exact vendor ref.
 
+One release-list request binds the pinned versions to package URLs for both
+boards. A missing entry gets an exact tag lookup. A missing or ambiguous
+package fails resolution. Scheduled and manual runs use the single-tag path.
+
+Hosted builds start with the event commit. Rendering fetches all source tips
+and source tags together because the immutable-ref check covers the full
+inventory. Source qualification, staged candidates and StandaloneMM ancestry
+checks need complete history. Full checkouts bind source names locally.
+Remote source fetches have up to three bounded attempts. Local
+`act` keeps its existing clone history and resource limits.
+
 To claim full stock coverage at a candidate commit, require a successful
 [pinned byte comparison](vendor-replay.md) for
 every listed board and release at that commit.

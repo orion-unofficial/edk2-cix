@@ -25,7 +25,7 @@ GITHUB_REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 TAG_RE = re.compile(r"^[0-9][0-9A-Za-z.+:~_-]*$")
 
 
-def github_request(url: str, token: str | None) -> dict[str, Any]:
+def github_request(url: str, token: str | None) -> Any:
     headers = {"Accept": "application/vnd.github+json"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
@@ -56,6 +56,12 @@ def resolve_release_asset(
         f"{github_repository}/releases/tags/{urllib.parse.quote(tag, safe='')}",
         token,
     )
+    return select_asset(release, tag)
+
+
+def select_asset(release: dict[str, Any], tag: str) -> dict[str, Any]:
+    if not isinstance(release, dict) or release.get("tag_name", tag) != tag or release.get("draft"):
+        raise RuntimeError(f"Unexpected release metadata for tag {tag}")
     assets = release.get("assets", [])
     if not isinstance(assets, list):
         raise RuntimeError(

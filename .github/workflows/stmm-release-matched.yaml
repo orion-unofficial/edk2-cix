@@ -49,6 +49,10 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 6
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -61,6 +65,8 @@ jobs:
           [[ "${REQUESTED_SHA}" =~ ^[0-9a-f]{40}$ ]]
           [[ "${WORKFLOW_SHA}" == "${REQUESTED_SHA}" ]]
           [[ "$(git rev-parse HEAD)" == "${REQUESTED_SHA}" ]]
+      - name: Load archived manifests and source ancestry
+        run: bash scripts/ci/fetch_sources.sh full
       - name: Resolve ACPICA once
         id: acpica
         env:
@@ -107,6 +113,10 @@ jobs:
       STMM_ROOT: ${{ github.workspace }}/.worktrees/session-gha-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 6
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -114,8 +124,7 @@ jobs:
       - name: Fetch required source refs without selecting a mutable default
         run: |
           set -euo pipefail
-          git fetch --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
-          git fetch origin '+refs/tags/source/*:refs/tags/source/*'
+          bash scripts/ci/fetch_sources.sh full
           if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
                 "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
             [[ "${GITHUB_REF_NAME}" == "qualification/orion-160-${GITHUB_SHA}/harness" ]]
@@ -182,6 +191,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
+        timeout-minutes: 6
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -189,8 +202,7 @@ jobs:
       - name: Fetch source identities for independent summary validation
         run: |
           set -euo pipefail
-          git fetch --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
-          git fetch origin '+refs/tags/source/*:refs/tags/source/*'
+          bash scripts/ci/fetch_sources.sh full
           if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
                 "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
             [[ "${GITHUB_REF_NAME}" == "qualification/orion-160-${GITHUB_SHA}/harness" ]]

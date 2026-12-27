@@ -30,7 +30,8 @@ class GitHubWorkflowTests(unittest.TestCase):
                 workflow = (REPO_ROOT / ".github/workflows" / name).read_text()
                 self.assertIn("WORKFLOW_SHA: ${{ github.workflow_sha }}", workflow)
                 guarded_checkout = re.compile(
-                    r'uses: actions/checkout@v7\n\s+with:\n'
+                    r'uses: actions/checkout@v7\n\s+timeout-minutes: 6\n\s+env:\n'
+                    r"\s+GIT_HTTP_LOW_SPEED_LIMIT: '1024'\n\s+GIT_HTTP_LOW_SPEED_TIME: '60'\n\s+with:\n"
                     r'\s+ref: \$\{\{ github.sha \}\}\n\s+fetch-depth: [01]\n'
                     r'\s+- name: Require the exact dispatch harness\n'
                     r"\s+if: \$\{\{ github.event_name == 'workflow_dispatch' \}\}\n"
@@ -189,7 +190,11 @@ class GitHubWorkflowTests(unittest.TestCase):
             encoding="utf-8"
         )
 
-        self.assertIn("fetch-depth: 0", text)
+        self.assertIn("bash scripts/ci/fetch_sources.sh full", text.split("  source-model:", 1)[1])
+        quality = (REPO_ROOT / ".github/workflows/source-quality.yaml").read_text()
+        self.assertIn("checkout: [full, minimised]", quality)
+        self.assertLess(quality.index("bash scripts/ci/fetch_sources.sh full"),
+                        quality.index("scripts/ci/run_quality_container.sh"))
 
     def test_build_ci_checks_remote_source_coherence_before_expensive_jobs(self) -> None:
         text = (REPO_ROOT / ".github" / "workflows" / "build-branch-ci.yaml").read_text(
@@ -264,11 +269,17 @@ class GitHubWorkflowTests(unittest.TestCase):
                 )
 
     def test_source_workflows_fetch_canonical_local_refs(self) -> None:
-        for name in SOURCE_WORKFLOWS:
+        for name in (*SOURCE_WORKFLOWS, "stmm-release-matched.yaml", "source-quality.yaml"):
             with self.subTest(workflow=name):
                 text = (REPO_ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8")
-                self.assertIn("+refs/heads/source/*:refs/heads/source/*", text)
-                self.assertNotIn("+refs/heads/source/*:refs/remotes/origin/source/*", text)
+                self.assertIn("bash scripts/ci/fetch_sources.sh ", text)
+                self.assertNotIn("git fetch --force", text)
+                for job in re.split(r"(?m)^  [a-z0-9-]+:$", text):
+                    if "fetch-depth: 0" in job:
+                        self.assertIn("bash scripts/ci/fetch_sources.sh full", job)
+                    if "bash scripts/ci/fetch_sources.sh full" in job:
+                        self.assertIn("fetch-depth: 0", job)
+                self.assertEqual(text.count("uses: actions/checkout@v7"), text.count("GIT_HTTP_LOW_SPEED_TIME:"))
 
     def test_local_runs_skip_github_only_qemu_and_upload_actions(self) -> None:
         for name in ("deterministic-replay.yaml", "manual-firmware-build.yaml", "secure-boot-audit.yaml"):
@@ -359,7 +370,7 @@ class GitHubWorkflowTests(unittest.TestCase):
 
         self.assertIn("scripts/build_profiles.py --profile upstream --field replay_version", text)
         self.assertIn('source_target="${REPLAY_SOURCE_TARGET:-edk2-202208/radxa-$replay_version}"', text)
-        self.assertIn('SOURCE_TARGET: ${{ needs.resolve-release.outputs.source_target }}', text)
+        self.assertIn('SOURCE_TARGET: ${{ matrix.release.source_target }}', text)
         self.assertIn('REPLAY_SOURCE_TARGET="${SOURCE_TARGET}"', text)
         self.assertNotIn("1.3.2", text)
         self.assertNotIn("unofficial-1.2.1", text)

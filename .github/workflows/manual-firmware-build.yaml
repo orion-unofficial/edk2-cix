@@ -65,6 +65,10 @@ jobs:
     steps:
       - name: Checkout build branch
         uses: actions/checkout@v7
+        timeout-minutes: 6
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
           fetch-depth: 1
 
@@ -72,8 +76,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
-          git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          bash scripts/ci/fetch_sources.sh history
 
       - name: Set up QEMU for buildbox Docker platforms
         if: ${{ env.ACT != 'true' }}

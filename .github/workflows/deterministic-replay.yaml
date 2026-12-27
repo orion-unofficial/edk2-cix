@@ -5,6 +5,9 @@ on:
     - cron: '23 4 * * 1'
   workflow_call:
     inputs:
+      stock_releases:
+        required: false
+        type: string
       replay_source_target:
         required: false
         type: string
@@ -50,14 +53,15 @@ jobs:
     name: Resolve release package
     runs-on: ubuntu-latest
     outputs:
-      asset_download_url: ${{ steps.resolve.outputs.asset_download_url }}
-      asset_name: ${{ steps.resolve.outputs.asset_name }}
-      tag: ${{ steps.resolve.outputs.tag }}
-      source_target: ${{ steps.resolve.outputs.source_target }}
+      releases: ${{ steps.resolve.outputs.releases }}
 
     steps:
       - name: Checkout the workflow commit
         uses: actions/checkout@v7
+        timeout-minutes: 6
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
           ref: ${{ github.sha }}
           fetch-depth: 1
@@ -68,43 +72,27 @@ jobs:
       - name: Resolve selected upstream release
         id: resolve
         env:
+          STOCK_RELEASES: ${{ inputs.stock_releases }}
           GITHUB_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          replay_version="${REPLAY_VERSION}"
-          if [ -z "$replay_version" ]; then
+          replay_version="${REPLAY_VERSION:-}"
+          if [[ -z "$STOCK_RELEASES" && -z "$replay_version" ]]; then
             replay_version="$(python3 scripts/build_profiles.py --profile upstream --field replay_version)"
           fi
           source_target="${REPLAY_SOURCE_TARGET:-edk2-202208/radxa-$replay_version}"
-          echo "source_target=$source_target" >>"${GITHUB_OUTPUT}"
-          release_json="${RUNNER_TEMP}/release.json"
-          python3 scripts/build/resolve_release_asset.py \
-            --github-repository "${UPSTREAM_REPOSITORY}" \
-            --tag "${replay_version}" \
-            >"${release_json}"
-          cat "${release_json}"
-          python3 - "${release_json}" <<'PY' >>"${GITHUB_OUTPUT}"
-          import json
-          import pathlib
-          import sys
-
-          payload = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
-          for key in ("tag", "asset_name", "asset_download_url"):
-              value = payload.get(key)
-              if not value:
-                  raise SystemExit(f"Missing {key} in resolved release payload")
-              print(f"{key}={value}")
-          PY
+          python3 scripts/ci/replay_assets.py "$replay_version" "$source_target" >>"$GITHUB_OUTPUT"
 
   replay:
-    name: Replay ${{ matrix.board }}
+    name: ${{ matrix.release.tag }} / Replay ${{ matrix.board }}
     needs: resolve-release
     runs-on: ubuntu-latest
     timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.rolling_experiment) && 360 || 180 }}
     strategy:
       fail-fast: false
       matrix:
+        release: ${{ fromJSON(needs.resolve-release.outputs.releases) }}
         board:
           - O6
           - O6N
@@ -112,9 +100,13 @@ jobs:
     steps:
       - name: Checkout the workflow commit
         uses: actions/checkout@v7
+        timeout-minutes: 6
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Require the exact dispatch harness
         if: ${{ github.event_name == 'workflow_dispatch' }}
         run: bash scripts/ci/check_qualification_harness.sh
@@ -123,8 +115,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
-          git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          bash scripts/ci/fetch_sources.sh tips
           if [[ "${GITHUB_EVENT_NAME}" == workflow_dispatch &&
                 "${GITHUB_REF_NAME}" == qualification/orion-160-*/harness ]]; then
             make prepare-ci-source-refs WRITE=1
@@ -137,8 +128,8 @@ jobs:
       - name: Download upstream release package
         id: download
         env:
-          ASSET_NAME: ${{ needs.resolve-release.outputs.asset_name }}
-          ASSET_URL: ${{ needs.resolve-release.outputs.asset_download_url }}
+          ASSET_NAME: ${{ matrix.release.asset_name }}
+          ASSET_URL: ${{ matrix.release.asset_download_url }}
         shell: bash
         run: |
           set -euo pipefail
@@ -158,8 +149,8 @@ jobs:
         env:
           EDK2_CIX_WORKTREE_NAMESPACE: replay-${{ matrix.board }}
           FIRMWARE_BOARD: ${{ matrix.board }}
-          SOURCE_TARGET: ${{ needs.resolve-release.outputs.source_target }}
-          RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
+          SOURCE_TARGET: ${{ matrix.release.source_target }}
+          RELEASE_TAG: ${{ matrix.release.tag }}
           RELEASE_PACKAGE: ${{ steps.download.outputs.deb_path }}
         shell: bash
         run: |
@@ -180,7 +171,7 @@ jobs:
         env:
           REPLAY_OUTCOME: ${{ steps.replay.outcome }}
           FIRMWARE_BOARD: ${{ matrix.board }}
-          RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
+          RELEASE_TAG: ${{ matrix.release.tag }}
         shell: bash
         run: |
           set -euo pipefail
@@ -229,8 +220,8 @@ jobs:
         if: ${{ github.event_name == 'schedule' || inputs.rolling_experiment }}
         env:
           FIRMWARE_BOARD: ${{ matrix.board }}
-          SOURCE_TARGET: ${{ needs.resolve-release.outputs.source_target }}
-          RELEASE_TAG: ${{ needs.resolve-release.outputs.tag }}
+          SOURCE_TARGET: ${{ matrix.release.source_target }}
+          RELEASE_TAG: ${{ matrix.release.tag }}
           RELEASE_PACKAGE: ${{ steps.download.outputs.deb_path }}
         shell: bash
         run: |
@@ -249,7 +240,7 @@ jobs:
               steps.rolling-replay.outcome != '' && env.ACT != 'true' }}
         uses: actions/upload-artifact@v7
         with:
-          name: rolling-bookworm-${{ matrix.board }}-${{ needs.resolve-release.outputs.tag }}-${{ github.run_attempt }}
+          name: rolling-bookworm-${{ matrix.board }}-${{ matrix.release.tag }}-${{ github.run_attempt }}
           if-no-files-found: error
           include-hidden-files: true
           path: .cache/edk2-cix/firmware/buildbox-replay-rolling-bookworm/build-validation/
@@ -260,5 +251,5 @@ jobs:
         with:
           if-no-files-found: error
           name: >-
-            deterministic-replay-${{ matrix.board }}-${{ needs.resolve-release.outputs.tag }}-${{ github.run_attempt }}
+            deterministic-replay-${{ matrix.board }}-${{ matrix.release.tag }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/ci-artifacts/**

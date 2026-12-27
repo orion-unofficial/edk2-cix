@@ -248,12 +248,15 @@ class FirmwareCIMatrixTests(unittest.TestCase):
     def test_ci_calls_exact_replay_for_each_maintained_version_and_requires_enumeration(self):
         workflow = (ROOT / '.github/workflows/build-branch-ci.yaml').read_text()
         self.assertIn('python3 scripts/ci/firmware_ci_matrix.py --stock', workflow)
-        self.assertIn('matrix: ${{ fromJSON(needs.replay-matrix.outputs.releases) }}', workflow)
-        self.assertIn('replay_source_target: ${{ matrix.release }}', workflow)
-        self.assertIn('replay_version: ${{ matrix.version }}', workflow)
+        self.assertIn("stock_releases: ${{ needs.replay-matrix.outputs.releases || 'invalid' }}", workflow)
+        self.assertEqual(workflow.count('uses: ./.github/workflows/deterministic-replay.yaml'), 1)
         self.assertIn('[[ "${REPLAY_MATRIX_RESULT}" == success ]]', workflow)
         self.assertIn('[[ "${UPSTREAM_REPLAY_RESULT}" == success ]]', workflow)
         replay = (ROOT / '.github/workflows/deterministic-replay.yaml').read_text()
+        self.assertIn('release: ${{ fromJSON(needs.resolve-release.outputs.releases) }}', replay)
+        self.assertIn('STOCK_RELEASES: ${{ inputs.stock_releases }}', replay)
+        self.assertIn('RELEASE_TAG: ${{ matrix.release.tag }}', replay)
+        self.assertIn('ASSET_URL: ${{ matrix.release.asset_download_url }}', replay)
         self.assertIn('board:\n          - O6\n          - O6N', replay)
 
 

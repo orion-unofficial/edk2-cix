@@ -33,8 +33,12 @@ jobs:
     steps:
       - name: Checkout candidate
         uses: actions/checkout@v7
+        timeout-minutes: 6
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
-          fetch-depth: 0
+          fetch-depth: 2
 
       - name: Classify firmware impact
         id: changes
@@ -43,7 +47,15 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           HEAD_SHA: ${{ github.sha }}
         shell: bash
-        run: python3 scripts/ci/classify_firmware_ci.py "${BASE_SHA}" "${HEAD_SHA}" "${EVENT_NAME}" >>"${GITHUB_OUTPUT}"
+        run: |
+          # Multi-commit pushes may have a base outside the two checkout levels.
+          # The classifier conservatively requests full CI for an absent base.
+          if [[ "$BASE_SHA" =~ ^[0-9a-f]{40}$ && ! "$BASE_SHA" =~ ^0+$ ]] &&
+              ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            timeout -k 15s 90s git fetch --no-tags --depth=1 origin "$BASE_SHA" ||
+              echo "Base unavailable, using full qualification"
+          fi
+          python3 scripts/ci/classify_firmware_ci.py "${BASE_SHA}" "${HEAD_SHA}" "${EVENT_NAME}" >>"${GITHUB_OUTPUT}"
       - name: Resolve ACPICA once
         if: steps.changes.outputs.scope == 'full'
         id: acpica
@@ -64,8 +76,12 @@ jobs:
     steps:
       - name: Checkout candidate build metadata
         uses: actions/checkout@v7
+        timeout-minutes: 6
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
-          fetch-depth: 0
+          fetch-depth: 1
 
       - name: Compare published source refs with candidate metadata
         run: make check-remote-source-coherence REMOTE=origin
@@ -97,6 +113,10 @@ jobs:
     steps:
       - name: Checkout build branch
         uses: actions/checkout@v7
+        timeout-minutes: 6
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
           fetch-depth: 0
 
@@ -108,8 +128,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
-          git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          bash scripts/ci/fetch_sources.sh full
 
       - name: Prepare exact candidate refs already present in the runner
         id: prepare_source_refs
@@ -210,12 +229,15 @@ jobs:
     steps:
       - name: Checkout build branch
         uses: actions/checkout@v7
+        timeout-minutes: 6
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1024'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
         with:
-          fetch-depth: 0
+          fetch-depth: 1
       - name: Fetch required source refs
         run: |
-          git fetch --force --no-tags origin '+refs/heads/source/*:refs/heads/source/*'
-          git fetch --force origin '+refs/tags/source/*:refs/tags/source/*'
+          bash scripts/ci/fetch_sources.sh tips
       - name: Derive stock replay matrix
         id: matrix
         shell: bash
@@ -225,19 +247,15 @@ jobs:
           echo "releases=${releases}" >>"${GITHUB_OUTPUT}"
 
   upstream-replay:
-    name: Exact upstream replay / ${{ matrix.version }}
+    name: Exact upstream replay
     needs:
       - classify
       - source-coherence
       - replay-matrix
     if: ${{ needs.classify.outputs.build_affecting == 'true' }}
-    strategy:
-      fail-fast: false
-      matrix: ${{ fromJSON(needs.replay-matrix.outputs.releases) }}
     uses: ./.github/workflows/deterministic-replay.yaml
     with:
-      replay_source_target: ${{ matrix.release }}
-      replay_version: ${{ matrix.version }}
+      stock_releases: ${{ needs.replay-matrix.outputs.releases || 'invalid' }}
       upstream_repository: radxa-pkg/edk2-cix
 
   qualification:
