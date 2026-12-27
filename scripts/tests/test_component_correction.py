@@ -35,6 +35,9 @@ class ComponentCorrectionTests(unittest.TestCase):
         self.record = {"ref": self.target, "type": "unofficial-component", "component": self.component,
                        "immutable": False, "object_id": self.old,
                        "tree_id": git(self.repo, "rev-parse", self.old + "^{tree}").stdout.strip()}
+        if self.component in {"op-tee", "tf-a"}:
+            self.record["base_ref"] = f"source/base/arm/{self.component}/3.17.0"
+            git(self.repo, "branch", self.record["base_ref"], self.old)
         self.manifest = self.repo / "config/refs-cix.json"
         self.save()
         self.args = argparse.Namespace(type_="unofficial", component=self.component, release="1.2",
@@ -172,6 +175,18 @@ class OpteeCorrectionTests(ComponentCorrectionTests):
     component = "op-tee"
     target = "source/unofficial/cix/1.2/op-tee/3.17.0"
     source_path = "core/arch/arm/kernel/stmm_sp.c"
+
+    def test_component_base_must_match_name_and_ancestry(self):
+        self.record["base_ref"] = "source/base/arm/op-tee/4.11.0"
+        self.save()
+        with self.assertRaisesRegex(ReconstructionError, "incorrect upstream base"):
+            integrate_checkpoint_correction(self.repo, self.args)
+        self.record["base_ref"] = "source/base/arm/op-tee/3.17.0"
+        self.save()
+        git(self.repo, "update-ref", "refs/heads/" + self.record["base_ref"], self.candidate, self.old)
+        clear_metadata_caches()
+        with self.assertRaisesRegex(ReconstructionError, "does not descend"):
+            integrate_checkpoint_correction(self.repo, self.args)
 
     def test_each_optee_selector_is_required(self):
         for key in ("vendor", "release", "arm_base", "ref"):

@@ -7,7 +7,8 @@ import unittest
 from unittest.mock import patch
 
 from firmware_chain import ChainError, parse_fip
-from independent_tf_a import bind, chain, COMPONENT, DEVELOPMENT_KEY, export_outputs, sha256, source_hash
+from stmm_integration import independent_tf_a
+from independent_tf_a import bind, chain, DEVELOPMENT_KEY, export_outputs, sha256, source_hash
 from reconstruction_common import ref_manifest_records, unofficial_component_steps
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -32,6 +33,8 @@ class IndependentTfATests(unittest.TestCase):
         self.assertEqual(len(rows), len(refs) * len(paths))
         self.assertTrue(all(len(item) == 40 for item in rows))
         helper = git("hash-object", "scripts/independent_tf_a.py").decode().strip()
+        component = independent_tf_a(ROOT)['ref']
+        self.assertEqual(component, 'source/unofficial/cix/1.2/tf-a/v2.7')
         profiles = set()
         for i, row in enumerate(refs):
             *package, signer, recipe, tool = rows[i * len(paths):(i + 1) * len(paths)]
@@ -39,7 +42,7 @@ class IndependentTfATests(unittest.TestCase):
             self.assertEqual(sha256(git("cat-file", "blob", signer)), DEVELOPMENT_KEY)
             steps = unofficial_component_steps(ROOT, row["ref"])
             matches = [step["component"]["path"] for step in steps
-                       if step.get("component", {}).get("ref") == COMPONENT]
+                       if step.get("component", {}).get("ref") == component]
             self.assertEqual(len(matches), 1, row["ref"])
             source = git("cat-file", "blob", recipe).decode()
             self.assertEqual([line for line in source.splitlines() if "ORION_TFA_SOURCE :=" in line],

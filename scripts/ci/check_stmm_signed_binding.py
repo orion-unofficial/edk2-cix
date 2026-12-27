@@ -13,6 +13,7 @@ if not __package__:
 from firmware_chain import parse_fip
 from reconstruction_common import git, main_wrapper, ref_manifest_records, release_entry, rev_parse, tree_id
 from stage_vendor_stmm import verify_embedded
+from stmm_integration import profile_components
 from validate_firmware_chain import (
     PACKAGE, check_flash, flash_entries, load_catalog, preflight, reference, require, validation_layout,
 )
@@ -30,8 +31,8 @@ def check(release: str, worktree: Path, mode: str, services: str = 'vendor') -> 
             'source services require the shared StandaloneMM selection')
     _, entry = release_entry(ROOT, release, require=True)
     require(tree_id(worktree, 'HEAD') == entry['tree_id'], 'worktree differs from the selected source tree')
-    pins = {r['ref']: r for r in ref_manifest_records(ROOT, 'refs-cix.json')
-            if r.get('secure_world_profile') == '202611'}
+    rows = profile_components(ROOT, '202611', ref_manifest_records(ROOT, 'refs-cix.json'))
+    pins = {r['ref']: r for r in rows}
     components = {}
     for step in entry['render']['steps']:
         source = step.get('component')

@@ -135,10 +135,12 @@ def validate_release(repo: Path, problems: list[str], target: str = "") -> None:
                     repo / "scripts/orion-options.mk").read_bytes():
                 problems.append("Selected checkpoint lacks the TF_A selector")
             elif env("TF_A") == "unofficial":
-                from independent_tf_a import COMPONENT, DEVELOPMENT_KEY
+                from independent_tf_a import DEVELOPMENT_KEY
+                from stmm_integration import independent_tf_a
+                component_ref = independent_tf_a(repo)["ref"]
                 ref = entry["source_ref"]
                 components = [s["component"] for s in entry["render"]["steps"]
-                              if s.get("component", {}).get("ref") == COMPONENT]
+                              if s.get("component", {}).get("ref") == component_ref]
                 selector = show_file(repo, ref, "src/scripts/independent_tf_a.py", check=False)
                 if len(components) != 1 or selector != (repo / "scripts/independent_tf_a.py").read_bytes():
                     problems.append("Missing maintained TF-A component or mismatched integration")

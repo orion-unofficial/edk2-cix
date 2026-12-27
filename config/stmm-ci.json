@@ -72,7 +72,7 @@
         "tree": "cea73bb94b636f10a410f639f8d0792ffa2b8cb1"
       },
       "optee": {
-        "ref": "source/unofficial/cix/1.2/op-tee/3.17.0",
+        "ref": "source/unofficial/history/cix/1.2/op-tee/3.17.0",
         "commit": "a4a447c01cc18f090bf96afac8cf7b7112a0e9b9",
         "tree": "32f5caa4a073840c515ea6184c95783ab0886586"
       }

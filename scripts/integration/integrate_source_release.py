@@ -64,6 +64,7 @@ Supported forms:
   make integrate-source-release TYPE=unofficial RELEASE=1.3.1 EDK2_BASE=edk2-stable202605 REF=<reviewed-descendant> ALLOW_REPLACE=1 WRITE=1
   make integrate-source-release TYPE=unofficial COMPONENT=standalone-mm EDK2_BASE=edk2-stable202608 REF=<reviewed-descendant> ALLOW_REPLACE=1 WRITE=1
   make integrate-source-release TYPE=unofficial COMPONENT=op-tee VENDOR=cix RELEASE=1.2 ARM_BASE=3.17.0 REF=<reviewed-descendant> ALLOW_REPLACE=1 WRITE=1
+  make integrate-source-release TYPE=unofficial COMPONENT=tf-a VENDOR=cix RELEASE=1.2 ARM_BASE=v2.7 REF=<reviewed-descendant> ALLOW_REPLACE=1 WRITE=1
 
 Required variables:
   TYPE=upstream|vendor|unofficial
@@ -692,6 +693,15 @@ def validate(args: argparse.Namespace) -> list[str]:
     return missing
 
 
+def require_arm_base(repo: Path, base: str, source: str) -> None:
+    """A vendor port must actually descend from its recorded upstream base."""
+    parent = rev_parse(repo, base)
+    candidate = rev_parse(repo, source)
+    if git(repo, "--no-replace-objects", "merge-base", "--is-ancestor", parent, candidate,
+           check=False).returncode:
+        raise ReconstructionError(f"{source} does not descend from {base}")
+
+
 def integrate_checkpoint_correction(repo: Path, args: argparse.Namespace, *, radxa_port: bool = False) -> None:
     """Advance a reviewed checkpoint or mutable component, preserving history."""
     component = getattr(args, "component", "")
@@ -752,6 +762,11 @@ def integrate_checkpoint_correction(repo: Path, args: argparse.Namespace, *, rad
         raise ReconstructionError(f"checkpoint differs from its recorded object: {target}")
     if (component or radxa_port) and tree_id(repo, old) != record.get("tree_id"):
         raise ReconstructionError(f"checkpoint differs from its recorded tree: {target}")
+    if component in {"op-tee", "tf-a"}:
+        base = f"source/base/arm/{component}/{args.arm_base}"
+        if record.get("base_ref") != base:
+            raise ReconstructionError(f"incorrect upstream base for {target}")
+        require_arm_base(repo, base, old)
     if old == candidate:
         print(f"{target} already records {candidate}")
         return
@@ -816,6 +831,7 @@ def main(argv: list[str] | None = None, *, materialised_bases: dict[str, str] | 
         cix_release = args.release.removeprefix("v")
         target = f"source/port/cix/{cix_release}/{args.component}/{args.arm_base}"
         base_ref = f"source/base/arm/{args.component}/{args.arm_base}"
+        require_arm_base(repo, base_ref, args.ref)
         operations.append((
             "local",
             args.ref,

@@ -148,7 +148,34 @@ not move firmware checkpoints or development lines. Publication also checks
 component ancestry and sends its ref with the build metadata in the same atomic
 transaction. Rewinds and unrelated replacement histories remain rejected.
 
-### Maintained OP-TEE component
+### Maintained trusted components
+
+Use `source/unofficial/cix/<cix-release>/<component>/<arm-release>`
+for the maintained component. OP-TEE uses `3.17.0` and TF-A uses `v2.7`.
+Each suffix names the upstream base in `base_ref`. The CIX release names
+the platform donor in `vendor_ref`. StandaloneMM follows its actual EDK2
+base in `source/unofficial/stmm/edk2-stable202608` or `edk2-stable202611`.
+
+In `config/refs-cix.json`, `secure_world_profiles` binds each role explicitly.
+The 202611 profile uses both maintained CIX components and the 202611 MM.
+The legacy profile pairs the frozen OP-TEE at
+`source/unofficial/history/cix/1.2/op-tee/3.17.0` with the 202608 MM.
+This preserves the earlier 3.17.0 tip and its qualified pairing. Historical
+recipes still use their recorded object IDs. The two former CIX refs ending
+in `edk2-stable202611` are frozen for existing consumers.
+
+Independent TF-A follows the profile specified by `independent_tf_a`.
+The embedded producer still uses the original string in its cache and
+receipt format. Resolve the source through the profile and verify the
+rendered tree and content digest. The receipt string alone cannot identify
+a revision.
+
+A new upstream line needs its own base, reviewed component record and
+explicit profile selection. Adding a version must never change an existing
+selection implicitly. Keep a separate immutable `source/port/cix/**` only
+for a distinct reviewed port needed independently of maintained work.
+
+#### Updating a maintained line
 
 Use the same descendant-only operation for an existing maintained CIX OP-TEE
 component, selecting its CIX release and Arm base explicitly:
@@ -159,12 +186,13 @@ make integrate-source-release TYPE=unofficial COMPONENT=op-tee VENDOR=cix \
   REF=<reviewed-descendant> ALLOW_REPLACE=1 WRITE=1
 ```
 
-The target is `source/unofficial/cix/<cix-release>/op-tee/<arm-release>`.
+For TF-A use `COMPONENT=tf-a VENDOR=cix RELEASE=1.2 ARM_BASE=v2.7`.
+The target must descend from the recorded upstream base.
 It must have exactly one `unofficial-component` record in `refs-cix.json`
 with an explicit `immutable: false`. The live commit and tree must match that
 record. The candidate must retain the old component as an ancestor and contain
-the StandaloneMM loader. This is an input guard, not ABI or firmware
-qualification. Without `WRITE=1`, neither the ref nor the manifest changes.
+the applicable platform sources (the StandaloneMM loader for OP-TEE).
+Qualify ABI and firmware compatibility independently. Without `WRITE=1`, neither the ref nor the manifest changes.
 Write mode uses an exact ref lease and restores the manifest if the ref update
 fails. It leaves vendor/base refs, firmware checkpoints, compatibility tags and
 qualification state unchanged. The normal coordinated publication and exact

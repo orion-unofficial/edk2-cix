@@ -3,6 +3,10 @@
     "immutable": true,
     "vendor": "cix"
   },
+  "independent_tf_a": {
+    "profile": "202611",
+    "receipt_component": "source/unofficial/cix/1.2/tf-a/edk2-stable202611"
+  },
   "refs": [
     {
       "component": "bios",
@@ -45,12 +49,23 @@
     },
     {
       "component": "op-tee",
-      "immutable": false,
+      "immutable": true,
       "object_id": "a4a447c01cc18f090bf96afac8cf7b7112a0e9b9",
-      "ref": "source/unofficial/cix/1.2/op-tee/3.17.0",
+      "ref": "source/unofficial/history/cix/1.2/op-tee/3.17.0",
       "render_path": "src/cix-v1.2/tee-unofficial",
       "tree_id": "32f5caa4a073840c515ea6184c95783ab0886586",
-      "type": "unofficial-component"
+      "type": "historical-component"
+    },
+    {
+      "base_ref": "source/base/arm/op-tee/3.17.0",
+      "component": "op-tee",
+      "immutable": false,
+      "object_id": "b4cbc14151695885d190d1dae2aba87c527de697",
+      "ref": "source/unofficial/cix/1.2/op-tee/3.17.0",
+      "render_path": "src/cix-v1.2/tee-unofficial",
+      "tree_id": "d20ea2e1591dd551fe6d69c69cbe69d09836b0eb",
+      "type": "unofficial-component",
+      "vendor_ref": "source/vendor/cix/1.2/op-tee"
     },
     {
       "component": "standalone-mm",
@@ -71,24 +86,31 @@
       "type": "unofficial-component"
     },
     {
+      "base_ref": "source/base/arm/tf-a/v2.7",
       "component": "tf-a",
       "immutable": false,
       "object_id": "fef138cc12da0bc13e609f06c9a49aa87b24367a",
-      "ref": "source/unofficial/cix/1.2/tf-a/edk2-stable202611",
+      "ref": "source/unofficial/cix/1.2/tf-a/v2.7",
       "render_path": "src/cix-v1.2/tf-a-unofficial",
-      "secure_world_profile": "202611",
       "tree_id": "55aa82af5f86aea8722e21503ac4019138e98250",
-      "type": "unofficial-component"
+      "type": "unofficial-component",
+      "vendor_ref": "source/vendor/cix/1.2/tf-a"
+    },
+    {
+      "component": "tf-a",
+      "immutable": true,
+      "object_id": "fef138cc12da0bc13e609f06c9a49aa87b24367a",
+      "ref": "source/unofficial/cix/1.2/tf-a/edk2-stable202611",
+      "tree_id": "55aa82af5f86aea8722e21503ac4019138e98250",
+      "type": "historical-component"
     },
     {
       "component": "op-tee",
-      "immutable": false,
+      "immutable": true,
       "object_id": "b4cbc14151695885d190d1dae2aba87c527de697",
       "ref": "source/unofficial/cix/1.2/op-tee/edk2-stable202611",
-      "render_path": "src/cix-v1.2/tee-unofficial",
-      "secure_world_profile": "202611",
       "tree_id": "d20ea2e1591dd551fe6d69c69cbe69d09836b0eb",
-      "type": "unofficial-component"
+      "type": "historical-component"
     },
     {
       "component": "standalone-mm",
@@ -96,7 +118,6 @@
       "object_id": "39fc21e48526f30269fe7a9c4f0ef59352602368",
       "ref": "source/unofficial/stmm/edk2-stable202611",
       "render_path": "src/cix-v1.2/stmm-unofficial",
-      "secure_world_profile": "202611",
       "tree_id": "c0c0da6328421770ea4cb39432715d268689447a",
       "type": "unofficial-component"
     },
@@ -109,5 +130,16 @@
       "tree_id": "80ff6a2a38f27fb5a17f8bc5a6c8cfbad1656cbe",
       "type": "unofficial-component"
     }
-  ]
+  ],
+  "secure_world_profiles": {
+    "202611": {
+      "op-tee": "source/unofficial/cix/1.2/op-tee/3.17.0",
+      "standalone-mm": "source/unofficial/stmm/edk2-stable202611",
+      "tf-a": "source/unofficial/cix/1.2/tf-a/v2.7"
+    },
+    "legacy": {
+      "op-tee": "source/unofficial/history/cix/1.2/op-tee/3.17.0",
+      "standalone-mm": "source/unofficial/stmm/edk2-stable202608"
+    }
+  }
 }

@@ -76,7 +76,8 @@
     ],
     "mutable_unofficial_patterns": [
       "source/unofficial/*/current",
-      "source/unofficial/cix/1.2/op-tee/3.17.0"
+      "source/unofficial/cix/1.2/op-tee/3.17.0",
+      "source/unofficial/cix/1.2/tf-a/v2.7"
     ],
     "rules": [
       "config/refs-*.json records expected object IDs and tree IDs where those values are not derived",

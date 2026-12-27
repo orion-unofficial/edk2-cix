@@ -136,6 +136,8 @@ def refresh_ref_item(repo: Path, item: dict[str, Any], subject_prefix: str, chan
     subject = item.get("ref") or ",".join(refs)
     if len(object_ids) != 1 or len(tree_ids) != 1:
         raise ReconstructionError(f"{subject_prefix}: grouped refs do not share one commit/tree: {subject}")
+    if item.get("type") == "historical-component" and values[0] != (item.get("object_id"), item.get("tree_id")):
+        raise ReconstructionError(f"{subject_prefix}: frozen component changed: {subject}")
     update_field(item, f"{subject_prefix}:{subject}", "object_id", object_ids.pop(), changes)
     update_field(item, f"{subject_prefix}:{subject}", "tree_id", tree_ids.pop(), changes)
 

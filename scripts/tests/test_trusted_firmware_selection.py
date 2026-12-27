@@ -2,6 +2,7 @@
 """Check selector boundaries independently of the normal-world EDK2 release."""
 import difflib
 import hashlib
+import json
 import os
 from pathlib import Path
 import shutil
@@ -209,16 +210,75 @@ class TrustedSelectionTests(unittest.TestCase):
     def test_renderer_uses_one_component_ref(self):
         self.assertEqual(unofficial_component_steps(ROOT), [{'component': {
             'path': 'src/cix-v1.2/tee-unofficial',
-            'ref': 'source/unofficial/cix/1.2/op-tee/3.17.0',
+            'ref': 'source/unofficial/history/cix/1.2/op-tee/3.17.0',
         }}, {'component': {
             'path': 'src/cix-v1.2/stmm-unofficial',
             'ref': 'source/unofficial/stmm/edk2-stable202608',
         }}])
 
+    def test_profile_lineage_and_legacy_qualification(self):
+        from reconstruction_common import ref_manifest_records, rev_parse, tree_id
+        from stmm_integration import profile_components
+        records = ref_manifest_records(ROOT, 'refs-cix.json')
+        legacy, mm = profile_components(ROOT, 'legacy', records)
+        tfa, tee, current_mm = profile_components(ROOT, '202611', records)
+        policy = json.loads((ROOT / 'config/stmm-ci.json').read_bytes())
+        for role, row in [('optee', legacy), ('stmm', mm)]:
+            self.assertEqual(policy['components']['maintained'][role], dict(
+                ref=row['ref'], commit=rev_parse(ROOT, row['ref']), tree=tree_id(ROOT, row['ref'])))
+        self.assertNotEqual(legacy['object_id'], tee['object_id'])
+        for row in (tfa, tee):
+            base = rev_parse(ROOT, row['base_ref'])
+            vendor = rev_parse(ROOT, row['vendor_ref'])
+            subprocess.run(['git', '--no-replace-objects', 'merge-base', '--is-ancestor',
+                            base, row['object_id']], cwd=ROOT, check=True)
+            # These two lines still descend directly from their CIX imports.
+            # A future clean upstream port will instead record the reviewed donor.
+            subprocess.run(['git', '--no-replace-objects', 'merge-base', '--is-ancestor',
+                            vendor, row['object_id']], cwd=ROOT, check=True)
+        bases = json.loads((ROOT / 'config/refs-edk2.json').read_bytes())['releases']
+        for row in (mm, current_mm):
+            base, = [r['components']['edk2']['object_id'] for r in bases
+                     if r['edk2_ref'] == row['ref'].split('/')[-1]]
+            subprocess.run(['git', '--no-replace-objects', 'merge-base', '--is-ancestor',
+                            base, row['object_id']], cwd=ROOT, check=True)
+
+    def test_refresh_cannot_repin_frozen_components(self):
+        from integration.refresh_source_metadata import refresh_ref_item
+        from reconstruction_common import ReconstructionError, ref_manifest_records
+        for row in ref_manifest_records(ROOT, 'refs-cix.json'):
+            if row.get('type') == 'historical-component':
+                changes = []
+                refresh_ref_item(ROOT, row.copy(), 'refs-cix.json', changes)
+                for field in ('object_id', 'tree_id'):
+                    with self.assertRaisesRegex(ReconstructionError, 'frozen component'):
+                        refresh_ref_item(ROOT, dict(row, **{field: '0' * 40}), 'refs-cix.json', changes)
+                self.assertEqual(changes, [])
+
+    def test_profile_selection_is_explicit_and_fail_closed(self):
+        from reconstruction_common import ReconstructionError, ref_manifest_records
+        from stmm_integration import profile_components, independent_tf_a
+        records = ref_manifest_records(ROOT, 'refs-cix.json')
+        selected = profile_components(ROOT, '202611', records)
+        tfa, tee, mm = selected
+        other = dict(tee, ref='source/unofficial/cix/1.2/op-tee/4.11.0',
+                     base_ref='source/base/arm/op-tee/4.11.0')
+        self.assertEqual(profile_components(ROOT, '202611', [other, *records]), selected)
+        for bad in ([], [tee, tee], [dict(tee, render_path=mm['render_path'])],
+                    [dict(tee, base_ref=tfa['base_ref'])], [dict(tee, vendor_ref=tfa['vendor_ref'])],
+                    [dict(tee, immutable=True)], [dict(tee, build_only=True)]):
+            with self.subTest(bad=bad), self.assertRaises(ReconstructionError):
+                profile_components(ROOT, '202611', [tfa, *bad, mm])
+        with self.assertRaises(ReconstructionError):
+            profile_components(ROOT, '209901', records)
+        with patch('reconstruction_common.load_json', return_value={'independent_tf_a': {}}):
+            with self.assertRaisesRegex(ReconstructionError, 'receipt identity'):
+                independent_tf_a(ROOT)
+
     def test_primary_maintenance_targets_select_exact_secure_world_components(self):
         expected = {
-            'src/cix-v1.2/tf-a-unofficial': 'source/unofficial/cix/1.2/tf-a/edk2-stable202611',
-            'src/cix-v1.2/tee-unofficial': 'source/unofficial/cix/1.2/op-tee/edk2-stable202611',
+            'src/cix-v1.2/tf-a-unofficial': 'source/unofficial/cix/1.2/tf-a/v2.7',
+            'src/cix-v1.2/tee-unofficial': 'source/unofficial/cix/1.2/op-tee/3.17.0',
             'src/cix-v1.2/stmm-unofficial': 'source/unofficial/stmm/edk2-stable202611',
         }
         with patch.dict(os.environ, CIX_RELEASE='unofficial', STMM='unofficial',

@@ -9,6 +9,11 @@ a [full SPI image](install.md) and independent recovery.
 
 ## Trusted firmware selectors
 
+[Component profiles](source-checkpoint-maintenance.md#maintained-trusted-components)
+pair StandaloneMM with the appropriate OP-TEE and TF-A sources. The EDK2
+suffix on StandaloneMM describes its own source base. Component naming
+does not select a different firmware mode.
+
 | Selection | OP-TEE and StandaloneMM |
 | --- | --- |
 | `CIX_RELEASE=` | Stock vendor `bootloader2.img` |

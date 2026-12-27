@@ -14,7 +14,9 @@ if not __package__:
 
 from firmware_chain import Certificate, parse_fip, validate_fip
 from build.verify_tf_a import component_path
-from independent_tf_a import bind, sha256, source_hash
+from independent_tf_a import COMPONENT, bind, sha256, source_hash
+from reconstruction_common import rev_parse, tree_id
+from stmm_integration import independent_tf_a
 from validate_firmware_chain import CIX_SIGNING_KEYS, PACKAGE, load_catalog, preflight, reference
 
 
@@ -68,12 +70,21 @@ fi
 '''
 
 
-def check_independent(directory, source, package, selected, fixes):
+def check_independent(directory, worktree, package, selected, fixes):
     image = (directory / "bootloader2.img").read_bytes()
     receipt = json.loads((directory / "tf-a.json").read_bytes())
     stock = (package / "Firmwares/bootloader2.img").read_bytes()
     entries = parse_fip(image)
-    if (image != bind(stock, selected, entries["soc-fw"], entries["soc-fw-cert"])
+    root = Path(__file__).resolve().parents[2]
+    pin = independent_tf_a(root)
+    source = worktree / "src" / component_path(worktree)
+    rendered = "HEAD:" + source.relative_to(worktree).as_posix()
+    if (receipt["component"] != COMPONENT or receipt["tf_a"] != "unofficial"
+            or rev_parse(root, pin["ref"]) != pin["object_id"]
+            or tree_id(root, pin["ref"]) != pin["tree_id"]
+            or subprocess.check_output(["git", "rev-parse", rendered], cwd=worktree,
+                                       text=True).strip() != pin["tree_id"]
+            or image != bind(stock, selected, entries["soc-fw"], entries["soc-fw-cert"])
             or entries["soc-fw"] == parse_fip(stock)["soc-fw"]
             or receipt["trace"] is not False or receipt["log_fixes"] is not fixes
             or receipt["source"] != source_hash(source)
@@ -81,7 +92,8 @@ def check_independent(directory, source, package, selected, fixes):
             or receipt["bl32"] != sha256(entries["tos-fw"])
             or receipt["signed_fip"] != sha256(image)):
         raise RuntimeError("unexpected independent TF-A composition")
-    return receipt
+    # The byte-stable producer uses its original receipt identifier.
+    return dict(receipt, source_ref=pin["ref"], source_commit=pin["object_id"], source_tree=pin["tree_id"])
 
 
 def main():
@@ -138,7 +150,7 @@ def main():
                         'delegations': delegations, 'fip': result, 'standalone_mm': stmm})
         if independent:
             records[-1]["independent_tf_a"] = check_independent(
-                image.parent / "independent", worktree / "src" / independent, package, selected, fixes == "true")
+                image.parent / "independent", worktree, package, selected, fixes == "true")
     args.report.parent.mkdir(parents=True, exist_ok=True)
     report = {'status': 'verified', 'cix_release': args.cix_release,
               'stmm': args.stmm, 'variants': records}

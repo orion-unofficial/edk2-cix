@@ -65,6 +65,49 @@ def materialized_shared_rules(repo: Path, source_ref: str) -> bool:
     return MATERIALIZED_SHARED_RULES in show_file(repo, source_ref, 'src/Makefile', check=False)
 
 
+def profile_components(repo: Path, name: str, records: list[dict]) -> list[dict]:
+    """Only explicitly bound inputs participate, even when multiple versions coexist."""
+    from reconstruction_common import ReconstructionError, load_json
+    roles = ('op-tee', 'standalone-mm') if name == 'legacy' else tuple(SECURE_WORLD_PATHS)
+    profiles = load_json(repo, 'config/refs-cix.json').get('secure_world_profiles', {})
+    profile = profiles.get(name) if isinstance(profiles, dict) else None
+    if not isinstance(profile, dict) or set(profile) != set(roles):
+        raise ReconstructionError(f'incomplete secure-world component profile {name}')
+    result = []
+    for role in roles:
+        ref = profile[role]
+        matches = [r for r in records if r.get('ref') == ref]
+        historical = name == 'legacy' and role == 'op-tee'
+        kind = 'historical-component' if historical else 'unofficial-component'
+        if (not isinstance(ref, str) or len(matches) != 1 or matches[0].get('type') != kind or
+                matches[0].get('immutable') is not historical or
+                matches[0].get('component') != role or matches[0].get('build_only') or
+                matches[0].get('render_path') != SECURE_WORLD_PATHS[role]):
+            raise ReconstructionError(f'{name}: missing or incompatible {role} binding: {ref}')
+        row = matches[0]
+        if role in ('tf-a', 'op-tee') and not historical:
+            line = re.fullmatch(rf'source/unofficial/cix/([^/]+)/{role}/([^/]+)', ref)
+            if (not line or row.get('base_ref') != f'source/base/arm/{role}/{line[2]}'
+                    or row.get('vendor_ref') != f'source/vendor/cix/{line[1]}/{role}'):
+                raise ReconstructionError(f'{name}: incorrect {role} lineage: {ref}')
+        result.append(row)
+    return result
+
+
+def independent_tf_a(repo: Path) -> dict:
+    """The original receipt identifier is a wire field, never a checkout selector."""
+    from independent_tf_a import COMPONENT
+    from reconstruction_common import ReconstructionError, load_json, ref_manifest_records
+    policy = load_json(repo, 'config/refs-cix.json').get('independent_tf_a', {})
+    if not isinstance(policy, dict) or policy.get('receipt_component') != COMPONENT:
+        raise ReconstructionError('unexpected TF-A receipt identity')
+    rows = profile_components(repo, policy.get('profile'), ref_manifest_records(repo, 'refs-cix.json'))
+    tfa = [r for r in rows if r['component'] == 'tf-a']
+    if len(tfa) != 1:
+        raise ReconstructionError('missing or ambiguous maintained TF-A component')
+    return tfa[0]
+
+
 def secure_world_profile(repo: Path, source_ref: str, records: list[dict]) -> list[dict]:
     """Resolve an explicit source-owned profile against the pinned component manifest."""
     from reconstruction_common import ReconstructionError, show_file
@@ -76,11 +119,7 @@ def secure_world_profile(repo: Path, source_ref: str, records: list[dict]) -> li
     if len(selectors) != 1 or not profile:
         raise ReconstructionError(f'{source_ref}: invalid secure-world component profile selector')
     version = profile[1].decode('ascii')
-    components = [row for row in records if row.get('secure_world_profile') == version]
-    paths = {row.get('component'): row.get('render_path') for row in components}
-    if len(components) != len(SECURE_WORLD_PATHS) or paths != SECURE_WORLD_PATHS:
-        raise ReconstructionError(f'{source_ref}: incomplete secure-world component profile {version}')
-    return components
+    return profile_components(repo, version, records)
 
 
 def selected(repo: Path, source_ref: str) -> bool:

@@ -564,8 +564,11 @@ uplift of one CIX component to a newer Arm upstream:
 
 2. Create a normal topic branch from the selected Arm base and port the CIX
    component changes onto it.
-3. When the port builds and has been reviewed, record the resulting component
-   ref:
+3. For a maintained line, record the reviewed commit under
+   `source/unofficial/cix/<release>/<component>/<arm-base>`. Follow the
+   [component and profile rules](docs/src/source-checkpoint-maintenance.md#maintained-trusted-components).
+   Only create a separate immutable checkpoint if the reviewed port has an
+   independent consumer. In that case use the vendor port operation below.
 
    ```bash
    make integrate-source-release \
@@ -582,10 +585,9 @@ uplift of one CIX component to a newer Arm upstream:
    resulting source target, and run the same build/audit qualification used for
    EDK2 releases.
 
-The component port itself is intentionally a source-level engineering step
-rather than an automatic patch replay. The deterministic part starts once the
-reviewed component ref is recorded in `source/port/cix/**` and
-`config/refs-cix.json`.
+Record the Arm base and CIX donor separately in `config/refs-cix.json`.
+Select the reviewed components explicitly in the compatibility profile.
+An upstream version change requires a fresh integration review.
 
 Radxa non-release updates use the same vendor integration path. First update or
 fetch the vendor source branch into a local ref, then give the source

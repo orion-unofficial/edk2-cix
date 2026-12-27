@@ -616,8 +616,8 @@ def main() -> None:
                 validator = blobs[validator_entry.object_id]
                 signing_keys = {name: blobs[item.object_id] for name, item in key_entries.items()}
                 helper = blobs[helper_entry.object_id] if helper_entry else b""
+                makefile = show_file(ROOT, ref, "src/Makefile", check=not archived)
                 if not archived:
-                    makefile = show_file(ROOT, ref, "src/Makefile")
                     # Independent TF-A uses the published SoC signer even on
                     # lines without a bundled OP-TEE builder. Such lines must
                     # still carry the exact historical stock chain validator.
@@ -650,7 +650,7 @@ def main() -> None:
                 selected = secure_world_profile(ROOT, ref, components)
                 checked[tree].extend(stmm_helper_problems(
                     helper, {path: stmm_blobs[item.object_id] for path, item in stmm_entries.items()},
-                    secure_world_202611=any(row["secure_world_profile"] == "202611" for row in selected)))
+                    secure_world_202611=bool(selected) and b"CIX_SECURE_WORLD := 202611" in makefile.splitlines()))
         problems.extend(f"{ref}: {problem}" for problem in checked[tree])
         if tree in catalogue_provenance:
             try:

@@ -1228,35 +1228,34 @@ def release_metadata_ref(repo: Path, radxa: str, edk2_ref: str) -> str | None:
 
 def unofficial_component_steps(repo: Path, source_ref: str | None = None) -> list[dict[str, Any]]:
     """Select independently maintained component trees for custom targets."""
-    from stmm_integration import selected, FEATURE_REF, native_rules, secure_world_profile
+    from stmm_integration import (FEATURE_REF, independent_tf_a, native_rules,
+                                  profile_components, secure_world_profile, selected)
     feature = bool(source_ref and selected(repo, source_ref))
     recipe = show_file(repo, source_ref, "src/Makefile", check=False) if source_ref else b""
     standalone = b"ORION_TFA_SOURCE :=" in recipe
-    legacy = bool(source_ref and not feature and b"tee-unofficial" not in recipe)
-    if legacy and not standalone:
+    bundled = not source_ref or feature or b"tee-unofficial" in recipe
+    if not bundled and not standalone:
         return []
-    records = [row for row in ref_manifest_records(repo, "refs-cix.json")
-               if row.get("type") == "unofficial-component" and row.get("ref") != FEATURE_REF
-               and not row.get("build_only")]
+    records = ref_manifest_records(repo, "refs-cix.json")
     profile = secure_world_profile(repo, source_ref, records) if source_ref else []
-    if profile:
-        return [{"component": {"path": row["render_path"], "ref": row["ref"]}} for row in profile]
-    # Keep the independent path distinct from older bundled CIX profiles.
-    extra = []
+    steps = []
     if standalone:
-        tfa = [r for r in records if r.get("component") == "tf-a" and r.get("secure_world_profile") == "202611"]
-        if len(tfa) != 1:
-            raise ReconstructionError("missing or ambiguous maintained TF-A component")
-        extra = [{"component": {"path": "src/cix-v1.2/tf-a-only", "ref": tfa[0]["ref"]}}]
-    if legacy:
-        return extra
-    return extra + [
-        {"component": {"path": record["render_path"], "ref": record["ref"]}}
-        for record in records
-        if not record.get("secure_world_profile")
-        and (record.get("component") != "standalone-mm" or feature or not source_ref or native_rules(repo, source_ref) or
-             b"stmm-unofficial" in show_file(repo, source_ref, "src/Makefile", check=False))
-    ] + ([{"stmm_integration": {"ref": FEATURE_REF}}] if feature else [])
+        tfa = independent_tf_a(repo)
+        if profile:
+            if tfa not in profile:
+                raise ReconstructionError(f"{source_ref}: incompatible independent and bundled TF-A")
+        else:
+            steps.append({"component": {"path": "src/cix-v1.2/tf-a-only", "ref": tfa["ref"]}})
+    if not bundled:
+        return steps
+    for row in profile or profile_components(repo, "legacy", records):
+        if (not profile and row["component"] == "standalone-mm" and source_ref and
+                not feature and not native_rules(repo, source_ref) and b"stmm-unofficial" not in recipe):
+            continue
+        steps.append({"component": {"path": row["render_path"], "ref": row["ref"]}})
+    if feature and not profile:
+        steps.append({"stmm_integration": {"ref": FEATURE_REF}})
+    return steps
 
 
 def unofficial_rendered_tree(repo: Path, source_ref: str, metadata_ref: str | None, release: str) -> str:
