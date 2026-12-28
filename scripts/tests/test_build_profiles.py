@@ -83,9 +83,20 @@ class BuildProfileTests(unittest.TestCase):
                 cwd=repo, text=True)
             self.assertEqual(upstream.strip(), "edk2-202208/radxa-1.3.7")
             workflow = (REPO_ROOT / ".github/workflows/deterministic-replay.yaml").read_text()
-            start = workflow.index('          replay_version="${REPLAY_VERSION}"')
-            end = workflow.index('          release_json=', start)
-            resolver = textwrap.dedent(workflow[start:end]) + '\necho "$replay_version"\n'
+            step = workflow.split("      - name: Resolve selected upstream release\n", 1)[1]
+            resolver = textwrap.dedent(step.split("        run: |\n", 1)[1].split("\n\n", 1)[0])
+            # Run the workflow and the real resolver offline in the policy fixture.
+            (repo / "scripts/build/download.py").write_text(textwrap.dedent("""
+                import json
+
+                def download(request):
+                    tag = request.full_url.rsplit("/", 1)[1]
+                    name = f"edk2-cix_{tag}_all.deb"
+                    url = f"https://github.com/fixture/edk2-cix/releases/download/{tag}/{name}"
+                    return json.dumps({"tag_name": tag, "assets": [
+                        {"name": name, "browser_download_url": url}
+                    ]}).encode()
+            """))
             for version, target, expected_version, expected_target in (
                 ("", "", "1.3.7", "edk2-202208/radxa-1.3.7"),
                 ("1.3.1", "", "1.3.1", "edk2-202208/radxa-1.3.1"),
@@ -93,12 +104,17 @@ class BuildProfileTests(unittest.TestCase):
             ):
                 output = repo / "workflow-output"
                 output.unlink(missing_ok=True)
-                result = subprocess.check_output(
-                    ["bash", "-ec", resolver], cwd=repo, text=True,
-                    env={**os.environ, "REPLAY_VERSION": version,
+                subprocess.run(
+                    ["bash", "-ec", resolver], cwd=repo, check=True,
+                    env={**os.environ, "REPLAY_VERSION": version, "STOCK_RELEASES": "",
+                         "UPSTREAM_REPOSITORY": "fixture/edk2-cix", "GITHUB_TOKEN": "",
                          "REPLAY_SOURCE_TARGET": target, "GITHUB_OUTPUT": str(output)})
-                self.assertEqual(result.strip(), expected_version)
-                self.assertEqual(output.read_text().strip(), f"source_target={expected_target}")
+                key, value = output.read_text().strip().split("=", 1)
+                self.assertEqual(key, "releases")
+                release, = json.loads(value)
+                self.assertEqual(release["tag"], expected_version)
+                self.assertEqual(release["source_target"], expected_target)
+                self.assertEqual(release["asset_name"], f"edk2-cix_{expected_version}_all.deb")
             self.assertEqual(make("policy-probe").strip(), "1.3.7 edk2-202208/radxa-1.3.7")
             self.assertEqual(make("policy-probe", "REPLAY_VERSION=1.3.1").strip(),
                              "1.3.1 edk2-202208/radxa-1.3.1")
